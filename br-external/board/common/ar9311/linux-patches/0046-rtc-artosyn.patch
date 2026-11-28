@@ -1,0 +1,195 @@
+From: fpvOS contributors
+Subject: [PATCH] rtc: add the Artosyn AR9301/AR9311 SoC RTC
+
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -1696,6 +1696,18 @@
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called armada38x-rtc.
+ 
++config RTC_DRV_ARTOSYN
++	tristate "Artosyn AR9301/AR9311 SoC RTC"
++	depends on OF && (ARM64 || COMPILE_TEST)
++	help
++	  If you say yes here you get support for the RTC inside the
++	  Artosyn AR9301 and AR9311 SoCs: a count of seconds on the
++	  always-on 32.768 kHz clock, kept through power-off by a backup
++	  cell where the board has one.
++
++	  This driver can also be built as a module. If so, the module
++	  will be called rtc-artosyn.
++
+ config RTC_DRV_CADENCE
+ 	tristate "Cadence RTC driver"
+ 	depends on OF && HAS_IOMEM
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -29,6 +29,7 @@
+ obj-$(CONFIG_RTC_DRV_AC100)	+= rtc-ac100.o
+ obj-$(CONFIG_RTC_DRV_AMLOGIC_A4)	+= rtc-amlogic-a4.o
+ obj-$(CONFIG_RTC_DRV_ARMADA38X)	+= rtc-armada38x.o
++obj-$(CONFIG_RTC_DRV_ARTOSYN)	+= rtc-artosyn.o
+ obj-$(CONFIG_RTC_DRV_AS3722)	+= rtc-as3722.o
+ obj-$(CONFIG_RTC_DRV_ASM9260)	+= rtc-asm9260.o
+ obj-$(CONFIG_RTC_DRV_ASPEED)	+= rtc-aspeed.o
+--- /dev/null
++++ b/drivers/rtc/rtc-artosyn.c
+@@ -0,0 +1,158 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Artosyn AR9301/AR9311 SoC RTC: a 32-bit count of seconds since 1970 on the
++ * always-on 32.768 kHz clock, kept through power-off by the board's backup
++ * cell where it has one (the Caddx Ascent VRX). Registers used as Artosyn's
++ * own driver (arto-rtc, in the vendor's 4.9 kernel) uses them.
++ */
++#include <linux/bits.h>
++#include <linux/clk.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/rtc.h>
++
++#define AR_RTC_COUNT		0x00	/* seconds since 1970, read */
++#define AR_RTC_ALARM		0x04	/* alarm, seconds since 1970 */
++#define AR_RTC_LOAD		0x08	/* seconds since 1970, written to set the count */
++#define AR_RTC_CTRL		0x0c
++#define  AR_RTC_CTRL_ALARM_EN	BIT(0)
++#define  AR_RTC_CTRL_ALARM_MASK	BIT(1)
++#define  AR_RTC_CTRL_INIT	BIT(2)	/* written alone at probe, as the vendor driver does */
++#define AR_RTC_STAT		0x10
++#define  AR_RTC_STAT_ALARM	BIT(0)
++#define AR_RTC_IRQ_CLEAR	0x18	/* read to clear the alarm interrupt */
++
++struct ar_rtc {
++	void __iomem *base;
++	struct rtc_device *rtc;
++};
++
++static int ar_rtc_read_time(struct device *dev, struct rtc_time *tm)
++{
++	struct ar_rtc *ar = dev_get_drvdata(dev);
++
++	rtc_time64_to_tm(readl(ar->base + AR_RTC_COUNT), tm);
++	return 0;
++}
++
++static int ar_rtc_set_time(struct device *dev, struct rtc_time *tm)
++{
++	struct ar_rtc *ar = dev_get_drvdata(dev);
++
++	writel(rtc_tm_to_time64(tm), ar->base + AR_RTC_LOAD);
++	readl(ar->base + AR_RTC_LOAD);	/* the vendor driver reads it back */
++	return 0;
++}
++
++static int ar_rtc_alarm_irq_enable(struct device *dev, unsigned int enabled)
++{
++	struct ar_rtc *ar = dev_get_drvdata(dev);
++	u32 ctrl = readl(ar->base + AR_RTC_CTRL);
++
++	if (enabled)
++		ctrl = (ctrl & ~AR_RTC_CTRL_ALARM_MASK) | AR_RTC_CTRL_ALARM_EN;
++	else
++		ctrl = (ctrl & ~AR_RTC_CTRL_ALARM_EN) | AR_RTC_CTRL_ALARM_MASK;
++	writel(ctrl, ar->base + AR_RTC_CTRL);
++	return 0;
++}
++
++static int ar_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alrm)
++{
++	struct ar_rtc *ar = dev_get_drvdata(dev);
++
++	rtc_time64_to_tm(readl(ar->base + AR_RTC_ALARM), &alrm->time);
++	alrm->enabled = !!(readl(ar->base + AR_RTC_CTRL) & AR_RTC_CTRL_ALARM_EN);
++	return 0;
++}
++
++static int ar_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alrm)
++{
++	struct ar_rtc *ar = dev_get_drvdata(dev);
++
++	writel(rtc_tm_to_time64(&alrm->time), ar->base + AR_RTC_ALARM);
++	return ar_rtc_alarm_irq_enable(dev, alrm->enabled);
++}
++
++static const struct rtc_class_ops ar_rtc_ops = {
++	.read_time		= ar_rtc_read_time,
++	.set_time		= ar_rtc_set_time,
++	.read_alarm		= ar_rtc_read_alarm,
++	.set_alarm		= ar_rtc_set_alarm,
++	.alarm_irq_enable	= ar_rtc_alarm_irq_enable,
++};
++
++static irqreturn_t ar_rtc_irq(int irq, void *data)
++{
++	struct ar_rtc *ar = data;
++
++	if (!(readl(ar->base + AR_RTC_STAT) & AR_RTC_STAT_ALARM))
++		return IRQ_NONE;
++	readl(ar->base + AR_RTC_IRQ_CLEAR);
++	rtc_update_irq(ar->rtc, 1, RTC_IRQF | RTC_AF);
++	return IRQ_HANDLED;
++}
++
++static int ar_rtc_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct ar_rtc *ar;
++	struct clk *clk;
++	int irq, ret;
++
++	ar = devm_kzalloc(dev, sizeof(*ar), GFP_KERNEL);
++	if (!ar)
++		return -ENOMEM;
++	platform_set_drvdata(pdev, ar);
++
++	ar->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(ar->base))
++		return PTR_ERR(ar->base);
++
++	clk = devm_clk_get_optional_enabled(dev, NULL);
++	if (IS_ERR(clk))
++		return dev_err_probe(dev, PTR_ERR(clk), "no clock\n");
++
++	ar->rtc = devm_rtc_allocate_device(dev);
++	if (IS_ERR(ar->rtc))
++		return PTR_ERR(ar->rtc);
++	ar->rtc->ops = &ar_rtc_ops;
++	ar->rtc->range_max = U32_MAX;
++
++	/* The count runs on: only the control register starts over, as the
++	 * vendor driver sets it at every boot (no alarm). */
++	writel(AR_RTC_CTRL_INIT, ar->base + AR_RTC_CTRL);
++
++	irq = platform_get_irq_optional(pdev, 0);
++	if (irq > 0) {
++		ret = devm_request_irq(dev, irq, ar_rtc_irq, 0, dev_name(dev), ar);
++		if (ret)
++			return dev_err_probe(dev, ret, "no interrupt\n");
++		device_init_wakeup(dev, true);
++	} else {
++		clear_bit(RTC_FEATURE_ALARM, ar->rtc->features);
++	}
++
++	return devm_rtc_register_device(ar->rtc);
++}
++
++static const struct of_device_id ar_rtc_of_match[] = {
++	{ .compatible = "artosyn,ar9301-rtc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ar_rtc_of_match);
++
++static struct platform_driver ar_rtc_driver = {
++	.probe = ar_rtc_probe,
++	.driver = {
++		.name = "artosyn-rtc",
++		.of_match_table = ar_rtc_of_match,
++	},
++};
++module_platform_driver(ar_rtc_driver);
++
++MODULE_DESCRIPTION("Artosyn AR9301/AR9311 SoC RTC");
++MODULE_LICENSE("GPL");
