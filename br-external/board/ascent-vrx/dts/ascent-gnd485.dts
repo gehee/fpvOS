@@ -289,6 +289,12 @@
 	};
 };
 
+/* The SoC's RTC, kept by the coin cell beside the SBUS header, as stock
+ * keeps it (Caddx's tree enables rtc@0a10c000; its kernel reads it at boot). */
+&rtc {
+	status = "okay";
+};
+
 &gpio {
 	status = "okay";
 

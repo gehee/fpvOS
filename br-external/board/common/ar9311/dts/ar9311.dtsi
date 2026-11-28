@@ -64,6 +64,13 @@
 		clock-frequency = <24000000>;
 	};
 
+	/* the always-on 32.768 kHz crystal the RTC counts on */
+	clk32k: clock-32k {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+	};
+
 	gic: interrupt-controller@201000 {
 		compatible = "arm,gic-400";
 		#interrupt-cells = <3>;
@@ -261,6 +268,16 @@
 			reg = <0 0x0a10a000 0 0x2000>;
 			gpio-controller;
 			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		/* A seconds count kept through power-off by a backup cell, on a
+		 * board that has one (the Ascent VRX); others keep it off. */
+		rtc: rtc@a10c000 {
+			compatible = "artosyn,ar9301-rtc";
+			reg = <0 0x0a10c000 0 0x1000>;
+			interrupts = <GIC_SPI 86 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk32k>;
 			status = "disabled";
 		};
 

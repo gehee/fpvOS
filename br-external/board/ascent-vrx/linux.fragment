@@ -34,3 +34,11 @@ CONFIG_UBIFS_FS_ADVANCED_COMPR=y
 CONFIG_UBIFS_FS_LZO=y
 CONFIG_UBIFS_FS_ZLIB=y
 # CONFIG_UBIFS_FS_ZSTD is not set
+
+# The SoC's battery-backed RTC (rtc@a10c000, rtc-artosyn): the system clock
+# comes from it at boot, and the updater's SET_TIME writes it (/dev/rtc0).
+CONFIG_RTC_CLASS=y
+CONFIG_RTC_HCTOSYS=y
+CONFIG_RTC_HCTOSYS_DEVICE="rtc0"
+CONFIG_RTC_INTF_DEV=y
+CONFIG_RTC_DRV_ARTOSYN=y
