@@ -134,3 +134,6 @@ BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y
 BR2_PACKAGE_FPVOS_UPDATE=y
 BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO=y
 BR2_PACKAGE_FPVOS_USB=y
+# AnalogAscention: an analog 5.8 GHz receiver mode (RADIO > Analog Receiver in
+# kestrel-gnd, or analogascention-ctl start). Nothing runs until it is started.
+BR2_PACKAGE_ANALOGASCENTION=y
