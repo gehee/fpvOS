@@ -1,0 +1,37 @@
+config BR2_PACKAGE_ANALOGASCENTION
+	bool "analogascention"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  AnalogAscention: an analog 5.8 GHz FM video receiver for
+	  boxes with an Artosyn AR8030 radio (reference board: Caddx
+	  Ascent VRX Pro with fpvOS). Installs the receiver
+	  application, the control script that switches between the
+	  box's normal mode and the analog receiver, the start-up
+	  mode init script, and the analog radio image (loaded into
+	  the radio's RAM only). The radio config is made at each
+	  start from the box's own HD config,
+	  /lib/firmware/bb_config_gnd_open8030.json (fpvOS's open8030
+	  package installs it).
+
+	  Recording and playback are built in when
+	  BR2_PACKAGE_ROCKCHIP_MPP is enabled.
+
+	  The control and init scripts are written for fpvOS (its
+	  S60ar8030, S70kestrel and /ar8030soc/bb_only.sh).
+
+	  https://github.com/abdukir/AnalogAscention
+
+if BR2_PACKAGE_ANALOGASCENTION
+
+config BR2_PACKAGE_ANALOGASCENTION_BOARD
+	string "board file"
+	default "ascent_vrx_pro"
+	help
+	  Name of the board file in app/boards/ (without .c).
+
+endif
+
+comment "analogascention needs a toolchain w/ threads"
+	depends on BR2_aarch64
+	depends on !BR2_TOOLCHAIN_HAS_THREADS
