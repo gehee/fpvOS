@@ -65,8 +65,8 @@ class VersionedName(unittest.TestCase):
     def test_card_image(self):
         f = self.d / 'sdcard.img.xz'
         f.write_bytes(b'xz')
-        self.assertEqual(self.name(f, '2026.11.beta1', 'fpvos-vrxpro'), str(self.d / 'fpvos-vrxpro-2026.11.beta1.img.xz'))
-        self.assertEqual(os.readlink(f), 'fpvos-vrxpro-2026.11.beta1.img.xz')
+        self.assertEqual(self.name(f, '2026.11.beta1', 'fpvos-ascent-vrxpro'), str(self.d / 'fpvos-ascent-vrxpro-2026.11.beta1.img.xz'))
+        self.assertEqual(os.readlink(f), 'fpvos-ascent-vrxpro-2026.11.beta1.img.xz')
 
     def test_other_files_left_alone(self):
         """Only earlier versions of this name go: not another board's file

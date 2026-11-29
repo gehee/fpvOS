@@ -3,7 +3,7 @@
 The P1 HD VRX (Standard or Nano; stock product `P1_GND_VRX`, hardware V2.3,
 board `c401`) runs the P1 ground image, `./build.sh p1-gnd` (`board/p1-gnd`):
 one kernel and system for the VR04 goggles, the VR04 Pro goggles and this VRX,
-with a bundle per unit, `fpvos-p1-gnd-vrx-<version>.fwu`, carrying this
+with a bundle per unit, `fpvos-p1-hd-vrx-<version>.fwu`, carrying this
 folder's device tree. It is the P1 goggles platform with the panel replaced by
 an HDMI output, and the P1 Air's flash layout.
 
