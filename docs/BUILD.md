@@ -213,15 +213,17 @@ Sub-commands for iterating:
 The VRX Pro images are in `output/ascent-vrx-pro/images/`:
 
 - `sdcard.img` — the raw image, for `dd`
-- `fpvos-vrxpro-<version>.img.xz` — the same image compressed, for balenaEtcher
+- `fpvos-ascent-vrxpro-<version>.img.xz` — the same image compressed, for balenaEtcher
   or Raspberry Pi Imager, and the one to copy around (`sdcard.img.xz` is a link
   to it)
 
 Every image an fpvOS build hands out carries the fpvOS version in its name
 (`scripts/fpvos-version`: `2026.11.beta1` on the tag, `2026.11.beta1+g<commit>`
 between tags): `fpvos-ascent-vrx-<version>.fwu`, `fpvos-p1-air-<version>.fwu`,
-`fpvos-p1-goggle-<version>.fwu`, `fpvos-steadydigital-<version>.fwu`, and the
-recovery kernels `fpvos-p1-air-recovery-<version>.img` and
+`fpvos-p1-goggle-<version>.fwu`, the P1 ground image's `fpvos-vr04-hd-<version>.fwu`,
+`fpvos-vr04-hd-pro-<version>.fwu` and `fpvos-p1-hd-vrx-<version>.fwu`,
+`fpvos-steadydigital-<version>.fwu`, and the recovery kernels
+`fpvos-p1-air-recovery-<version>.img`, `fpvos-p1-gnd-recovery-<version>.img` and
 `fpvos-steadydigital-recovery-<version>.img`. The plain names (`fpvos-p1-air.fwu`,
 `kernel-recovery.img`, `sdcard.img.xz`) are links to them, and a build removes
 the earlier versions' copies. The Ascent Lite's `Ascent_H_Sky_18_21_10.img`

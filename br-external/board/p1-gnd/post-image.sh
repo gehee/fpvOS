@@ -1,12 +1,13 @@
 #!/bin/sh
 # The P1 ground image: one guarded kernel and one root filesystem for every
 # unit, and a bundle per unit, each carrying that unit's device tree as
-# p1-gnd.dtb (the updater writes it to the bank's dtb partition):
-#   fpvos-p1-gnd-goggles-<version>.fwu   BETAFPV P1 goggles (panel)
-#   fpvos-p1-gnd-vrx-<version>.fwu       BETAFPV P1 VRX and Nano VRX (HDMI):
-#                                        stock's one P1_GND_VRX product, one board
-#   fpvos-p1-gnd-goggles-pro-<version>.fwu   BETAFPV VR04 HD Pro goggles (a
-#                                        panel behind a GM8773C bridge)
+# p1-gnd.dtb (the updater writes it to the bank's dtb partition), and named
+# after the product it is for:
+#   fpvos-vr04-hd-<version>.fwu       BETAFPV VR04 HD FPV Goggles (panel)
+#   fpvos-p1-hd-vrx-<version>.fwu     BETAFPV P1 HD VRX, Standard and Nano (HDMI):
+#                                     stock's one P1_GND_VRX product, one board
+#   fpvos-vr04-hd-pro-<version>.fwu   BETAFPV VR04 HD Pro FPV Goggles (a panel
+#                                     behind a GM8773C bridge)
 set -eu
 boot="$BR2_EXTERNAL_FPVOS_PATH/../boot"
 "$boot/recovery-current.sh"
@@ -20,7 +21,7 @@ python3 "$boot/mkar9311img.py" "$BINARIES_DIR/uImage" "$BINARIES_DIR/kernel.img"
 [ "$(stat -c %s "$BINARIES_DIR/kernel.img")" -le 6291456 ]
 # Its label and its file names carry the fpvOS version (scripts/fpvos-version).
 version=$(cat "$TARGET_DIR/etc/fpvos-version")
-for unit in goggles:betafpv-p1-goggle vrx:betafpv-p1-nano-vrx goggles-pro:betafpv-p1-goggle-pro; do
+for unit in vr04-hd:betafpv-p1-goggle p1-hd-vrx:betafpv-p1-nano-vrx vr04-hd-pro:betafpv-p1-goggle-pro; do
     name=${unit%%:*} dtb=${unit#*:}.dtb
     [ -s "$BINARIES_DIR/$dtb" ] || { echo "p1-gnd: no $dtb in $BINARIES_DIR" >&2; exit 1; }
     work="$BINARIES_DIR/p1-gnd-$name"
@@ -29,6 +30,6 @@ for unit in goggles:betafpv-p1-goggle vrx:betafpv-p1-nano-vrx goggles-pro:betafp
     cp "$BINARIES_DIR/kernel.img" "$BINARIES_DIR/rootfs.cpio.gz" "$work/"
     cp "$BINARIES_DIR/$dtb" "$work/p1-gnd.dtb"
     python3 "$BR2_EXTERNAL_FPVOS_PATH/../tools/fpvos-update/package.py" --board p1-gnd --release "$version" \
-        "$work" "$BINARIES_DIR/fpvos-p1-gnd-$name.fwu" --replace
-    "$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-p1-gnd-$name.fwu" "$version"
+        "$work" "$BINARIES_DIR/fpvos-$name.fwu" --replace
+    "$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-$name.fwu" "$version"
 done

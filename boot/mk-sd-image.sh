@@ -128,11 +128,11 @@ if [ "$COMPRESS" = 1 ]; then
     # flashed with a GUI tool or handed to someone else.
     xz -T0 -k -f "$OUT"
     # Its release name carries the fpvOS version, when the build left one
-    # (fpvos-vrxpro-<version>.img.xz; $OUT.xz stays, as a link to it).
+    # (fpvos-ascent-vrxpro-<version>.img.xz; $OUT.xz stays, as a link to it).
     flash=$OUT.xz
     VERSION_FILE=${VERSION_FILE:-$BR/../target/etc/fpvos-version}
     if [ -f "$VERSION_FILE" ]; then
-        flash=$("$ROOT/boot/versioned-name.sh" "$OUT.xz" "$(cat "$VERSION_FILE")" fpvos-vrxpro)
+        flash=$("$ROOT/boot/versioned-name.sh" "$OUT.xz" "$(cat "$VERSION_FILE")" fpvos-ascent-vrxpro)
     fi
     echo "=== compressed: $flash ($(du -hL "$flash" | cut -f1)) ==="
     echo "flash:  balenaEtcher -> Flash from file -> $(basename "$flash")"
