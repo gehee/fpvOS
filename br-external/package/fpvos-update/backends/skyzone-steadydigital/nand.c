@@ -170,15 +170,15 @@ static int target_bank(unsigned *target)
     switch (ar9311_install_bank(stock_runtime,active,held,target)) {
     case AR9311_CHOSEN: break;
     case AR9311_UNUSABLE:
-        fprintf(stderr,"SteadyDigital: bank %u's bundle volume cannot be used; nothing was changed%s\n",*target,
+        fprintf(stderr,SD_LABEL ": bank %u's bundle volume cannot be used; nothing was changed%s\n",*target,
                 *target == active && !stock_runtime ? " (it holds the booted fpvOS: boot into update mode)" : "");
         return -1;
     default:
-        fprintf(stderr,"SteadyDigital: booted bank %u holds neither fpvOS nor an intact stock system; "
+        fprintf(stderr,SD_LABEL ": booted bank %u holds neither fpvOS nor an intact stock system; "
                 "which bank keeps stock cannot be told, so nothing was changed\n",active);
         return -1;
     }
-    fprintf(stderr,"SteadyDigital: booted bank %u; installing on bank %u, bank %u keeps %s\n",active,*target,
+    fprintf(stderr,SD_LABEL ": booted bank %u; installing on bank %u, bank %u keeps %s\n",active,*target,
             *target ^ 1,holding(&held[*target ^ 1]));
     return 0;
 }
@@ -189,7 +189,7 @@ static int stock_bank(unsigned *bank)
     unsigned active; int stock_runtime; struct ar9311_bank held[2];
     if (banks(&stock_runtime,&active,held)) return -1;
     if (ar9311_stock_bank(stock_runtime,active,held,bank) != AR9311_CHOSEN) {
-        fprintf(stderr,"SteadyDigital: neither bank holds an intact stock system; there is no stock bank to select\n");
+        fprintf(stderr,SD_LABEL ": neither bank holds an intact stock system; there is no stock bank to select\n");
         return -1;
     }
     return 0;
@@ -262,7 +262,7 @@ static int boot(void)
     if (p1_state_mount()) return -1;
     int rc = clean_flag_mounted(0);
     if (!rc && installed_read_mounted(sha,&crc)) {
-        fprintf(stderr,"SteadyDigital: no install record\n");
+        fprintf(stderr,SD_LABEL ": no install record\n");
         rc = -1;
     }
     sync();
@@ -282,7 +282,7 @@ static int boot(void)
     if (p1_exact(fd,header,sizeof(header),0) || fpvos_get_le32(header+16) > capacity ||
         !fpvos_bundle_header_valid(header,fpvos_get_le32(header+16)) ||
         fpvos_get_le32(header+88) || fpvos_get_le32(header+508) != crc) {
-        fprintf(stderr,"SteadyDigital: the bundle volume does not hold the installed bundle\n");
+        fprintf(stderr,SD_LABEL ": the bundle volume does not hold the installed bundle\n");
         goto done;
     }
     uint32_t kernel = fpvos_get_le32(FPVOS_BUNDLE_ENTRY(header,0)+32),
@@ -336,7 +336,7 @@ int main(int argc, char **argv)
     int rc = -1;
     if (p1_preflight()) goto done;
     if (!strcmp(argv[1],"preflight") && argc == 2) {
-        puts("SteadyDigital NAND layout verified; stock bank and factory contents preserved"); rc = 0;
+        puts(SD_LABEL " NAND layout verified; stock bank and factory contents preserved"); rc = 0;
     } else if (!strcmp(argv[1],"install") && argc == 3) {
         if (!regular(P1_WORK "/clean")) goto done;
         hold_signals();
@@ -356,7 +356,7 @@ int main(int argc, char **argv)
         rc = stock_bank(&bank) || remove_stock_hook() || p1_select_bank(bank);
     }
  done:
-    if (rc && rc != 10) fprintf(stderr,"SteadyDigital %s failed\n",argv[1]);
+    if (rc && rc != 10) fprintf(stderr,SD_LABEL " %s failed\n",argv[1]);
     close(lock);
     return rc == 10 ? 10 : rc ? 1 : 0;
 }

@@ -1,0 +1,30 @@
+{
+  "board_id": 1146241871,
+  "hardware": "DRACO_VRX",
+  "usb_identity": [
+    "1d6b",
+    "0104",
+    "fpvos-draco"
+  ],
+  "location_file": "/var/lib/kestrel/location",
+  "names": [
+    "kernel.img",
+    "hglrc-draco.dtb",
+    "rootfs.squashfs"
+  ],
+  "limits": [
+    6291456,
+    61440,
+    25165824
+  ],
+  "counts": [
+    3,
+    0
+  ],
+  "bundle_limits": [
+    33554432,
+    512
+  ],
+  "restore_sources": [],
+  "bootstrap_resources": {}
+}

@@ -126,7 +126,8 @@ int p1_stock(void)
     char model[128], cmdline[4096], version[1024];
     struct utsname u;
     if (p1_read("/proc/device-tree/model", model, sizeof(model)) || uname(&u)) return -1;
-    if (!strcmp(model,"Skyzone SteadyDigital (AR9311)") && !strncmp(u.release,"6.18.",5)) return 0;
+    if (!strcmp(model,SD_MODEL) && !strncmp(u.release,"6.18.",5)) return 0;
+    if (!SD_STOCK_ALLOWED) return -1;
     /* Stock runs from either bank's userapp (mtd17 bank 0, mtd18 bank 1): a
      * vendor update may have left it on either. Its mounted root (ubiblock) is
      * never an install target - volume() refuses a volume in use. */
@@ -136,7 +137,7 @@ int p1_stock(void)
         !token(cmdline,"root=/dev/ubiblock0_0")) return -1;
     if (p1_read("/usr/usrdata/sdk_version.json",version,sizeof(version)) &&
         p1_read("/etc/fpvos-stock-version",version,sizeof(version))) return -1;
-    return strstr(version,"A1_GND") ? 1 : -1;
+    return strstr(version,SD_STOCK_VERSION) ? 1 : -1;
 }
 
 int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number)
@@ -182,8 +183,25 @@ int p1_gpt_read(unsigned char gpt[SD_GPT_BYTES])
     int rc = bad || p1_read_checked(fd,gpt,SD_GPT_BYTES,0);
     close(fd);
     if (rc) {
-        if (!bad) fprintf(stderr,"SteadyDigital: the GPT has an uncorrectable ECC error; the unit cannot boot past it\n");
+        if (!bad) fprintf(stderr,SD_LABEL ": the GPT has an uncorrectable ECC error; the unit cannot boot past it\n");
         return -1;
+    }
+    if (SD_REQUIRE_EMPTY_GPT1) {
+        /* Never apply a single-record updater to redundant boot metadata. */
+        int other = p1_mtd(stock ? "gpt1" : "boot-state",
+                          stock ? 0x140000 : 0x100000,
+                          stock ? 0x40000 : 0x80000, &n);
+        if (other < 0) return -1;
+        unsigned char page[2048];
+        off_t base = stock ? 0 : 0x40000;
+        int failed = 0;
+        for (off_t off = 0; off < 0x40000 && !failed; off += sizeof(page)) {
+            failed = p1_read_checked(other,page,sizeof(page),base+off);
+            for (size_t i = 0; i < sizeof(page) && !failed; i++)
+                if (page[i] != 0xff) failed = -1;
+        }
+        close(other);
+        if (failed) return -1;
     }
     return sd_layout(gpt,NULL) ? 0 : -1;
 }
@@ -199,9 +217,9 @@ int p1_active_bank(unsigned *bank)
 int p1_preflight(void)
 {
     stock = p1_stock();
-    if (stock < 0) { fprintf(stderr,"Unrecognized SteadyDigital runtime\n"); return -1; }
+    if (stock < 0) { fprintf(stderr,"Unrecognized " SD_LABEL " runtime\n"); return -1; }
     unsigned char gpt[SD_GPT_BYTES];
-    if (p1_gpt_read(gpt)) { fprintf(stderr,"Unrecognized SteadyDigital partition layout/selection\n"); return -1; }
+    if (p1_gpt_read(gpt)) { fprintf(stderr,"Unrecognized " SD_LABEL " partition layout/selection\n"); return -1; }
     return 0;
 }
 

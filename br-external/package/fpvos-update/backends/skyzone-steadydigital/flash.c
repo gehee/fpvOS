@@ -76,7 +76,7 @@ int p1_select_bank(unsigned bank)
      * unit has no valid table, so power must stay on until this returns. A
      * failed write is erased and the previous record put back. */
     if (!rc && (rc = write_record(fd,next)) && write_record(fd,now))
-        fprintf(stderr,"SteadyDigital: the GPT could not be written back; keep the unit powered: it may not boot\n");
+        fprintf(stderr,SD_LABEL ": the GPT could not be written back; keep the unit powered: it may not boot\n");
     close(fd);
     if (!rc) rc = p1_gpt_read(now) || !sd_layout(now,&current) || current != bank;
     return rc ? -1 : 0;

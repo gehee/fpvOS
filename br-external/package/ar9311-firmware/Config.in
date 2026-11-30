@@ -29,6 +29,13 @@ config BR2_PACKAGE_AR9311_FIRMWARE_P1_GOGGLE_1_0_36
 	  Extract and decompress the decoder from BETAFPV's official
 	  P1_GND release. Matches the hardware-tested goggles firmware.
 
+config BR2_PACKAGE_AR9311_FIRMWARE_DRACO_B07
+	bool "HGLRC Draco VRX 2.0.0 B07 (low-memory decoder)"
+	help
+	  Extract chagall_lowmem.bin.gz from the pinned official ground
+	  firmware and verify the decompressed binary. Draco hardware
+	  validation is pending; no vendor blob is stored in Git.
+
 endchoice
 
 endif

@@ -8,3 +8,7 @@ sha256  99bc74cdf1e7ded785c2b65440c983f4e128727eb2bbdf309b14ddde668fd8ac  chagal
 sha256  4fd67842b03ef56602478b2420b8f68eb039eb03dc40198195cd1ba2acab1ecf  P1_GND_v1.0.36_20251110_49e4cf0.img
 # userapp0/usr/bin/chagall.bin.gz, decompressed; matches the tested stock device.
 sha256  308b96351168cc7dbbe936de1490f9ab553aa9ae7e1679d8e9a8c4ab8cd5bf86  p1-goggle-chagall.bin
+# HGLRC official Ground Unit / V2.0 B07, linked by its Draco product page.
+# https://drive.google.com/drive/folders/1PL8soLDItw7irvzq_oeg1YsFMN07f6yg
+sha256  224a5e6fd8c0830eca8814ba7f49ab8c5eff6ca0cf87ca9c9989f383ccb3bee2  A1_GND_DRACO_UNIT_PRO_V2.0.0_2007.img
+sha256  c70476d90549440408c846b70447035978771ef4e24a1f0003677e2d939ca49b  chagall_lowmem.bin

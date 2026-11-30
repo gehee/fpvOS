@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* Draco B07 stock partition/key evidence plus tester-observed board wiring.
+ * Experimental NAND image: protected bootloaders and factory data.
+ * DPI pinmux/clock handoff, bridge variant and physical rails need validation.
+ */
+/dts-v1/;
+#include "ar9311.dtsi"
+#include <dt-bindings/input/input.h>
+
+/ {
+	model = "HGLRC Draco VRX (AR9311)";
+	compatible = "hglrc,draco-vrx", "artosyn,proxima-9311";
+	aliases { serial0 = &uart0; i2c0 = &i2c0; };
+	chosen {
+		stdout-path = "serial0:1152000n8";
+		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 mem=148M rdinit=/init";
+	};
+	memory@20000000 { device_type = "memory"; reg = <0 0x20000000 0 0x10000000>; };
+	reserved-memory {
+		#address-cells = <2>; #size-cells = <2>; ranges;
+		codec_memory: media@29400000 {
+			compatible = "shared-dma-pool";
+			reg = <0 0x29400000 0 0x06b00000>; no-map;
+		};
+		loader@2ff00000 { reg = <0 0x2ff00000 0 0x00100000>; no-map; };
+	};
+	/* GPIO numbers/polarity/debounce from B07. Use semantic evdev codes,
+	 * not the stock app's ASCII-like numeric key protocol. */
+	draco-keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <10>;
+		label = "draco-keys";
+		key-pair { label = "pair"; gpios = <&gpio 3 GPIO_ACTIVE_LOW>; linux,code = <KEY_CONNECT>; debounce-interval = <50>; };
+		key-up { label = "up"; gpios = <&gpio 4 GPIO_ACTIVE_LOW>; linux,code = <KEY_UP>; debounce-interval = <50>; };
+		key-left { label = "left"; gpios = <&gpio 5 GPIO_ACTIVE_LOW>; linux,code = <KEY_LEFT>; debounce-interval = <50>; };
+		key-back { label = "back"; gpios = <&gpio 6 GPIO_ACTIVE_LOW>; linux,code = <KEY_BACK>; debounce-interval = <50>; };
+		key-record { label = "record"; gpios = <&gpio 7 GPIO_ACTIVE_LOW>; linux,code = <KEY_RECORD>; debounce-interval = <50>; };
+		key-down { label = "down"; gpios = <&gpio 8 GPIO_ACTIVE_LOW>; linux,code = <KEY_DOWN>; debounce-interval = <50>; };
+		key-right { label = "right"; gpios = <&gpio 9 GPIO_ACTIVE_LOW>; linux,code = <KEY_RIGHT>; debounce-interval = <50>; };
+		key-enter { label = "enter"; gpios = <&gpio 10 GPIO_ACTIVE_LOW>; linux,code = <KEY_ENTER>; debounce-interval = <50>; };
+	};
+	hdmi-connector {
+		compatible = "hdmi-connector"; type = "a";
+		hpd-gpios = <&gpio 67 GPIO_ACTIVE_HIGH>;
+		port { hdmi_in: endpoint { remote-endpoint = <&it66121_out>; }; };
+	};
+	/* No software-controllable bridge rails identified. Model the chip's
+	 * required fixed supplies, not GPIO-controlled regulators. Physical rail
+	 * voltages and the exact 66121/66122 variant remain tester checks. */
+	hdmi_3v3: regulator-hdmi-3v3 { compatible = "regulator-fixed"; regulator-name = "hdmi-3v3"; regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3300000>; regulator-always-on; };
+	hdmi_1v8: regulator-hdmi-1v8 { compatible = "regulator-fixed"; regulator-name = "hdmi-1v8"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; regulator-always-on; };
+	hdmi_1v2: regulator-hdmi-1v2 { compatible = "regulator-fixed"; regulator-name = "hdmi-1v2"; regulator-min-microvolt = <1200000>; regulator-max-microvolt = <1200000>; regulator-always-on; };
+	vin_divider: voltage-divider {
+		compatible = "voltage-divider"; io-channels = <&adc 1>;
+		#io-channel-cells = <0>; output-ohms = <5100>; full-ohms = <105100>;
+	};
+	vin-hwmon { compatible = "iio-hwmon"; io-channels = <&vin_divider>; };
+};
+
+&cpu0 { enable-method = "ar-spin-table"; };
+&cpu1 { enable-method = "ar-spin-table"; cpu-release-addr = <0 0x00100000>; };
+&uart0 { status = "okay"; };
+&usb { status = "okay"; dr_mode = "peripheral"; };
+&watchdog { status = "okay"; };
+&soc_temp { status = "okay"; };
+&adc { status = "okay"; };
+&ge2d { status = "okay"; };
+&gpio {
+	status = "okay";
+	/* B07 etc/init.d/poweron.sh, invoked by start_nodev_cmd.sh. */
+	power-5v-hog { gpio-hog; gpios = <66 GPIO_ACTIVE_HIGH>; output-high; line-name = "stock-5v-enable"; };
+	sd-io-rail-hog { gpio-hog; gpios = <100 GPIO_ACTIVE_HIGH>; output-high; line-name = "sd-io-rail"; };
+};
+&vo {
+	status = "okay";
+	artosyn,display-profile = "ascent-1080p60";
+	port { vo_out: endpoint { remote-endpoint = <&it66121_in>; }; };
+};
+&dsi { status = "disabled"; };
+&i2c0 {
+	status = "okay"; clock-frequency = <400000>;
+	hdmi@4c {
+		compatible = "ite,it66121"; reg = <0x4c>;
+		reset-gpios = <&gpio 43 GPIO_ACTIVE_LOW>;
+		vcn33-supply = <&hdmi_3v3>; vcn18-supply = <&hdmi_1v8>; vrf12-supply = <&hdmi_1v2>;
+		/* No bridge interrupt identified. Its driver supports polling. */
+		ports {
+			#address-cells = <1>; #size-cells = <0>;
+			port@0 { reg = <0>; it66121_in: endpoint { bus-width = <24>; remote-endpoint = <&vo_out>; }; };
+			port@1 { reg = <1>; it66121_out: endpoint { remote-endpoint = <&hdmi_in>; }; };
+		};
+	};
+};
+&vpu { status = "okay"; memory-region = <&codec_memory>; firmware-name = "artosyn/chagall_lowmem.bin"; };
+&mmc_clocks { status = "okay"; artosyn,clock-config = <0x87 2>, <0x80 0>; };
+/* Radio reset is GPIO23, but stock radio profile is not yet ported.
+ * Do not load a P1 radio profile merely because the SoC/transport match. */
+&mmc0 { status = "disabled"; };
+&mmc1 {
+	status = "okay"; clock-frequency = <100000000>; max-frequency = <50000000>;
+	card-detect-delay = <200>; bus-width = <4>; cap-sd-highspeed;
+	disable-wp; no-1-8-v; no-mmc; no-sdio;
+};
+&qspi_clock { status = "okay"; };
+&qspi {
+	status = "okay"; clocks = <&qspi_clock>;
+	flash@0 {
+		compatible = "spi-nand"; reg = <0>; spi-max-frequency = <25000000>;
+		partitions {
+			compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;
+			partition@0 { label = "stock-spl"; reg = <0 0x100000>; read-only; };
+			partition@100000 { label = "boot-state"; reg = <0x100000 0x80000>; };
+			partition@180000 { label = "stock-vendor"; reg = <0x180000 0x80000>; read-only; };
+			partition@200000 { label = "factory"; reg = <0x200000 0x600000>; read-only; };
+			partition@800000 { label = "stock-bootloaders"; reg = <0x800000 0x240000>; read-only; };
+			partition@a40000 { label = "kernel0"; reg = <0xa40000 0x600000>; };
+			partition@1040000 { label = "kernel1"; reg = <0x1040000 0x600000>; };
+			partition@1640000 { label = "dtb0"; reg = <0x1640000 0x60000>; };
+			partition@16a0000 { label = "dtb1"; reg = <0x16a0000 0x60000>; };
+			partition@1700000 { label = "userapp0"; reg = <0x1700000 0x2d00000>; };
+			partition@4400000 { label = "userapp1"; reg = <0x4400000 0x2d00000>; };
+			partition@7100000 { label = "usr_data"; reg = <0x7100000 0x600000>; };
+			partition@7700000 { label = "usr_log"; reg = <0x7700000 0x600000>; read-only; };
+		};
+	};
+};
