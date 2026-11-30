@@ -16,7 +16,7 @@
 # ANALOGASCENTION_OVERRIDE_SRCDIR=/path/to/AnalogAscention (in local.mk or on the
 # make command line); run firmware/build.sh in that checkout first, so that it
 # holds firmware/analogascention.img.
-ANALOGASCENTION_VERSION ?= 0.1.0-beta1
+ANALOGASCENTION_VERSION ?= 0.1.0-beta3
 ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention/releases/download/v$(ANALOGASCENTION_VERSION)
 ANALOGASCENTION_LICENSE = GPL-3.0-or-later, GPL-2.0-or-later (radio link client), OFL-1.1 (font), MIT or Public Domain (stb_truetype)
 ANALOGASCENTION_LICENSE_FILES = LICENSE ui/font/OFL-ChakraPetch.txt ui/third_party/LICENSE-stb.txt
