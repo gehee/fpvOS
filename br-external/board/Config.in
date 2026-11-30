@@ -67,3 +67,11 @@ config BR2_FPVOS_BOARD_SKYZONE_STEADYDIGITAL
 	  the flash image's updater installs on the bank not holding
 	  stock (either bank) and never writes the stock bank or
 	  factory data.
+
+config BR2_FPVOS_BOARD_DRACO_VRX
+	bool "HGLRC Draco VRX (AR9311, experimental)"
+	depends on BR2_aarch64
+	select BR2_FPVOS_SOC_AR9311
+	help
+	  Draco wiring, official B07 decoder firmware and NAND updater.
+	  Recovery, DPI output and radio require hardware validation.

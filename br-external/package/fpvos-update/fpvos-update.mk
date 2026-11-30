@@ -43,6 +43,11 @@ FPVOS_UPDATE_BOARD = ascent-vrx-pro
 FPVOS_UPDATE_SERIAL = y
 endif
 
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO),y)
+FPVOS_UPDATE_BOARD = draco
+FPVOS_UPDATE_DEPENDENCIES += host-dtc
+endif
+
 # A NAND board: its profile, NAND tool, image checks and an embedded bootstrap
 # for the stock runtime. The serial backend (backends/serial/backend.mk) sets
 # these for boards updated another way.
@@ -129,4 +134,8 @@ endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_GND),y)
 include $(FPVOS_UPDATE_SITE)/backends/p1-gnd/backend.mk
+endif
+
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO),y)
+include $(FPVOS_UPDATE_SITE)/backends/draco/backend.mk
 endif

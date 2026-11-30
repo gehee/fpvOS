@@ -1,0 +1,26 @@
+#!/bin/sh
+# Verify the package-extracted Draco decoder before loading the driver.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+firmware=/lib/firmware/artosyn/chagall_lowmem.bin
+expected=c70476d90549440408c846b70447035978771ef4e24a1f0003677e2d939ca49b
+if [ ! -f "$firmware" ] || [ -L "$firmware" ]; then
+    echo "Media: missing packaged P1 Draco decoder at $firmware" >&2
+    exit 1
+fi
+actual=$(sha256sum "$firmware")
+if [ "${actual%% *}" != "$expected" ]; then
+    echo "Media: P1 Draco decoder firmware hash mismatch" >&2
+    exit 1
+fi
+modprobe wave5
+for node in /sys/class/video4linux/video*; do
+    case "$(readlink -f "$node")" in
+        */a080000.video-codec/video4linux/*)
+            echo "Media: P1 Draco decoder ready at /dev/${node##*/}"
+            exit 0
+            ;;
+    esac
+done
+echo "Media: decoder probe failed; inspect dmesg" >&2
+exit 1

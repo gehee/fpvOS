@@ -5,7 +5,30 @@
 #include <stdint.h>
 #include "layout.h"
 /* The installed kernel's uImage name (images.c checks the same). */
+#ifndef P1_KERNEL_NAME
 #define P1_KERNEL_NAME "fpvOS SteadyDigital recovery"
+#endif
+#ifndef SD_KERNEL_MATCH_BYTES
+#define SD_KERNEL_MATCH_BYTES 28
+#endif
+#ifndef SD_LABEL
+#define SD_LABEL "SteadyDigital"
+#endif
+#ifndef SD_REQUIRE_EMPTY_GPT1
+#define SD_REQUIRE_EMPTY_GPT1 0
+#endif
+#ifndef SD_MODEL
+#define SD_MODEL "Skyzone SteadyDigital (AR9311)"
+#endif
+#ifndef SD_COMPATIBLE
+#define SD_COMPATIBLE "skyzone,steadydigital"
+#endif
+#ifndef SD_STOCK_VERSION
+#define SD_STOCK_VERSION "A1_GND"
+#endif
+#ifndef SD_STOCK_ALLOWED
+#define SD_STOCK_ALLOWED 1
+#endif
 #include <sys/types.h>
 #ifndef P1_WORK
 #define P1_WORK "/run/fpvos-update"

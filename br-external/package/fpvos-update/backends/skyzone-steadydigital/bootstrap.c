@@ -40,6 +40,6 @@ int fpvos_bootstrap_main(int argc, char **argv)
         unsetenv("FPVOS_BOOTSTRAP_HOOK");
         execl(busybox,busybox,"sh",script,work,argv[3],(char *)NULL);
     } else return 2;
-    perror("SteadyDigital bootstrap exec");
+    perror(SD_LABEL " bootstrap exec");
     return 1;
 }

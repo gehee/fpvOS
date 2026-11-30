@@ -10,6 +10,7 @@
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
 #   ./build.sh p1-gnd [config|kernel|all|recovery]  # BETAFPV P1 goggles, goggles Pro + VRX, one image (.fwu each, experimental); recovery = slim HID-upload kernel
+#   ./build.sh draco [config|kernel|all] # HGLRC Draco experimental NAND image
 #   ./build.sh skyzone-steadydigital-flash [config|kernel|all|recovery] # Skyzone SteadyDigital flashable NAND image (.fwu); recovery = slim HID-upload kernel
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
@@ -71,6 +72,18 @@ P1_AIO_OUT="$ROOT/output/p1-aio"
 [ "${1:-}" = ascent-vrx-pro ] && shift
 
 case "${1:-all}" in
+  draco)
+    case "${2:-all}" in
+      config|kernel|all)
+        make -C "$BR" BR2_EXTERNAL="$EXT" O="$ROOT/output/draco" draco_defconfig
+        case "${2:-all}" in
+          kernel) make -C "$ROOT/output/draco" linux-reconfigure
+                  make -C "$ROOT/output/draco" ar9311-mmc-rebuild ar9311-temp-rebuild ;;
+          all) make -C "$ROOT/output/draco" ;;
+        esac ;;
+      *) echo "usage: $0 draco [config|kernel|all]" >&2; exit 1 ;;
+    esac ;;
+
   p1-goggle)
     case "${2:-all}" in
       config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GOGGLE_OUT" p1goggle_defconfig ;;

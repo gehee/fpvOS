@@ -39,6 +39,27 @@ endef
 AR9311_FIRMWARE_PRE_DOWNLOAD_HOOKS += AR9311_FIRMWARE_FETCH
 endif
 
+ifeq ($(BR2_PACKAGE_AR9311_FIRMWARE_DRACO_B07),y)
+AR9311_FIRMWARE_VERSION = draco-2.0.0-b07
+AR9311_FIRMWARE_SITE = https://drive.usercontent.google.com
+AR9311_FIRMWARE_SOURCE = A1_GND_DRACO_UNIT_PRO_V2.0.0_2007.img
+AR9311_FIRMWARE_MEMBER = usr/bin/chagall_lowmem.bin.gz
+AR9311_FIRMWARE_MEMBER_OPTIONS = --gzip-member
+AR9311_FIRMWARE_BLOB = chagall_lowmem.bin
+AR9311_FIRMWARE_DOWNLOAD_DEPENDENCIES = host-python3
+
+define AR9311_FIRMWARE_FETCH_DRACO
+	mkdir -p $(AR9311_FIRMWARE_DL_DIR)
+	flock $(AR9311_FIRMWARE_DL_DIR)/.draco-fetch.lock \
+		$(HOST_DIR)/bin/python3 $(AR9311_FIRMWARE_PKGDIR)/fetch.py \
+		$(AR9311_FIRMWARE_DL_DIR)/$(AR9311_FIRMWARE_SOURCE) \
+		--url 'https://drive.usercontent.google.com/download?id=12_UhLwQ6FPkEh2h3LlJucy9RWKzsJ8NI&export=download&confirm=t' \
+		--sha256 224a5e6fd8c0830eca8814ba7f49ab8c5eff6ca0cf87ca9c9989f383ccb3bee2 \
+		--max-bytes 67108864 --wget '$(call qstrip,$(BR2_WGET))'
+endef
+AR9311_FIRMWARE_PRE_DOWNLOAD_HOOKS += AR9311_FIRMWARE_FETCH_DRACO
+endif
+
 AR9311_FIRMWARE_LICENSE = PROPRIETARY
 AR9311_FIRMWARE_REDISTRIBUTE = NO
 AR9311_FIRMWARE_DEPENDENCIES = host-python3 host-lzo host-squashfs
