@@ -9,6 +9,11 @@ WB_BLUE=807
 WB_STATS_ORDER=grbg
 WB_MODE=auto
 # Longest exposure the AE may use, in us: past it the gain makes up the rest.
-# Its table goes to 10 ms before any gain (16.5 ms in the dark): blur, and half
-# the exposure added to what the pilot sees. Empty: the table's own.
-MAX_EXPOSURE_US=4000
+# Empty: the table's own, 10 ms before any gain (16.5 ms in the dark). A cap
+# trades the picture for freshness: at 4000, indoors on a P1 Air (2026-12-01),
+# the gain it forced cost a quarter to a half of the fine detail and added half
+# again the noise (the tuning sharpens less and denoises more as the gain
+# rises), to save 3 ms of the light's age (half the exposure), 6 in the dark,
+# and the blur of the longer exposure. A receiver sets it while it runs
+# (VIDEO > Max Exposure).
+MAX_EXPOSURE_US=
