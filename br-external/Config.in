@@ -20,6 +20,7 @@ source "$BR2_EXTERNAL_FPVOS_PATH/package/ar9311-radio/Config.in"
 source "$BR2_EXTERNAL_FPVOS_PATH/package/ar9311-temp/Config.in"
 source "$BR2_EXTERNAL_FPVOS_PATH/package/open8030/Config.in"
 source "$BR2_EXTERNAL_FPVOS_PATH/package/analogascention/Config.in"
+source "$BR2_EXTERNAL_FPVOS_PATH/package/analogascention-radio/Config.in"
 
 config BR2_PACKAGE_HOST_LZ4
 	bool "host lz4 image compressor"

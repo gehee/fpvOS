@@ -5,29 +5,20 @@
 ################################################################################
 
 # AnalogAscention is its own project: https://github.com/abdukir/AnalogAscention
-# A release carries the two files this package needs as assets: the source
-# (analogascention-VERSION.tar.gz, made by git archive) and the analog radio
-# image (analogascention.img, built by firmware/build.sh from Open8030 and a
-# patch, with Open8030's own RISC-V toolchain: it is not in the source tree).
-# Both are checked against analogascention.hash. A new release changes the
-# version line below and the hash file, nothing else (docs/RELEASING.md).
+# The source is a release asset (analogascention-VERSION.tar.gz, made by git
+# archive), checked against analogascention.hash. The prebuilt radio image the
+# release also carries is not used: analogascention-radio builds it from
+# Open8030 and the patch in this source. A new release changes the version line
+# below and the hash file, and analogascention-radio's version and hash when it
+# moves the Open8030 commit.
 #
 # To build a local checkout instead, without any download:
 # ANALOGASCENTION_OVERRIDE_SRCDIR=/path/to/AnalogAscention (in local.mk or on the
-# make command line); run firmware/build.sh in that checkout first, so that it
-# holds firmware/analogascention.img.
+# make command line); its firmware/open8030-analog.patch is the one built.
 ANALOGASCENTION_VERSION ?= 0.1.0-beta3
 ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention/releases/download/v$(ANALOGASCENTION_VERSION)
 ANALOGASCENTION_LICENSE = GPL-3.0-or-later, GPL-2.0-or-later (radio link client), OFL-1.1 (font), MIT or Public Domain (stb_truetype)
 ANALOGASCENTION_LICENSE_FILES = LICENSE ui/font/OFL-ChakraPetch.txt ui/third_party/LICENSE-stb.txt
-
-ifeq ($(ANALOGASCENTION_OVERRIDE_SRCDIR),)
-# from ANALOGASCENTION_SITE, next to the source
-ANALOGASCENTION_EXTRA_DOWNLOADS = analogascention.img
-ANALOGASCENTION_RADIO_IMAGE = $(ANALOGASCENTION_DL_DIR)/analogascention.img
-else
-ANALOGASCENTION_RADIO_IMAGE = $(@D)/firmware/analogascention.img
-endif
 
 ANALOGASCENTION_BOARD = $(call qstrip,$(BR2_PACKAGE_ANALOGASCENTION_BOARD))
 
@@ -54,11 +45,8 @@ endef
 # the box's own (/lib/firmware/bb_config_gnd_open8030.json, which fpvOS's
 # open8030 package installs), as its content is the radio vendor's.
 define ANALOGASCENTION_INSTALL_TARGET_CMDS
-	test -f $(ANALOGASCENTION_RADIO_IMAGE) || \
-		{ echo "analogascention: no radio image at $(ANALOGASCENTION_RADIO_IMAGE): run firmware/build.sh in the source tree" >&2; exit 1; }
 	$(INSTALL) -D -m 0755 $(@D)/build/analogascention $(TARGET_DIR)/usr/bin/analogascention
 	$(INSTALL) -D -m 0755 $(@D)/packaging/fpvos/analogascention-ctl $(TARGET_DIR)/usr/sbin/analogascention-ctl
-	$(INSTALL) -D -m 0644 $(ANALOGASCENTION_RADIO_IMAGE) $(TARGET_DIR)/lib/firmware/analogascention.img
 endef
 
 # Start-up mode (the receiver's "Start-up: REMEMBER"): after S60ar8030 and

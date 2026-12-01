@@ -2,6 +2,8 @@ config BR2_PACKAGE_ANALOGASCENTION
 	bool "analogascention"
 	depends on BR2_aarch64
 	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_HOSTARCH = "x86_64" || BR2_HOSTARCH = "aarch64" # prebuilt RISC-V compiler
+	select BR2_PACKAGE_ANALOGASCENTION_RADIO
 	help
 	  AnalogAscention: an analog 5.8 GHz FM video receiver for
 	  boxes with an Artosyn AR8030 radio (reference board: Caddx
@@ -9,7 +11,8 @@ config BR2_PACKAGE_ANALOGASCENTION
 	  application, the control script that switches between the
 	  box's normal mode and the analog receiver, the start-up
 	  mode init script, and the analog radio image (loaded into
-	  the radio's RAM only). The radio config is made at each
+	  the radio's RAM only), which analogascention-radio builds
+	  from Open8030 and the project's patch. The radio config is made at each
 	  start from the box's own HD config,
 	  /lib/firmware/bb_config_gnd_open8030.json (fpvOS's open8030
 	  package installs it).
