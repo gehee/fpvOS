@@ -569,6 +569,50 @@ static int stock_root_reply(const unsigned char *h)
 	return reply(h, body, sizeof(body));
 }
 
+/* The next request's header, waited for half a second: 1 with it in H, 0 not
+ * yet, -1 the port is gone. Bytes that cannot start a frame are dropped where
+ * they are, so they neither end the receiver nor swallow the request behind
+ * them: a Linux host's ModemManager probes a new ACM port with AT commands,
+ * also while the flasher has it open. The start of a frame whose rest does
+ * not come is dropped after 30 s. */
+static int next_header(unsigned char h[HEADER])
+{
+	static const unsigned char start[6] = {'O', 'T', 'R', 'A', 0xdc, 0x0c};
+	static unsigned char held[HEADER];
+	static size_t have;
+	static long long last_byte;
+	struct pollfd pending = {.fd = port, .events = POLLIN};
+	int ready = poll(&pending, 1, 500);
+	if (ready < 0 && errno != EINTR)
+		return -1;
+	if (ready <= 0) {
+		if (have && now() - last_byte >= 30000)
+			have = 0;
+		return 0;
+	}
+	if (!(pending.revents & POLLIN))
+		return -1;
+	ssize_t k = read(port, held + have, sizeof(held) - have);
+	if (k < 0 && (errno == EINTR || errno == EAGAIN))
+		return 0;
+	if (k <= 0)
+		return -1;
+	have += (size_t)k;
+	last_byte = now();
+	size_t skip = 0;
+	for (; skip < have; skip++) {
+		size_t length = have - skip < sizeof(start) ? have - skip : sizeof(start);
+		if (!memcmp(held + skip, start, length))
+			break;
+	}
+	have -= skip;
+	memmove(held, held + skip, have);
+	if (have < HEADER)
+		return 0;
+	memcpy(h, held, HEADER);
+	have = 0;
+	return 1;
+}
 static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 {
 	uint32_t cmd = fpvos_get_le32(h + 12), seq = fpvos_get_le32(h + 24);
@@ -965,15 +1009,10 @@ int main(int argc, char **argv)
 			fprintf(stderr, "upload abandoned: no data for %d s\n", TRANSFER_IDLE_SECONDS);
 		}
 		unsigned char h[HEADER];
-		struct pollfd pending = {.fd = port, .events = POLLIN};
-		int ready = poll(&pending, 1, 500);
-		if (!ready)
+		int got = next_header(h);
+		if (!got)
 			continue;
-		if (ready < 0 && errno == EINTR)
-			continue;
-		if (ready <= 0 || !(pending.revents & POLLIN))
-			break;
-		if (io(port, h, HEADER, 0))
+		if (got < 0)
 			break;
 		uint32_t n = fpvos_get_le32(h + 20), crc = fpvos_get_le32(h + 32);
 		if (memcmp(h, "OTRA", 4) || h[4] != 0xdc || h[5] != 0x0c || h[6] != 1 || h[7] ||
