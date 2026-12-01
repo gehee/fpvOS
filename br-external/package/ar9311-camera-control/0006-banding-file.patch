@@ -1,0 +1,83 @@
+From: fpvOS developers
+Subject: [PATCH] ae: --banding-file, the anti-flicker frequency from a file
+
+--banding N takes the mains frequency (0, 50 or 60) at start, and a SIGHUP
+re-reads it from /usrdata/missinglynk/banding, which no fpvOS unit has.
+--banding-file PATH reads it from PATH instead, at start and on SIGHUP (as
+--max-exposure-file its cap), so kestrel-air sets the goggle's Anti-Flicker
+while the loop runs, from its operating point. The file's rule is unchanged:
+absent off, 50 or 60, anything else off (and empty 50: write the number).
+
+Upstream: not submitted
+
+--- a/ml-aed/ml-aed.c
++++ b/ml-aed/ml-aed.c
+@@ -98,6 +98,7 @@
+     long cap_us;                /* fpvOS: the same in us, as asked */
+     int cap_ceil;               /* fpvOS: the last index the capped sensor still reaches, 0 = none */
+     const char *cap_file;       /* fpvOS: --max-exposure-file, read at start and on SIGHUP */
++    const char *banding_file;   /* fpvOS: --banding-file, read at start and on SIGHUP */
+     int stats;                  /* print hold rate and mean luma error every N decisions, 0 = off */
+     int verbose;
+ };
+@@ -111,10 +112,10 @@
+ }
+ 
+ /* Absent means off; the contents rule is the core's, shared with the host test. */
+-static int read_banding_file(void)
++static int read_banding_file(const char *path)
+ {
+     char buf[16];
+-    FILE *f = fopen(BANDING_FILE, "r");
++    FILE *f = fopen(path, "r");
+ 
+     if (f == NULL) {
+         return 0;
+@@ -519,7 +520,8 @@
+          * the correction must not wait for one.
+          */
+         if (g_reload_banding) {
+-            int hz = read_banding_file();
++            /* fpvOS: from --banding-file when given, as the cap is from its file. */
++            int hz = read_banding_file(opts->banding_file ? opts->banding_file : BANDING_FILE);
+             int changed = 0;
+ 
+             g_reload_banding = 0;
+@@ -716,6 +718,7 @@
+         "                    exposure to a whole number of mains half-periods and raises\n"
+         "                    gain to match; costs 0.74 stops at 50 Hz, and more than the\n"
+         "                    sensor has at the bottom of the table\n"
++        "  --banding-file PATH  the same from PATH instead (0, 50 or 60), read again on SIGHUP\n"
+         "  --line-ns N       sensor line time in ns for that snap (default 14815)\n"
+         "  --max-exposure-us N  cap the exposure at N us, the gain making up the rest\n"
+         "                    (0, the default: the table's own, up to 16.5 ms)\n"
+@@ -742,6 +745,7 @@
+         { "no-tone", no_argument, NULL, 'T' },
+         { "banding", required_argument, NULL, 'B' },
+         { "line-ns", required_argument, NULL, 'B' + 128 },
++        { "banding-file", required_argument, NULL, 'B' + 256 },
+         { "max-exposure-us", required_argument, NULL, 'X' },
+         { "max-exposure-file", required_argument, NULL, 'X' + 128 },
+         { "tuning", required_argument, NULL, 'T' + 128 },
+@@ -809,6 +813,10 @@
+             line_given = 1;
+         } break;
+ 
++        case 'B' + 256: {
++            opts.banding_file = optarg;
++        } break;
++
+         case 'L': {
+             opts.no_ladders = 1;
+         } break;
+@@ -891,6 +899,10 @@
+         return 1;
+     }
+ 
++    /* fpvOS: the anti-flicker frequency, from its file when there is one. */
++    if (opts.banding_file) {
++        opts.banding = read_banding_file(opts.banding_file);
++    }
+     /* fpvOS: the exposure cap, from the file when there is one. */
+     if (opts.cap_file) {
+         max_exposure_us = read_cap_file(opts.cap_file, max_exposure_us);

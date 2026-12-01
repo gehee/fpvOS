@@ -122,6 +122,7 @@ applies the setting, then asks *Keep it?*. If you do nothing it goes back after
 | **VIDEO** (only while linked) | Video Mode | 720p60 · 720p100 · 1080p60 · 1080p100, and with an fpvOS air unit whose camera has them 864p120 · 864p144 (1536x864). An air unit that runs others offers only its own: the P1 Air 720p90 · 1080p60 |
 | | Max Bitrate | AUTO · 6 · 8 · 10 · 12 · 15 · 18 · 20 · 22 · 25 · 30 · 35 · 40 Mbps. The air unit goes above 20 Mbps only when the link carries it. With a stock air unit the row is dimmed and reads *FPVOS AIR ONLY*: the stock app ignores the cap |
 | | Max Exposure | 1 · 2 · 3 · 4 · 5 · 6 · 8 · 10 ms · OFF (OFF at first): the longest exposure the camera's auto exposure may use, the gain making up the rest - less motion blur, more grain in the dark. OFF is the camera's own. Only with an fpvOS air unit, which takes it as it runs |
+| | Anti-Flicker | OFF · 50 Hz · 60 Hz (your mains frequency): stops mains lighting from flickering or banding in the picture by holding the camera's exposure at whole mains half-cycles (10 ms at 50 Hz, 8.33 ms at 60). Latency: none on the P1 Air and P1 AIO, which only shorten the exposure; the Ascent Lite and Lite+ lengthen a short one to a half-cycle indoors, up to 4 ms more at 60 Hz and 5 ms at 50 Hz (the light is half an exposure old), with more motion blur. No effect in bright light, or with Max Exposure under 10 ms (50 Hz) or 8 ms (60 Hz). Only with an fpvOS air unit that has it |
 | | Rotate | 0 · 180 |
 | | Scene | Race · Standard |
 | | EV | -1.0 to +1.0 |
