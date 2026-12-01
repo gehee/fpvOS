@@ -8,3 +8,8 @@
 #define SD_LABEL "Draco"
 #define SD_REQUIRE_EMPTY_GPT1 1
 #define SD_KERNEL_MATCH_BYTES sizeof(P1_KERNEL_NAME)
+
+/* Verified tester GPT: 127 MiB logical disk; extra zero-filled page. */
+#define SD_GPT_BYTES 0x5000
+#define SD_BACKUP_LBA 0x3f7ff
+#define SD_LAST_USABLE_LBA 0x3f7de

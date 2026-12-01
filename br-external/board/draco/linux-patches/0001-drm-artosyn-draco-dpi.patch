@@ -1,0 +1,127 @@
+Subject: [PATCH] drm: artosyn: add explicit Draco direct RGB timing and clock
+
+Derived from HGLRC B07 libmpp_service dc_power_on and AR9311 clock routines.
+The DSI controller stays disabled; only its shared pixel PLL is configured.
+
+--- a/drivers/gpu/drm/artosyn/artosyn_display.h
++++ b/drivers/gpu/drm/artosyn/artosyn_display.h
+@@ -7,7 +7,7 @@
+ 
+ enum ar_display_profile {
+ 	AR_DISPLAY_INVALID, AR_DISPLAY_1080P60, AR_DISPLAY_60HZ, AR_DISPLAY_HDMI, AR_DISPLAY_P1_GOGGLE,
+-	AR_DISPLAY_P1_GOGGLE_PRO,
++	AR_DISPLAY_P1_GOGGLE_PRO, AR_DISPLAY_DRACO_DPI,
+ };
+ 
+ static inline enum ar_display_profile ar_display_profile(const char *name)
+@@ -22,6 +22,8 @@
+ 		return AR_DISPLAY_P1_GOGGLE;
+ 	if (!strcmp(name, "p1-goggle-pro-1080p"))
+ 		return AR_DISPLAY_P1_GOGGLE_PRO;
++	if (!strcmp(name, "draco-dpi-1080p60"))
++		return AR_DISPLAY_DRACO_DPI;
+ 	return AR_DISPLAY_INVALID;
+ }
+ 
+@@ -66,7 +68,7 @@
+ 
+ 	if (profile == AR_DISPLAY_P1_GOGGLE)
+ 		return vic == 16 && mode->clock == 148500 ? &ar_p1_timing : NULL;
+-	if (profile == AR_DISPLAY_P1_GOGGLE_PRO)
++	if (profile == AR_DISPLAY_P1_GOGGLE_PRO || profile == AR_DISPLAY_DRACO_DPI)
+ 		return vic == 16 && mode->clock == 148500 ? &ar_p1_pro_timing : NULL;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(ar_display_timings); i++) {
+--- a/drivers/gpu/drm/artosyn/artosyn_vo.c
++++ b/drivers/gpu/drm/artosyn/artosyn_vo.c
+@@ -106,6 +106,7 @@
+ 	void __iomem			*qos;
+ 	struct regmap			*dc;
+ 	void __iomem			*pixreg;
++	void __iomem			*dpi_pll;
+ 	u32				cur_cfg;
+ 	u32				cur_src;	/* programmed source size, w | h << 16 */
+ 	/* A flip to a new source size (holds a vblank reference while geom_held).
+@@ -270,9 +271,23 @@
+ 	u32 g;
+ 	unsigned int i;
+ 
+-	/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
+-	writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
+-	       vo->pixreg);
++	if (vo->profile == AR_DISPLAY_DRACO_DPI) {
++		/* B07 dc_power_on claims 594 MHz, binds source 38 (mux 7)
++		 * and requests 297 MHz for the 2x pixel clock. No DSI link:
++		 * reproduce only the stock PLL sequence (src_claim 0x58aac).
++		 * 8 GHz * 2^24 / (2 * 594 MHz) = 0x06bbe7dd.
++		 */
++		writel(2, vo->dpi_pll + 0xa0);
++		writel(0x0410b016, vo->dpi_pll + 0x2c4);
++		writel(0x00011400, vo->dpi_pll + 0x38c);
++		writel(0x06bbe7dd, vo->dpi_pll + 0x2c0);
++		writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x701,
++		       vo->pixreg);
++	} else {
++		/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
++		writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
++		       vo->pixreg);
++	}
+ 
+ 	/* Enable DC fetch clocks, release reset, pulse bits 9/10. */
+ 	ar_vo_crg_update(vo, BIT(0), BIT(0));
+@@ -663,6 +678,11 @@
+ 
+ 	vo->profile = ar_display_profile(profile);
+ 	platform_set_drvdata(pdev, vo);
++	if (vo->profile == AR_DISPLAY_DRACO_DPI) {
++		vo->dpi_pll = devm_platform_ioremap_resource_byname(pdev, "dpi-pll");
++		if (IS_ERR(vo->dpi_pll))
++			return PTR_ERR(vo->dpi_pll);
++	}
+ 
+ 	vo->regs = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(vo->regs))
+--- a/Documentation/devicetree/bindings/display/artosyn,ar9311-vo.yaml
++++ b/Documentation/devicetree/bindings/display/artosyn,ar9311-vo.yaml
+@@ -21,7 +21,9 @@
+   The p1-goggle-1080p profile selects the QY45043A0 stock raster and PHY.
+   The p1-goggle-pro-1080p profile selects the VR04 HD Pro's: CEA 1080p60 on
+   four 891 Mbps lanes.
+-  It relies on early firmware clock and pinmux setup; it does not describe
++  The draco-dpi-1080p60 profile uses direct RGB CEA-16 and programs the
++  pixel PLL independently of DSI. It requires the dpi-pll register region.
++  Other profiles rely on early firmware clock and pinmux setup; it does not describe
+   arbitrary modes or guarantee compatibility with another board's sink.
+ 
+ properties:
+@@ -30,11 +32,11 @@
+ 
+   reg:
+     minItems: 3
+-    maxItems: 4
++    maxItems: 5
+ 
+   artosyn,display-profile:
+     $ref: /schemas/types.yaml#/definitions/string
+-    enum: [ascent-1080p60, ascent-60hz, ascent-hdmi, p1-goggle-1080p, p1-goggle-pro-1080p]
++    enum: [ascent-1080p60, ascent-60hz, ascent-hdmi, p1-goggle-1080p, p1-goggle-pro-1080p, draco-dpi-1080p60]
+     description: Explicit selection of the supported fixed output setup.
+ 
+   reg-names:
+@@ -44,6 +46,7 @@
+       - const: pixel-clock
+       - const: dc-crg
+       - const: qos
++      - const: dpi-pll
+ 
+   artosyn,dc-syscon:
+     $ref: /schemas/types.yaml#/definitions/phandle
+@@ -54,7 +57,7 @@
+ 
+   port:
+     $ref: /schemas/graph.yaml#/properties/port
+-    description: Output to the DSI controller.
++    description: Output to the DSI controller or parallel RGB bridge.
+ 
+ required:
+   - compatible

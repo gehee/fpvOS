@@ -1,0 +1,7 @@
+# Exact Draco B07 radio; never inherit P1 RF pin/power settings.
+firmware=draco/bb_demo_gnd.img
+config=draco/runtime.json
+calibration_base=/lib/firmware/draco/bb_config_gnd.json
+calibration_factory=/factory/ar8030_pwr.json
+calibration_mount=/factory
+# Missing calibration leaves the radio stopped; UI and recovery remain usable.

@@ -326,18 +326,23 @@ static void hold_signals(void)
 int main(int argc, char **argv)
 {
     if (argc < 2 || geteuid()) return 2;
+    /* Layout inspection is read-only and also works on stock roots without
+     * /run. Installation still requires the private RAM workspace and lock. */
+    if (argc == 2 && !strcmp(argv[1], "preflight")) {
+        if (p1_preflight()) return 1;
+        puts(SD_LABEL " NAND layout verified (read-only; no installation performed)");
+        return 0;
+    }
     umask(077);
-    if (mkdir(P1_WORK,0700) && errno != EEXIST) return 1;
+    if (mkdir(P1_WORK,0700) && errno != EEXIST) { perror("create " P1_WORK); return 1; }
     struct stat st; struct statfs fs;
     if (lstat(P1_WORK,&st) || !S_ISDIR(st.st_mode) || st.st_uid || (st.st_mode&077) ||
-        statfs(P1_WORK,&fs) || fs.f_type != TMPFS_MAGIC) return 1;
+        statfs(P1_WORK,&fs) || fs.f_type != TMPFS_MAGIC) { fprintf(stderr, SD_LABEL ": " P1_WORK " must be a private root-owned directory on tmpfs\n"); return 1; }
     int lock = open(P1_WORK "/storage.lock",O_CREAT|O_RDWR|O_NOFOLLOW|O_CLOEXEC,0600);
     if (lock < 0 || flock(lock,LOCK_EX|LOCK_NB)) return 1;
     int rc = -1;
     if (p1_preflight()) goto done;
-    if (!strcmp(argv[1],"preflight") && argc == 2) {
-        puts(SD_LABEL " NAND layout verified; stock bank and factory contents preserved"); rc = 0;
-    } else if (!strcmp(argv[1],"install") && argc == 3) {
+    if (!strcmp(argv[1],"install") && argc == 3) {
         if (!regular(P1_WORK "/clean")) goto done;
         hold_signals();
         const char *starting = "0 3 verifying and installing\n";

@@ -6,13 +6,30 @@ config BR2_PACKAGE_AR9311_RADIO
 	depends on BR2_HOSTARCH = "x86_64" || BR2_HOSTARCH = "aarch64" # open8030's prebuilt RISC-V compiler
 	select BR2_PACKAGE_AR9311_MMC
 	select BR2_PACKAGE_AR_LIBRE
-	select BR2_PACKAGE_OPEN8030
 	help
 	  AR8030 radio over the AR9311 SDIO host, using ar_libre and
-	  Open8030. Select the board's Open8030 profile and radio
+	  board-selected firmware. For Open8030, select the board's profile and radio
 	  config, SDIO transport and ground/station role. Device tree
 	  supplies the host wiring, power rails and reset GPIO.
 	  Firmware loads into radio RAM; no flash writes.
+
+choice
+	prompt "AR9311 radio firmware"
+	depends on BR2_PACKAGE_AR9311_RADIO
+	default BR2_PACKAGE_AR9311_RADIO_OPEN8030
+
+config BR2_PACKAGE_AR9311_RADIO_OPEN8030
+	bool "Open8030"
+	select BR2_PACKAGE_OPEN8030
+
+config BR2_PACKAGE_AR9311_RADIO_DRACO_STOCK
+	bool "HGLRC Draco B07 stock radio"
+	depends on BR2_PACKAGE_AR9311_FIRMWARE_DRACO_B07
+	help
+	  Use the exact radio image and RF configuration extracted from B07.
+	  The host driver remains ar_libre. A verified Open8030 Draco profile
+	  can replace this independently of the Linux host support.
+endchoice
 
 config BR2_PACKAGE_AR9311_RADIO_CALIBRATION
 	bool "Host factory calibration provisioning"
@@ -20,5 +37,5 @@ config BR2_PACKAGE_AR9311_RADIO_CALIBRATION
 	select BR2_PACKAGE_JANSSON
 	help
 	  Validate factory power offsets and merge them into a board radio
-	  configuration before loading Open8030. The board supplies paths
+	  configuration before loading radio firmware. The board supplies paths
 	  in /etc/default/ar9311-radio; generated configuration stays in RAM.

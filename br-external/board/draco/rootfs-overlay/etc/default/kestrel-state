@@ -1,0 +1,3 @@
+STATE_PARTITION=usr_data
+STATE_SIZE=6291456
+STATE_VOLUMES="usrdata usr_data"

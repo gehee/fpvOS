@@ -60,6 +60,38 @@ endef
 AR9311_FIRMWARE_PRE_DOWNLOAD_HOOKS += AR9311_FIRMWARE_FETCH_DRACO
 endif
 
+# Draco's initial port retains its exact RF firmware rather than assuming
+# another AR9311 board's PA/LNA pin mapping. All inputs use the same pinned
+# release and are individually checked after extraction.
+ifeq ($(BR2_PACKAGE_AR9311_RADIO_DRACO_STOCK),y)
+AR9311_FIRMWARE_RADIO_MEMBERS = bb_demo_gnd.img bb_config_gnd.json chan_valid_bmp.json cust_valid_bmp.json usr_cfg.json
+
+define AR9311_FIRMWARE_BUILD_DRACO_RADIO
+    mkdir -p $(@D)/draco-radio
+    $(foreach member,$(AR9311_FIRMWARE_RADIO_MEMBERS), \
+        $(HOST_DIR)/bin/python3 $(AR9311_FIRMWARE_PKGDIR)/extract-ascent-vrx-firmware.py \
+            --image $(@D)/$(AR9311_FIRMWARE_SOURCE) --partition userapp0 \
+            --peb-size 131072 --volume-id 0 --member usr/usrdata/ar813x/$(member) \
+            --liblzo $(HOST_DIR)/lib/liblzo2.so --unsquashfs $(HOST_DIR)/bin/unsquashfs \
+            --output $(@D)/draco-radio/$(member) && \
+        $(TOPDIR)/support/download/check-hash $(@D)/draco-radio/$(member) draco-$(member) \
+            $(AR9311_FIRMWARE_PKGDIR)/ar9311-firmware.hash &&) true
+    $(HOST_DIR)/bin/python3 $(AR9311_FIRMWARE_PKGDIR)/draco-radio-config.py $(@D)/draco-radio $(@D)/draco-radio.json
+endef
+AR9311_FIRMWARE_POST_BUILD_HOOKS += AR9311_FIRMWARE_BUILD_DRACO_RADIO
+
+define AR9311_FIRMWARE_INSTALL_DRACO_RADIO
+    $(foreach member,$(AR9311_FIRMWARE_RADIO_MEMBERS), \
+        $(TOPDIR)/support/download/check-hash $(@D)/draco-radio/$(member) draco-$(member) \
+            $(AR9311_FIRMWARE_PKGDIR)/ar9311-firmware.hash &&) true
+    $(HOST_DIR)/bin/python3 $(AR9311_FIRMWARE_PKGDIR)/draco-radio-config.py $(@D)/draco-radio $(@D)/draco-radio.json
+    $(INSTALL) -D -m 0644 $(@D)/draco-radio/bb_demo_gnd.img $(TARGET_DIR)/lib/firmware/draco/bb_demo_gnd.img
+    $(INSTALL) -D -m 0644 $(@D)/draco-radio.json $(TARGET_DIR)/lib/firmware/draco/bb_config_gnd.json
+    ln -snf /run/ar9311-radio/config.json $(TARGET_DIR)/lib/firmware/draco/runtime.json
+endef
+AR9311_FIRMWARE_POST_INSTALL_TARGET_HOOKS += AR9311_FIRMWARE_INSTALL_DRACO_RADIO
+endif
+
 AR9311_FIRMWARE_LICENSE = PROPRIETARY
 AR9311_FIRMWARE_REDISTRIBUTE = NO
 AR9311_FIRMWARE_DEPENDENCIES = host-python3 host-lzo host-squashfs

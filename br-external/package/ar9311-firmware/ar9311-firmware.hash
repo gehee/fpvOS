@@ -12,3 +12,10 @@ sha256  308b96351168cc7dbbe936de1490f9ab553aa9ae7e1679d8e9a8c4ab8cd5bf86  p1-gog
 # https://drive.google.com/drive/folders/1PL8soLDItw7irvzq_oeg1YsFMN07f6yg
 sha256  224a5e6fd8c0830eca8814ba7f49ab8c5eff6ca0cf87ca9c9989f383ccb3bee2  A1_GND_DRACO_UNIT_PRO_V2.0.0_2007.img
 sha256  c70476d90549440408c846b70447035978771ef4e24a1f0003677e2d939ca49b  chagall_lowmem.bin
+
+# Draco B07 radio and default configuration members (official image).
+sha256  fbd8c2f047a535570950d8ca006b163e3d6c9a5703b9b23f93b9d4df1acffaf8  draco-bb_demo_gnd.img
+sha256  e8482c29983808733281746bc5ad9d1e8250a1525f5b326d526d267ebefad4e0  draco-bb_config_gnd.json
+sha256  c72416fde7f2cef10ddfdc4eea57679ddce6e4fd2127161d84e69109fef7abfb  draco-chan_valid_bmp.json
+sha256  e9ee162e2344a1ed2f22836d06f4fd1e42ae38db7d8e6968379bbec426d2a591  draco-cust_valid_bmp.json
+sha256  940bd12d146e69d6cf93813370324802338fed64dba571e710e2597cd398d282  draco-usr_cfg.json

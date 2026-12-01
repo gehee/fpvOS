@@ -27,6 +27,7 @@ quiesce() {
     done
     [ ! -x /etc/init.d/S46kestrel-state ] || /etc/init.d/S46kestrel-state stop
     [ ! -x /etc/init.d/S45ar9311-sd ] || /etc/init.d/S45ar9311-sd stop
+    [ ! -x /etc/init.d/S43factory ] || /etc/init.d/S43factory stop
     sync
 }
 case "${1:-}" in
@@ -56,10 +57,12 @@ case "${1:-}" in
         quiesce
         /usr/sbin/fpvos-update nand stock
         ;;
-    bridge|normal)
-        # fpvOS_usb's USB modes; bridge is kept across reboots (S61fpvos-usb),
-        # normal clears that.
-        exec /usr/sbin/fpvos-usb mode "$1"
+    normal)
+        # This receiver always exposes its normal USB gadget.
+        ;;
+    bridge)
+        echo 'no bridge mode on this board' >&2
+        exit 1
         ;;
     reboot)
         sync
