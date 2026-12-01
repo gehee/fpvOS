@@ -51,6 +51,7 @@ jobs:
         run: |
           for f in $(git ls-files 'br-external/board/ascent-vrx/*' \
                      'br-external/board/skyzone-steadydigital/*' \
+                     'br-external/board/draco/*' \
                      'br-external/board/p1-goggle/*' \
                      'br-external/board/p1-gnd/*' \
                      'br-external/board/common/ar9311/*' \

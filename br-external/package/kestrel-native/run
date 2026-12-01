@@ -13,6 +13,9 @@ if ! { mkdir -p "$state" && [ -d "$state" ] && [ -w "$state" ]; } 2>/dev/null; t
     mkdir -p "$state"
 fi
 set --
+if [ -n "${KESTREL_NATIVE_RADIO_FIRMWARE:-}" ]; then
+    set -- "$@" --radio-firmware "$KESTREL_NATIVE_RADIO_FIRMWARE"
+fi
 if [ "${KESTREL_NATIVE_NO_RADIO:-0}" = 1 ]; then
     set -- "$@" --no-radio
 fi

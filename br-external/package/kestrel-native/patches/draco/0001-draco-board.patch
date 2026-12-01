@@ -1,0 +1,164 @@
+diff --git a/app/ascent_main.cpp b/app/ascent_main.cpp
+index f818caa..a144301 100644
+--- a/app/ascent_main.cpp
++++ b/app/ascent_main.cpp
+@@ -159,6 +159,12 @@ Options options(int argc, char **argv) {
+             o.platform.force_display = true;
+         else if (arg == "--no-radio")
+             o.radio = false;
++        else if (arg == "--radio-firmware") {
++            const auto firmware = value();
++            if (firmware != "stock" && firmware != "open8030")
++                throw std::invalid_argument("radio-firmware must be stock or open8030");
++            o.link.radio_fw = firmware == "open8030" ? 1 : 0;
++        }
+         else if (arg == "--show-menu")
+             o.menu = true;
+         else if (arg == "--trace-dir")
+@@ -201,6 +207,7 @@ Options options(int argc, char **argv) {
+                  "  --preferences FILE  Save visual preferences (optional)\n"
+                  "  --show-menu --vector --no-radio --seconds N\n"
+                  "  --pairing FILE      Persistent native pairing file\n"
++                 "  --radio-firmware stock|open8030  Loaded radio firmware (default open8030)\n"
+                  "  --settings FILE     Save receiver and per-air-unit settings\n"
+                  "  --recordings DIR    Existing folder for received-stream MP4 recordings\n"
+                  "  --profile           Log UI and display timing every five seconds\n"
+diff --git a/bsp/board.cpp b/bsp/board.cpp
+index bb4a40b..1d5090f 100644
+--- a/bsp/board.cpp
++++ b/bsp/board.cpp
+@@ -9,6 +9,8 @@ const Board &board() {
+     return vrx_pro();
+ #elif KESTREL_BOARD_P1GOGGLE
+     return p1_goggle();
++#elif KESTREL_BOARD_DRACO
++    return draco();
+ #elif KESTREL_BOARD_ASCENT
+     return ascent();
+ #else
+diff --git a/bsp/bsp.hpp b/bsp/bsp.hpp
+index bebf7b3..922f8d9 100644
+--- a/bsp/bsp.hpp
++++ b/bsp/bsp.hpp
+@@ -64,6 +64,7 @@ struct Board {
+     SupplyAdc   supply;         // battery / input voltage
+     const char *thermal_zone;   // the SoC's temperature, millidegrees
+     Radio       radio;
++    const char *evdev_name = "";
+ };
+ 
+ // Counts on `adc` to millivolts at the pin.
+@@ -81,6 +82,7 @@ const Board &vrx_pro();
+ const Board &pc();
+ const Board &ascent();
+ const Board &p1_goggle();
++const Board &draco();
+ 
+ // The box this build is for (KESTREL_BOARD).
+ const Board &board();
+diff --git a/bsp/p1_goggle.cpp b/bsp/p1_goggle.cpp
+index b5c0546..f1f3a65 100644
+--- a/bsp/p1_goggle.cpp
++++ b/bsp/p1_goggle.cpp
+@@ -4,6 +4,6 @@ namespace bsp {
+ // LED and RF wiring must not inherit Ascent VRX hardware paths.
+ static const Board kP1Goggle = {
+     "p1goggle", {{"", 0, 1}, 0, 0, nullptr, 0}, {{"", 0, 1}, 0},
+-    {{"", 0, 1}, 1, 0, 1}, "", {""}};
++    {{"", 0, 1}, 1, 0, 1}, "", {""}, "p1-goggle-keys"};
+ const Board &p1_goggle() { return kP1Goggle; }
+ } // namespace bsp
+diff --git a/cmake/features.cmake b/cmake/features.cmake
+index 0ca76c0..ed9d854 100644
+--- a/cmake/features.cmake
++++ b/cmake/features.cmake
+@@ -43,8 +43,8 @@ else()
+     set(_kestrel_board_default pc)
+ endif()
+ set(KESTREL_BOARD ${_kestrel_board_default} CACHE STRING
+-    "Box: vrxpro (Caddx), ascent or p1goggle (AR9311), or pc")
+-set_property(CACHE KESTREL_BOARD PROPERTY STRINGS vrxpro pc ascent p1goggle)
++    "Box: vrxpro (Caddx), ascent, p1goggle or draco (AR9311), or pc")
++set_property(CACHE KESTREL_BOARD PROPERTY STRINGS vrxpro pc ascent p1goggle draco)
+ if(KESTREL_BOARD STREQUAL "vrxpro")
+     if(NOT KESTREL_HAL STREQUAL "rockchip")
+         message(FATAL_ERROR "KESTREL_BOARD=vrxpro needs KESTREL_HAL=rockchip")
+@@ -65,6 +65,13 @@ elseif(KESTREL_BOARD STREQUAL "p1goggle")
+     set(KESTREL_BOARD_SRC bsp/p1_goggle.cpp)
+     set(KESTREL_PLATFORM_SRC platform/ascent.cpp)
+     set(KESTREL_PANEL_SRC platform/p1_panel.cpp)
++elseif(KESTREL_BOARD STREQUAL "draco")
++    if(NOT KESTREL_HAL STREQUAL "ar9311")
++        message(FATAL_ERROR "Draco requires the ar9311 HAL")
++    endif()
++    set(KESTREL_BOARD_SRC bsp/draco.cpp)
++    set(KESTREL_PLATFORM_SRC platform/ascent.cpp)
++    set(KESTREL_PANEL_SRC platform/p1_panel.cpp)
+ elseif(KESTREL_BOARD STREQUAL "pc")
+     if(NOT KESTREL_HAL STREQUAL "pc")
+         message(FATAL_ERROR "KESTREL_BOARD=pc needs KESTREL_HAL=pc: the Rockchip backends are the VRX Pro's platform")
+@@ -72,10 +79,10 @@ elseif(KESTREL_BOARD STREQUAL "pc")
+     set(KESTREL_BOARD_SRC bsp/pc.cpp)
+     set(KESTREL_PLATFORM_SRC platform/pc.cpp)
+ else()
+-    message(FATAL_ERROR "KESTREL_BOARD=${KESTREL_BOARD}: expected vrxpro, ascent, p1goggle or pc")
++    message(FATAL_ERROR "KESTREL_BOARD=${KESTREL_BOARD}: expected vrxpro, ascent, p1goggle, draco or pc")
+ endif()
+ string(TOUPPER "${KESTREL_BOARD}" _kestrel_board_upper)
+-foreach(_board VRXPRO PC ASCENT P1GOGGLE)
++foreach(_board VRXPRO PC ASCENT P1GOGGLE DRACO)
+     if(_board STREQUAL _kestrel_board_upper)
+         set(KESTREL_BOARD_${_board} 1)
+     else()
+diff --git a/kestrel_gnd_features.h.in b/kestrel_gnd_features.h.in
+index f2e9d88..3312d10 100644
+--- a/kestrel_gnd_features.h.in
++++ b/kestrel_gnd_features.h.in
+@@ -16,3 +16,5 @@
+ #cmakedefine01 KESTREL_STREAM_DECODE
+ #cmakedefine01 KESTREL_SCREEN_ENC
+ #cmakedefine01 KESTREL_WIFI
++
++#cmakedefine01 KESTREL_BOARD_DRACO
+diff --git a/platform/p1_panel.cpp b/platform/p1_panel.cpp
+index e5d7ccf..ae40536 100644
+--- a/platform/p1_panel.cpp
++++ b/platform/p1_panel.cpp
+@@ -1,4 +1,5 @@
+ #include "platform/native_panel.hpp"
++#include "bsp/bsp.hpp"
+ #include <chrono>
+ #include <cstdio>
+ #include <filesystem>
+@@ -36,7 +37,7 @@ class P1Panel final : public NativePanel {
+             if (name.rfind("event", 0) != 0) continue;
+             std::ifstream file(entry.path() / "device/name");
+             std::string device; std::getline(file, device);
+-            if (device != "p1-goggle-keys") continue;
++            if (device != bsp::board().evdev_name) continue;
+             path_ = "/dev/input/" + name;
+             fd_ = open(path_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+             if (fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+@@ -44,7 +45,7 @@ class P1Panel final : public NativePanel {
+             }
+             break;
+         }
+-        printf("panel: P1 evdev=%s\n", fd_ >= 0 ? path_.c_str() : "unavailable");
++        printf("panel: evdev=%s\n", fd_ >= 0 ? path_.c_str() : "unavailable");
+     }
+     ~P1Panel() override { if (fd_ >= 0) close(fd_); }
+     std::vector<PanelEvent> take() override {
+diff --git a/bsp/draco.cpp b/bsp/draco.cpp
+new file mode 100644
+index 0000000..7e205c5
+--- /dev/null
++++ b/bsp/draco.cpp
+@@ -0,0 +1,8 @@
++#include "bsp/bsp.hpp"
++namespace bsp {
++// GPIO keys, voltage divider and temperature are exposed by Linux.
++static const Board kDraco = {
++    "draco", {{"", 0, 1}, 0, 0, nullptr, 0}, {{"", 0, 1}, 0},
++    {{"", 0, 1}, 1, 0, 1}, "", {""}, "draco-keys"};
++const Board &draco() { return kDraco; }
++}

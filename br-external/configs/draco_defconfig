@@ -1,6 +1,5 @@
 # HGLRC Draco receiver (Artosyn Proxima AR9311, Cortex-A53).
-# Experimental RAM bring-up: DPI/IT66121, codec, GPIO keys, SD and USB.
-# Experimental NAND image; radio and Kestrel integration pending.
+# Experimental complete receiver image; hardware acceptance pending.
 BR2_aarch64=y
 BR2_cortex_a53=y
 BR2_FPVOS_BOARD_DRACO_VRX=y
@@ -44,7 +43,12 @@ BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="https://cdn.kernel.org/pub/linux/kerne
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
 BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.defconfig"
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/draco/linux.fragment"
-BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/draco/linux-patches"
 BR2_LINUX_KERNEL_IMAGE=y
 BR2_LINUX_KERNEL_DTS_SUPPORT=y
 BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/dts $(BR2_EXTERNAL_FPVOS_PATH)/board/draco/dts"
+
+BR2_PACKAGE_AR9311_RADIO=y
+BR2_PACKAGE_AR9311_RADIO_DRACO_STOCK=y
+BR2_PACKAGE_AR9311_RADIO_CALIBRATION=y
+BR2_PACKAGE_KESTREL_NATIVE=y

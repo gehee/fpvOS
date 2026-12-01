@@ -50,6 +50,10 @@
 	hdmi_3v3: regulator-hdmi-3v3 { compatible = "regulator-fixed"; regulator-name = "hdmi-3v3"; regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3300000>; regulator-always-on; };
 	hdmi_1v8: regulator-hdmi-1v8 { compatible = "regulator-fixed"; regulator-name = "hdmi-1v8"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; regulator-always-on; };
 	hdmi_1v2: regulator-hdmi-1v2 { compatible = "regulator-fixed"; regulator-name = "hdmi-1v2"; regulator-min-microvolt = <1200000>; regulator-max-microvolt = <1200000>; regulator-always-on; };
+	radio_pwrseq: radio-pwrseq {
+		compatible = "artosyn,ar8030-pwrseq";
+		reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;
+	};
 	vin_divider: voltage-divider {
 		compatible = "voltage-divider"; io-channels = <&adc 1>;
 		#io-channel-cells = <0>; output-ohms = <5100>; full-ohms = <105100>;
@@ -73,7 +77,11 @@
 };
 &vo {
 	status = "okay";
-	artosyn,display-profile = "ascent-1080p60";
+	artosyn,display-profile = "draco-dpi-1080p60";
+	reg = <0 0x08810000 0 0xf000>, <0 0x0a10404c 0 4>,
+	      <0 0x0a106018 0 4>, <0 0x0881ff00 0 4>,
+	      <0 0x08850000 0 0x1000>;
+	reg-names = "vo", "pixel-clock", "dc-crg", "qos", "dpi-pll";
 	port { vo_out: endpoint { remote-endpoint = <&it66121_in>; }; };
 };
 &dsi { status = "disabled"; };
@@ -93,9 +101,14 @@
 };
 &vpu { status = "okay"; memory-region = <&codec_memory>; firmware-name = "artosyn/chagall_lowmem.bin"; };
 &mmc_clocks { status = "okay"; artosyn,clock-config = <0x87 2>, <0x80 0>; };
-/* Radio reset is GPIO23, but stock radio profile is not yet ported.
- * Do not load a P1 radio profile merely because the SoC/transport match. */
-&mmc0 { status = "disabled"; };
+/* Stock B07 radio reset and SDIO wiring; firmware is board-specific. */
+&mmc0 {
+	status = "okay";
+	clock-frequency = <100000000>; max-frequency = <50000000>;
+	bus-width = <4>; cap-sd-highspeed; cap-sdio-irq; broken-cd;
+	no-mmc; no-sd; no-1-8-v;
+	mmc-pwrseq = <&radio_pwrseq>;
+};
 &mmc1 {
 	status = "okay"; clock-frequency = <100000000>; max-frequency = <50000000>;
 	card-detect-delay = <200>; bus-width = <4>; cap-sd-highspeed;

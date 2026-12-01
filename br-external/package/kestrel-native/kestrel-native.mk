@@ -17,7 +17,7 @@ KESTREL_NATIVE_LICENSE_FILES = supervise.c
 # file there is not the pinned one). The P1 ground units (the goggles' own
 # image and the combined p1-gnd image) have their own (its P1 panel reads
 # their adc-keys); the Ascent VRX and the SteadyDigital share the ascent one.
-KESTREL_NATIVE_BOARD = $(if $(BR2_FPVOS_BOARD_P1_GOGGLE)$(BR2_FPVOS_BOARD_P1_GND),p1goggle,ascent)
+KESTREL_NATIVE_BOARD = $(if $(BR2_FPVOS_BOARD_P1_GOGGLE)$(BR2_FPVOS_BOARD_P1_GND),p1goggle,$(if $(BR2_FPVOS_BOARD_DRACO_VRX),draco,ascent))
 KESTREL_NATIVE_IMAGE ?= $(BR2_EXTERNAL_FPVOS_PATH)/../output/kestrel-runtime/runtime-$(KESTREL_NATIVE_BOARD).squashfs
 
 # The pin: the runtime the pins build, in runtime.hash (board, sha256,
@@ -28,6 +28,7 @@ KESTREL_NATIVE_IMAGE ?= $(BR2_EXTERNAL_FPVOS_PATH)/../output/kestrel-runtime/run
 # your own in KESTREL_NATIVE_IMAGE. Pinned or not, the image records what it
 # carries in /usr/share/kestrel/runtime.sha256.
 KESTREL_NATIVE_PIN_LINE = $(shell awk '$$1 == "$(KESTREL_NATIVE_BOARD)"' $(KESTREL_NATIVE_PKGDIR)/runtime.hash)
+KESTREL_NATIVE_PATCH_SHA256 = $(if $(wildcard $(KESTREL_NATIVE_PKGDIR)/patches/$(KESTREL_NATIVE_BOARD)/*.patch),$(shell cat $(sort $(wildcard $(KESTREL_NATIVE_PKGDIR)/patches/$(KESTREL_NATIVE_BOARD)/*.patch)) | sha256sum | cut -d' ' -f1))
 KESTREL_NATIVE_SHA256 ?= $(word 2,$(KESTREL_NATIVE_PIN_LINE))
 KESTREL_NATIVE_PINNED = $(if $(filter environment command line,$(origin KESTREL_NATIVE_SHA256)),,y)
 
@@ -37,6 +38,8 @@ define KESTREL_NATIVE_BUILD_CMDS
 	test -z "$(KESTREL_NATIVE_PINNED)" || \
 	test "$(word 3,$(KESTREL_NATIVE_PIN_LINE))" = "$(KESTREL_PIN)" -a "$(word 4,$(KESTREL_NATIVE_PIN_LINE))" = "$(AR_LIBRE_VERSION)" || \
 		{ echo "kestrel-native: runtime.hash pins $(KESTREL_NATIVE_BOARD) for kestrel-gnd $(word 3,$(KESTREL_NATIVE_PIN_LINE)) and ar_libre $(word 4,$(KESTREL_NATIVE_PIN_LINE)) - not KESTREL_PIN $(KESTREL_PIN) and AR_LIBRE_VERSION $(AR_LIBRE_VERSION): rebuild both runtimes with scripts/native-runtime.sh and update runtime.hash" >&2; exit 1; }
+	test -z "$(KESTREL_NATIVE_PINNED)" || test "$(word 5,$(KESTREL_NATIVE_PIN_LINE))" = "$(KESTREL_NATIVE_PATCH_SHA256)" || \
+		{ echo "kestrel-native: runtime board patch changed; rebuild and update runtime.hash" >&2; exit 1; }
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror $(TARGET_LDFLAGS) \
 		$(@D)/supervise.c -o $(@D)/kestrel-gnd-supervise
 endef

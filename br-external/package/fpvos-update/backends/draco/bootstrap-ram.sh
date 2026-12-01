@@ -17,6 +17,11 @@ done
 for binding in /sys/kernel/config/usb_gadget/*/UDC; do
     [ ! -e "$binding" ] || [ -z "$(cat "$binding")" ] || exit 1
 done
+# Stock mount_fs.sh can mount removable storage before the clean-mode hook.
+# A busy card must stop preparation; never hide it with a lazy/forced unmount.
+if mountpoint -q /tmp/sdcard; then
+    umount /tmp/sdcard || { echo "SD card is busy; clean-mode preparation stopped"; exit 1; }
+fi
 umount /tmp/usrlog
 umount /factory
 umount /usrdata
