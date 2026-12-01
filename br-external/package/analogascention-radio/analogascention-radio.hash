@@ -1,0 +1,4 @@
+# Locally computed (Buildroot git archive and packaged license files)
+sha256  b6688ba8b5220fbd903712e90ebcc352fb9d96180d4f980c6004a97fa7789765  analogascention-radio-61f4dc7093f61049491fa8732141c7b1a8f32ad5-git4.tar.gz
+sha256  22849c80336e82893adf6191dbc313766162b24c7c551fcacf302a4a8dfea094  LICENSE
+sha256  e61b16f0f89fbbede0a6dcf4d05bbeb8e7eb0291e7db610a960259998c427fbf  THIRD_PARTY.md
