@@ -11,6 +11,7 @@ How to fly and use fpvOS on the Caddx Ascent VRX Pro. This guide is for release
 - [DVR and the gallery](#dvr-and-the-gallery)
 - [The stats screen](#the-stats-screen)
 - [The WiFi spectator view](#the-wifi-spectator-view)
+- [DJI Goggles 2 as the screen](#dji-goggles-2-as-the-screen)
 - [Themes](#themes)
 - [Settings files](#settings-files)
 
@@ -270,6 +271,22 @@ setting is not remembered.
   phone's**.
 
 The page wears your theme too.
+
+## DJI Goggles 2 as the screen
+
+DJI Goggles 2 running HaloOS can show
+the VRX Pro's video on their own displays. They decode the air unit's stream
+with their own hardware. The VRX passes the stream on unchanged and decodes or
+encodes nothing for them, so the goggles get the picture one USB hop after the
+VRX does.
+
+- Connect the goggles' USB-C to the VRX Pro's USB-C.
+- On the goggles, choose **fpvOS** in the aircraft list (the last row).
+- The VRX starts sending as soon as the goggles ask for the video. Nothing is
+  sent while no goggles are listening. Its own screen, HUD and DVR keep working.
+- While the goggles watch, the air unit sends whole pictures, not strips.
+
+How it works, and a PC checker: kestrel-gnd's `docs/video-forward.md`.
 
 ## Themes
 
