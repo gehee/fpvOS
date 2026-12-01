@@ -1,7 +1,7 @@
 # Read by Buildroot's /etc/init.d/S50dropbear, which adds -R itself.
 #
 # SSH answers on the USB link only. The root password is the published
-# default "fpvos", and the WiFi access point's passphrase is just as public,
+# default "root", and the WiFi access point's passphrase is just as public,
 # so listening on every interface would hand a root shell to anyone in WiFi
 # range whenever the AP is on. Bound to usb0's address instead. That alone
 # would not keep WiFi out (Linux takes a packet for usb0's address arriving on

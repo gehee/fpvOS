@@ -177,7 +177,7 @@ comes up as a network interface; every fpvOS goggle answers on **192.168.3.1**
 and gives your computer an address from 192.168.3.200-209:
 
 ```sh
-ssh root@192.168.3.1      # password: fpvos on the VRX Pro, root on the others
+ssh root@192.168.3.1      # password: root
 ```
 
 SSH is only on the USB link. It does not answer over the goggle's WiFi access

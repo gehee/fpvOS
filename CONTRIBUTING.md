@@ -50,7 +50,7 @@ Buildroot tree, then swap the binary on a running goggle over the USB link:
 make -C buildroot BR2_EXTERNAL=$PWD/br-external O=$PWD/output/ascent-vrx-pro \
      KESTREL_OVERRIDE_SRCDIR=/path/to/kestrel-gnd kestrel-dirclean kestrel
 
-# onto the goggle (root password: fpvos). Piped, not scp: the goggle has no
+# onto the goggle (root password: root). Piped, not scp: the goggle has no
 # sftp-server, which current scp needs.
 cat output/ascent-vrx-pro/target/usr/bin/kestrel-gnd |
   ssh root@192.168.3.1 'cat > /tmp/kestrel-gnd && chmod +x /tmp/kestrel-gnd &&

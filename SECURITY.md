@@ -13,7 +13,7 @@ same way.
 fpvOS is a development-friendly image for a device on the pilot's own bench,
 and some of its defaults are open on purpose:
 
-- **Root login.** On the VRX Pro the root password is `fpvos`, and SSH (dropbear) is enabled.
+- **Root login.** On the VRX Pro the root password is `root`, and SSH (dropbear) is enabled.
   It is how you pull logs and swap binaries over the USB link. SSH listens on
   the USB link only (`192.168.3.1`), never on WiFi: see `/etc/default/dropbear`.
   Before the access point starts, `fpvos-wifi` also drops everything arriving
