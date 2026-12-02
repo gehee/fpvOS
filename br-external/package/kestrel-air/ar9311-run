@@ -5,7 +5,7 @@ STATE_DIR=/var/lib/kestrel-air
 PERSISTENT_STATE=0
 [ ! -r /etc/default/kestrel-air ] || . /etc/default/kestrel-air
 if [ "$PERSISTENT_STATE" = 1 ] &&
-    ! awk -v point="$STATE_DIR" '$2 == point && $3 == "ubifs" && $4 ~ /(^|,)rw(,|$)/ { ok=1 } END { exit !ok }' /proc/mounts; then
+    ! awk -v point="$STATE_DIR" '$2 == point && ($3 == "ubifs" || $3 == "jffs2") && $4 ~ /(^|,)rw(,|$)/ { ok=1 } END { exit !ok }' /proc/mounts; then
     # Start on defaults rather than refuse: radio without video is worse than
     # settings that are not kept. A RAM directory, not the empty mountpoint,
     # so S45settings can still mount the volume later.

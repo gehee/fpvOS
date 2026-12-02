@@ -10,20 +10,31 @@ P1_AIR_CAMERA_FIRMWARE_LICENSE = PROPRIETARY
 P1_AIR_CAMERA_FIRMWARE_REDISTRIBUTE = NO
 P1_AIR_CAMERA_FIRMWARE_DEPENDENCIES = p1-air-vendor host-squashfs
 
+# The ISP tuning: the P1 Air 1.0.44's, or with the AIO's stock runtime the
+# AIO 2.1.2's own (another SC231AI tuning, which looks better on the AIO).
+ifeq ($(BR2_PACKAGE_P1_AIO_VENDOR),y)
+P1_AIR_CAMERA_FIRMWARE_DEPENDENCIES += p1-aio-vendor
+P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT = $(P1_AIO_VENDOR_DIR)/stock/root.squashfs
+P1_AIR_CAMERA_FIRMWARE_SUMS = files-aio.sha256
+else
+P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT = $(P1_AIR_VENDOR_DIR)/stock/root.squashfs
+P1_AIR_CAMERA_FIRMWARE_SUMS = files.sha256
+endif
+
 # Check extracted contents as well as the enclosing vendor release hash.
 define P1_AIR_CAMERA_FIRMWARE_BUILD_CMDS
 	$(HOST_DIR)/bin/unsquashfs -cat \
-		$(P1_AIR_VENDOR_DIR)/stock/root.squashfs \
+		$(P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT) \
 		usr/usrdata/tunning/sc231_tuning_preview_fpv.bin > $(@D)/sc231-tuning-preview-fpv.bin
 	$(HOST_DIR)/bin/unsquashfs -cat \
 		$(P1_AIR_VENDOR_DIR)/stock/root.squashfs \
 		usr/bin/chagall_lowmem.bin.gz > $(@D)/chagall-lowmem.bin.gz
 	$(ZCAT) $(@D)/chagall-lowmem.bin.gz > $(@D)/chagall-lowmem.bin
-	cd $(@D) && sha256sum -c $(P1_AIR_CAMERA_FIRMWARE_PKGDIR)/files.sha256
+	cd $(@D) && sha256sum -c $(P1_AIR_CAMERA_FIRMWARE_PKGDIR)/$(P1_AIR_CAMERA_FIRMWARE_SUMS)
 endef
 
 define P1_AIR_CAMERA_FIRMWARE_INSTALL_TARGET_CMDS
-	cd $(@D) && sha256sum -c $(P1_AIR_CAMERA_FIRMWARE_PKGDIR)/files.sha256
+	cd $(@D) && sha256sum -c $(P1_AIR_CAMERA_FIRMWARE_PKGDIR)/$(P1_AIR_CAMERA_FIRMWARE_SUMS)
 	$(INSTALL) -D -m 0644 $(@D)/sc231-tuning-preview-fpv.bin \
 		$(TARGET_DIR)/lib/firmware/artosyn/sc231-tuning-preview-fpv.bin
 	$(INSTALL) -D -m 0644 $(@D)/chagall-lowmem.bin \

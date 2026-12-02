@@ -37,9 +37,11 @@
  * GPT record that picks the bank sits in the flash's last 0x4200 bytes,
  * reached through mtd0.
  *
- * Every partition is read-only; installing (fpvos-p1-aio-install) is done
- * from stock. Factory is mounted read-only (jffs2) for the radio's
- * calibration, and the root is the active userapp's squashfs.
+ * Every partition but usr_data is read-only; installing
+ * (fpvos-p1-aio-install) is done from stock. Factory is mounted read-only
+ * (jffs2) for the radio's calibration, usr_data read-write (jffs2, as stock
+ * does) for Kestrel's settings and pairing (S45settings), and the root is the
+ * active userapp's squashfs.
  * One line at 25 MHz (stock runs 100 MHz): 4-line reads are not proven on
  * this board.
  */
@@ -87,7 +89,6 @@
 			partition@180000 {
 				label = "usr_data";	/* mtd7 */
 				reg = <0x180000 0x80000>;
-				read-only;
 			};
 			partition@200000 {
 				label = "env0";		/* mtd8 */

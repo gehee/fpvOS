@@ -27,6 +27,9 @@
 # sh -c: init runs a line with shell characters as "exec <line>", which would
 # drop everything after the first command.
 ::sysinit:/bin/sh -c "grep -q ' /factory jffs2 ro' /proc/mounts && /etc/init.d/S44ar9311-radio start"
+# Kestrel's settings and pairing on stock's usr_data (jffs2); without it,
+# Kestrel runs on defaults in RAM.
+::sysinit:/etc/init.d/S45settings start
 # Bench only: the USB link's state logged when /persist/fpvos/usb-diag/enabled exists.
 ::sysinit:/etc/init.d/S46usb-diag start
 ::sysinit:/etc/init.d/S60kestrel-air start
@@ -41,6 +44,7 @@ ttyS0::askfirst:-/bin/sh
 # stays armed: a shutdown step that hangs resets the unit about 90 s later.
 ::shutdown:/usr/bin/killall -KILL watchdog
 ::shutdown:/etc/init.d/S60kestrel-air stop
+::shutdown:/etc/init.d/S45settings stop
 ::shutdown:/etc/init.d/S43factory stop
 ::shutdown:/etc/init.d/S50dropbear stop
 ::shutdown:/etc/init.d/S40ar9311-usb stop

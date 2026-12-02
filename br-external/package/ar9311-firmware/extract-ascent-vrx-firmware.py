@@ -31,7 +31,10 @@ def require(condition, message):
 def partition(image, name, decompress):
     base = 128 if image.startswith(b"ASW\0") else 0
     require(len(image) >= base + 544, "truncated OTRA header")
-    require(image[base:base + 8] == b"OTRA\x01\x01\x02\x02",
+    # 01 01 02 02: the Ascent's and the P1 Air's packages; 01 01 00 02: the
+    # BETAFPV P1 AIO's (2.1.2), the same layout with the same checks below.
+    require(image[base:base + 8] in (b"OTRA\x01\x01\x02\x02",
+                                     b"OTRA\x01\x01\x00\x02"),
             "unsupported OTRA format")
     extra, digest_size, signature_size = struct.unpack_from(
         "<HHH", image, base + 8)

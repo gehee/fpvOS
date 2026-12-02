@@ -28,6 +28,8 @@ BR2_PACKAGE_AR9311_CAPTURE=y
 BR2_PACKAGE_AR9311_CAMERA_CONTROL=y
 BR2_PACKAGE_AR9311_MEDIA_TEST=y
 BR2_PACKAGE_P1_AIR_CAMERA_FIRMWARE=y
+# The AIO 2.1.2 release, for its own camera tuning.
+BR2_PACKAGE_P1_AIO_VENDOR=y
 BR2_PACKAGE_AR9311_MMC=y
 # The root filesystem is its own image, not built into the kernel (the kernel
 # partitions are 3.6 MiB): an XZ squashfs for userapp0/1, and the same tree
