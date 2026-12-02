@@ -30,6 +30,11 @@ class Guard(unittest.TestCase):
         rules = re.search(r"^GUARD_RULES='.*?'\n", self.text, re.S | re.M).group(0)
         guard = re.search(r'^guard\(\) \{\n.*?^\}\n', self.text, re.S | re.M).group(0)
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); self.d = Path(temp.name)
+        # wlan0's IPv6 switch, a file here instead of the host's own.
+        self.v6 = self.d / 'disable_ipv6'
+        v6 = '/proc/sys/net/ipv6/conf/wlan0/disable_ipv6'
+        self.assertIn(v6, guard)
+        guard = guard.replace(v6, str(self.v6))
         (self.d / 'bin').mkdir()
         (self.d / 'guard.sh').write_text(rules + guard + 'guard\n')
 
@@ -60,6 +65,21 @@ class Guard(unittest.TestCase):
         self.assertNotEqual(self.run_guard(FAIL_INSERT='1'), 0)
         self.assertNotEqual(self.run_guard(iptables=False), 0)
 
+    def test_turns_ipv6_off_on_wlan0(self):
+        # The rules are IPv4 only (no ip6tables in this kernel).
+        self.v6.write_text('0\n')
+        self.assertEqual(self.run_guard(), 0)
+        self.assertEqual(self.v6.read_text().strip(), '1')
+
+    def test_a_kernel_without_ipv6_needs_nothing_turned_off(self):
+        self.assertEqual(self.run_guard(), 0)
+        self.assertFalse(self.v6.exists())
+
+    @unittest.skipIf(os.geteuid() == 0, 'root writes a read-only file anyway')
+    def test_ipv6_that_cannot_be_turned_off_is_a_failure(self):
+        self.v6.write_text('0\n'); self.v6.chmod(0o444)
+        self.assertNotEqual(self.run_guard(), 0)
+
     def test_the_rules_cover_the_address_dropbear_listens_on(self):
         args = re.search(r'^DROPBEAR_ARGS="-p ([0-9.]+):22"$',
                          (BOARD / 'rootfs-overlay/etc/default/dropbear').read_text(), re.M).group(1)
@@ -72,6 +92,8 @@ class Start(unittest.TestCase):
     def test_guard_comes_before_the_ap_and_stops_it_on_failure(self):
         start = re.search(r'^start\(\) \{\n.*?^\}\n', WIFI.read_text(), re.S | re.M).group(0)
         guard = start.index('guard ||')
+        # Before wlan0 first comes up, which gives it its IPv6 link-local address.
+        self.assertLess(guard, start.index('ifconfig wlan0 up'))
         self.assertLess(guard, start.index('ifconfig wlan0 $ADDR'))
         self.assertLess(guard, start.index('hostapd -B'))
         self.assertIn('stop; return 1', start[guard:start.index('\n', guard)])
@@ -179,6 +201,7 @@ class Identity(unittest.TestCase):
         self.assertIn(f'ssid={ssid}', conf)
         self.assertIn(f'wpa_passphrase={passphrase}', conf)
         self.assertIn('channel=11', conf)
+        self.assertIn('ap_isolate=1', conf)   # phones reach the goggle, not one another
         self.assertEqual(list(self.d.glob('ran-*')), [])
 
 
