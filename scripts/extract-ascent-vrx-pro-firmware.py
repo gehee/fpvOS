@@ -35,6 +35,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -138,12 +139,25 @@ def stock_boot_images(data: bytes) -> dict[str, bool]:
     return found
 
 
-def place(dest_rel: str, src: pathlib.Path) -> bool:
+def place(dest_rel: str, src: pathlib.Path, root: pathlib.Path) -> bool:
+    """Copy src, a file extracted under root, into the vendor tree. The
+    firmware is not ours: a symlink in it (or in a directory on the way) is
+    followed only to a regular file inside root. The stock rootfs links its
+    libraries that way (libmali.so.1 -> libmali.so.1.9.0); one pointing
+    anywhere else, an absolute link included, would copy a file of the build
+    machine into vendor/ and from there into an image."""
+    try:
+        real = src.resolve(strict=True)
+    except (OSError, RuntimeError):     # dangling, or a loop
+        return False
+    if not real.is_relative_to(root.resolve()):
+        print(f"  REFUSED: {src.relative_to(root)} leads out of the firmware, to {real}")
+        return False
+    if not stat.S_ISREG(real.lstat().st_mode):
+        return False
     dest = VENDOR / dest_rel
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if not src.is_file():
-        return False
-    shutil.copy2(src, dest)
+    shutil.copy2(real, dest)
     # ubireader does not preserve the executable bit, so everything comes out
     # of a firmware extraction mode 0644 - including the baseband daemon. The
     # image then boots with the radio hardware perfectly happy and
@@ -230,7 +244,7 @@ def from_ota(img: pathlib.Path) -> None:
         found = {}
         for dest, rel in ROOTFS_WANT.items():
             hits = list(out.rglob(rel))
-            found[dest] = bool(hits) and place(dest, hits[0])
+            found[dest] = bool(hits) and place(dest, hits[0], out)
         found.update(stock_boot_images(data))
         note_pairing_list()
         report(found)

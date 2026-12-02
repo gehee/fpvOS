@@ -158,6 +158,58 @@ class Member(Base):
             self.assertIsNone(self.x.release_member(self.zip, 'nothing_*.img'))
 
 
+class Place(Base):
+    """A file out of the extracted rootfs into vendor/: its symlinks followed
+    only to a regular file inside the extraction, never onto the build host."""
+    def setUp(self):
+        super().setUp()
+        self.x.VENDOR = self.d / 'vendor'
+        self.out = self.d / 'out'
+        (self.out / 'usr/lib').mkdir(parents=True)
+        (self.out / 'usr/lib/libmali.so.1.9.0').write_bytes(b'\x7fELF mali')
+        self.host = self.d / 'host-secret'
+        self.host.write_text('build machine')
+
+    def place(self, rel):
+        return self.x.place('rootfs/x', self.out / rel, self.out)
+
+    def placed(self):
+        p = self.x.VENDOR / 'rootfs/x'
+        return p.read_bytes() if p.exists() else None
+
+    def test_a_link_inside_the_firmware_is_followed(self):
+        # The stock rootfs links its libraries so (libmali.so.1 -> libmali.so.1.9.0).
+        (self.out / 'usr/lib/libmali.so.1').symlink_to('libmali.so.1.9.0')
+        self.assertTrue(self.place('usr/lib/libmali.so.1'))
+        self.assertEqual(self.placed(), b'\x7fELF mali')
+        self.assertFalse((self.x.VENDOR / 'rootfs/x').is_symlink())
+        self.assertEqual((self.x.VENDOR / 'rootfs/x').stat().st_mode & 0o777, 0o755)
+
+    def test_an_absolute_link_is_refused(self):
+        (self.out / 'usr/lib/evil').symlink_to(self.host)
+        with mock.patch('builtins.print'):
+            self.assertFalse(self.place('usr/lib/evil'))
+        self.assertIsNone(self.placed())
+
+    def test_a_link_up_and_out_is_refused(self):
+        (self.out / 'usr/lib/evil').symlink_to('../../../host-secret')
+        with mock.patch('builtins.print'):
+            self.assertFalse(self.place('usr/lib/evil'))
+        self.assertIsNone(self.placed())
+
+    def test_a_linked_directory_out_is_refused(self):
+        (self.out / 'etc').symlink_to(self.d)
+        with mock.patch('builtins.print'):
+            self.assertFalse(self.place('etc/host-secret'))
+        self.assertIsNone(self.placed())
+
+    def test_dangling_links_and_directories_are_not_files(self):
+        (self.out / 'usr/lib/gone').symlink_to('nowhere')
+        self.assertFalse(self.place('usr/lib/gone'))
+        self.assertFalse(self.place('usr/lib'))
+        self.assertIsNone(self.placed())
+
+
 class Cli(unittest.TestCase):
     def test_help(self):
         r = subprocess.run([sys.executable, str(SCRIPT), '--help'], capture_output=True, text=True)

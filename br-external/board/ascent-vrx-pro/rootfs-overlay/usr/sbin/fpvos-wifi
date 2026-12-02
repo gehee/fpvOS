@@ -23,7 +23,11 @@
 # WiFi: Linux delivers a packet for any of the goggle's addresses on whichever
 # interface it arrives, so a client routing 192.168.3.1 through 192.168.4.1
 # would reach it. guard() drops that, and SSH from the AP altogether, before
-# the AP comes up; the AP does not start without it.
+# the AP comes up; the AP does not start without it. Those rules are IPv4 only
+# (this kernel has no ip6tables), so wlan0 gets no IPv6 at all, not even a
+# link-local address: nothing listens on IPv6 today, and nothing that ever
+# does will be on WiFi unfiltered. Phones on the AP do not reach one another
+# (ap_isolate), only the goggle.
 #
 # Channel: 1, 6 or 11, whichever is quietest in a scan taken just before the AP
 # starts. hostapd's own automatic selection (channel=0) cannot work here - this
@@ -50,14 +54,19 @@ running() { [ -f "$RUN/hostapd.pid" ] && kill -0 "$(cat "$RUN/hostapd.pid")" 2>/
 
 # Nothing from the AP reaches the USB link (192.168.3.0/24, S30usbgadget) or
 # SSH. Once in, the rules stay: wlan0 matches by name, so they hold whenever
-# the AP is up again.
+# the AP is up again. IPv6, which they do not filter, is turned off on wlan0
+# before it comes up (it has its link-local address from then on). That is
+# per interface, and wlan0 is made anew each time the driver loads, so it is
+# done at every start.
 GUARD_RULES='-i wlan0 -d 192.168.3.0/24 -j DROP
 -i wlan0 -p tcp --dport 22 -j DROP'
 guard() {
     command -v iptables >/dev/null || return 1
     echo "$GUARD_RULES" | while read -r rule; do
         iptables -C INPUT $rule 2>/dev/null || iptables -I INPUT $rule || exit 1
-    done
+    done || return 1
+    v6=/proc/sys/net/ipv6/conf/wlan0/disable_ipv6
+    [ ! -e $v6 ] || { echo 1 > $v6 && [ "$(cat $v6)" = 1 ]; }
 }
 
 power() {
@@ -143,7 +152,7 @@ start() {
     while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 50 ]; do usleep 100000; i=$((i + 1)); done
     [ -e /sys/class/net/wlan0 ] || { log "wlan0 never appeared"; stop; return 1; }
 
-    guard || { log "cannot keep the AP off SSH and the USB link (iptables); not starting it"; stop; return 1; }
+    guard || { log "cannot keep the AP off SSH and the USB link (iptables, IPv6); not starting it"; stop; return 1; }
     identity
     ifconfig wlan0 up
     ch=$(pick_channel)
@@ -174,6 +183,7 @@ wpa_key_mgmt=WPA-PSK
 rsn_pairwise=CCMP
 wpa_passphrase=$PASSPHRASE
 max_num_sta=4
+ap_isolate=1
 EOF
     chmod 600 "$RUN/hostapd.conf"
     ifconfig wlan0 $ADDR netmask 255.255.255.0 up
