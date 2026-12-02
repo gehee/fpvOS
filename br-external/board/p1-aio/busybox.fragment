@@ -1,0 +1,2 @@
+# The watchdog daemon (inittab): the boot guard leaves the hardware watchdog armed.
+CONFIG_WATCHDOG=y

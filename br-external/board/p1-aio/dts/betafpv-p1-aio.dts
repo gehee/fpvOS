@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * BETAFPV P1 AIO (hardware V1.3): the P1 Air's board on 32 MiB of SPI NOR.
+ *
+ * Stock P1_SKY_AIO 2.1.2's device tree is the P1 Air's except for the flash
+ * (jedec,spi-nor at chip select 0, where the Air has spi-nand at 1), so this
+ * reuses the Air's tree whole and replaces only the flash node. The
+ * compatible is the AIO's own: the P1 Air's NAND updater checks for
+ * "betafpv,p1-air" and so refuses this board.
+ */
+#define BETAFPV_P1_NO_NAND	/* the Air's spi-nand flash@0, replaced below */
+#include "betafpv-p1-air.dts"
+
+/ {
+	model = "BETAFPV P1 AIO (AR9311)";
+	compatible = "betafpv,p1-aio", "artosyn,proxima-9311";
+
+	/*
+	 * Booted from the NOR, the SPL rewrites these (README, "How the AIO
+	 * boots"): the number after mtdblock becomes the active userapp's (16
+	 * for bank 0, 17 for bank 1), and everything from mtdparts= on becomes
+	 * its own list and part_info. So mtdparts must stay last. The kernel
+	 * takes its partitions from this tree, not from mtdparts (no
+	 * MTD_CMDLINE_PARTS). A RAM boot's U-Boot bootargs replace the line.
+	 */
+	chosen {
+		bootargs = "console=ttyS0,1152000 earlycon loglevel=4 mem=128M clk_ignore_unused root=/dev/mtdblock17 rootfstype=squashfs rootwait ro mtdparts=artosyn_qspi:64k@0(romcode),256k(spl0),256k(spl1),64k(gpt),384K(vendor),512K(factory),512K(usr_data),256K(env0),256K(env1),640K(uboot0),640K(uboot1),3712K(kernel0),3712K(kernel1),256K(dtb0),256K(dtb1),8384K(userapp0),8384K(userapp1)";
+	};
+};
+
+/*
+ * The NOR map, read from a stock 2.1.2 unit's /proc/mtd (2026-11-29): the
+ * SPL's own partitions, then the GPT's entries in order. With the whole flash
+ * as mtd0 (MTD_PARTITIONED_MASTER), these are mtd1-mtd17, the numbers stock
+ * uses and the SPL's root=/dev/mtdblock<entry + 4> expects, so the order
+ * here must not change. Nothing past 0x1be0000 is a partition: the backup
+ * GPT record that picks the bank sits in the flash's last 0x4200 bytes,
+ * reached through mtd0.
+ *
+ * Every partition is read-only; installing (fpvos-p1-aio-install) is done
+ * from stock. Factory is mounted read-only (jffs2) for the radio's
+ * calibration, and the root is the active userapp's squashfs.
+ * One line at 25 MHz (stock runs 100 MHz): 4-line reads are not proven on
+ * this board.
+ */
+&qspi {
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "romcode";	/* mtd1 */
+				reg = <0x0 0x10000>;
+				read-only;
+			};
+			partition@10000 {
+				label = "spl0";		/* mtd2 */
+				reg = <0x10000 0x40000>;
+				read-only;
+			};
+			partition@50000 {
+				label = "spl1";		/* mtd3 */
+				reg = <0x50000 0x40000>;
+				read-only;
+			};
+			partition@90000 {
+				label = "gpt";		/* mtd4 */
+				reg = <0x90000 0x10000>;
+				read-only;
+			};
+			partition@a0000 {
+				label = "vendor";	/* mtd5 */
+				reg = <0xa0000 0x60000>;
+				read-only;
+			};
+			partition@100000 {
+				label = "factory";	/* mtd6 */
+				reg = <0x100000 0x80000>;
+				read-only;
+			};
+			partition@180000 {
+				label = "usr_data";	/* mtd7 */
+				reg = <0x180000 0x80000>;
+				read-only;
+			};
+			partition@200000 {
+				label = "env0";		/* mtd8 */
+				reg = <0x200000 0x40000>;
+				read-only;
+			};
+			partition@240000 {
+				label = "env1";		/* mtd9 */
+				reg = <0x240000 0x40000>;
+				read-only;
+			};
+			partition@280000 {
+				label = "uboot0";	/* mtd10 */
+				reg = <0x280000 0xa0000>;
+				read-only;
+			};
+			partition@320000 {
+				label = "uboot1";	/* mtd11 */
+				reg = <0x320000 0xa0000>;
+				read-only;
+			};
+			partition@3c0000 {
+				label = "kernel0";	/* mtd12 */
+				reg = <0x3c0000 0x3a0000>;
+				read-only;
+			};
+			partition@760000 {
+				label = "kernel1";	/* mtd13 */
+				reg = <0x760000 0x3a0000>;
+				read-only;
+			};
+			partition@b00000 {
+				label = "dtb0";		/* mtd14 */
+				reg = <0xb00000 0x40000>;
+				read-only;
+			};
+			partition@b40000 {
+				label = "dtb1";		/* mtd15 */
+				reg = <0xb40000 0x40000>;
+				read-only;
+			};
+			partition@b80000 {
+				label = "userapp0";	/* mtd16 */
+				reg = <0xb80000 0x830000>;
+				read-only;
+			};
+			partition@13b0000 {
+				label = "userapp1";	/* mtd17 */
+				reg = <0x13b0000 0x830000>;
+				read-only;
+			};
+		};
+	};
+};

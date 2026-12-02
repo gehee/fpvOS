@@ -1,0 +1,73 @@
+# BETAFPV P1 AIO: the P1 Air's source kernel and Kestrel Air on the AIO's
+# SPI NOR board, installed to bank 1 from stock (fpvos-p1-aio-install.tar):
+# the kernel in kernel1, the device tree in dtb1, an XZ squashfs root in
+# userapp1, each refused by post-image.sh unless it fits. Stock stays in bank
+# 0; factory is mounted read-only; no updater or recovery yet.
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_FPVOS_SOC_AR9311=y
+BR2_FPVOS_BOARD_P1_AIO=y
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+BR2_TOOLCHAIN_BUILDROOT_MUSL=y
+BR2_STATIC_LIBS=y
+BR2_KERNEL_HEADERS_6_18=y
+BR2_TARGET_GENERIC_HOSTNAME="fpvos-p1-aio"
+BR2_TARGET_GENERIC_ROOT_PASSWD="root"
+BR2_TARGET_GENERIC_ISSUE="fpvOS P1 AIO"
+# The root is a read-only squashfs; everything written goes to tmpfs.
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+BR2_INIT_BUSYBOX=y
+# BR2_TARGET_GENERIC_GETTY is not set
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-air/source-rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/rootfs-overlay"
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/busybox.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/busybox.fragment"
+BR2_PACKAGE_DROPBEAR=y
+# BR2_PACKAGE_DROPBEAR_CLIENT is not set
+BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
+BR2_PACKAGE_AR9311_CAMERA=y
+BR2_PACKAGE_AR9311_CAPTURE=y
+BR2_PACKAGE_AR9311_CAMERA_CONTROL=y
+BR2_PACKAGE_AR9311_MEDIA_TEST=y
+BR2_PACKAGE_P1_AIR_CAMERA_FIRMWARE=y
+BR2_PACKAGE_AR9311_MMC=y
+# The root filesystem is its own image, not built into the kernel (the kernel
+# partitions are 3.6 MiB): an XZ squashfs for userapp0/1, and the same tree
+# as an XZ cpio for a RAM boot's initrd.
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_XZ=y
+BR2_TARGET_ROOTFS_CPIO=y
+BR2_TARGET_ROOTFS_CPIO_XZ=y
+BR2_TARGET_ROOTFS_CPIO_UIMAGE=y
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.36.tar.xz"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.defconfig"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-air/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/linux.fragment"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches"
+BR2_LINUX_KERNEL_IMAGE=y
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+# The AIO's tree includes the Air's, so both directories are copied in.
+BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/dts $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-air/dts $(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/dts"
+
+# Kestrel Air at the commit kestrel-air.mk pins; the radio as on the P1 Air
+# (same AR8030, SDIO wiring and radio image).
+BR2_PACKAGE_KESTREL_AIR=y
+BR2_PACKAGE_AR9311_RADIO=y
+BR2_PACKAGE_AR9311_TEMP=y
+BR2_PACKAGE_OPEN8030=y
+BR2_PACKAGE_OPEN8030_PROFILE="betafpv-p1-air.c"
+BR2_PACKAGE_OPEN8030_TRANSPORT_SDIO=y
+BR2_PACKAGE_OPEN8030_ROLE_AP=y
+BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL=y
+BR2_PACKAGE_OPEN8030_PINS_BEFORE_FACTORY=y
+BR2_PACKAGE_OPEN8030_EXPLICIT_IO_DOMAINS=y
+BR2_PACKAGE_P1_AIR_RADIO_CONFIG=y
+
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/p1-aio/post-image.sh"
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y
+BR2_PACKAGE_HOST_LZ4=y
+# Updates and the return to stock from the fpvOS web flasher (backends/p1-aio).
+BR2_PACKAGE_FPVOS_UPDATE=y
+BR2_PACKAGE_FPVOS_UPDATE_P1_AIO=y

@@ -1,0 +1,88 @@
+#!/bin/sh
+# Runs install.sh with stock 2.1.2's own busybox and tools (an arm64 chroot of
+# stock's root) against a simulated stock AIO: /proc, /sys/class/mtd and
+# /dev/mtdN are files, flash_erase writes 0xff. Then checks what "install"
+# left on the simulated flash, and that a second run refuses.
+#   install-sim.sh <stock-root-dir> <fpvos-p1-aio-install.tar> <work-dir>
+# Run as root on an arm64 host or container (chroot).
+set -eu
+stock=$1 tar=$2 w=$3
+here=$(cd "$(dirname "$0")/.." && pwd)
+rm -rf "$w"; mkdir -p "$w"
+cp -a "$stock" "$w/root"
+r=$w/root
+mkdir -p "$r/proc" "$r/dev" "$r/tmp" "$r/usr/usrdata" "$r/sys/class/mtd"
+rm -f "$r/dev/zero" "$r/dev/null"
+mknod "$r/dev/zero" c 1 5; mknod "$r/dev/null" c 1 3
+printf '{\n\t"software_version":     "2.1.2.rel"\n}\n' > "$r/usr/usrdata/sdk_version.json"
+cp "$here/proc-mtd.expected" "$r/proc/mtd"
+echo 'console=ttyS0,1152000 loglevel=1,quiet mem=128m root=/dev/mtdblock16 rootfstype=squashfs rootwait ro mtdparts=artosyn_qspi:... part_info=2735' > "$r/proc/cmdline"
+# mtd devices: index name size (hex), from stock's /proc/mtd
+tail -n +2 "$here/proc-mtd.expected" | while read -r dev size erase name; do
+    n=${dev#mtd}; n=${n%:}; name=${name#\"}; name=${name%\"}
+    d=$r/sys/class/mtd/mtd$n; mkdir -p "$d"
+    echo "$name" > "$d/name"; echo nor > "$d/type"; echo $((0x$size)) > "$d/size"
+    head -c $((0x$size)) /dev/zero | tr '\000' '\377' > "$r/dev/mtd$n"
+done
+# stock's GPT record 0 at the start of the gpt partition (mtd4)
+dd if="$here/stock-2.1.2-gpt-primary.bin" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
+cat > "$r/etc/flash_erase" <<'EOF'
+#!/bin/sh
+# simulated mtd-utils flash_erase: -q DEV START COUNT, 4 KiB sectors -> 0xff
+[ "$1" = -q ] && shift
+dev=$1 start=$2 count=$3
+head -c $((count * 4096)) /dev/zero | tr '\000' '\377' |
+    dd of="$dev" bs=4096 seek=$((start / 4096)) conv=notrunc 2>/dev/null
+EOF
+chmod +x "$r/etc/flash_erase"
+# No link onto the PATH: stock has none, and install.sh must not need one.
+
+run() { chroot "$r" /bin/sh -c "cd /tmp && rm -rf fpvos-p1-aio-install && tar -xf - && sh fpvos-p1-aio-install/install.sh $1" < "$tar"; }
+
+echo "== check"; run check
+echo "== select before stage 1 refuses"
+if run select 2>&1 | grep -q 'does not hold this bundle'; then echo PASS; else echo FAIL; exit 1; fi
+echo "== bank1"; run bank1
+[ "$(dd if="$r/dev/mtd0" bs=4096 skip=$((0x1ffb000 / 4096)) count=5 2>/dev/null | tr -d '\377' | wc -c)" = 0 ] &&
+    echo "PASS stage 1 leaves the backup GPT area erased" || { echo "FAIL stage 1 wrote the GPT area"; exit 1; }
+echo "== select"; run select
+b=$w/bundle; mkdir -p "$b"; tar -xf "$tar" -C "$b"; b=$b/fpvos-p1-aio-install
+fail=0
+same() { # file dev offset
+    n=$(wc -c < "$1")
+    if cmp -s "$1" "$(dd if="$2" bs=4096 skip=$(( $3 / 4096 )) count=$(( n / 4096 )) 2>/dev/null | cat > "$w/x"; echo "$w/x")"; then
+        echo "PASS $(basename "$1") at $(basename "$2")+$3"
+    else
+        echo "FAIL $(basename "$1") at $(basename "$2")+$3"; fail=1
+    fi
+}
+same "$b/kernel.img" "$r/dev/mtd13" 0
+same "$b/betafpv-p1-aio.dtb" "$r/dev/mtd15" 0
+same "$b/rootfs.squashfs" "$r/dev/mtd17" 0
+same "$b/gpt-tail.bin" "$r/dev/mtd0" $((0x1ffb000))
+cmp -s "$here/stock-2.1.2-gpt-primary.bin" "$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null > "$w/x"; echo "$w/x")" &&
+    echo "PASS GPT record 0 untouched" || { echo "FAIL GPT record 0 changed"; fail=1; }
+for n in 12 14 16; do
+    [ "$(tr -d '\377' < "$r/dev/mtd$n" | wc -c)" = 0 ] && echo "PASS bank 0 mtd$n untouched" || { echo "FAIL mtd$n written"; fail=1; }
+done
+# The backup area after a cut erase or write of fpvOS's record (stock boots:
+# no whole record). The record's own leftovers are erased by the next
+# install; anything else is refused.
+tailsum() { dd if="$r/dev/mtd0" bs=4096 skip=$((0x1ffb000 / 4096)) count=5 2>/dev/null | md5sum | cut -d' ' -f1; }
+ff() { head -c "$1" /dev/zero | tr '\000' '\377'; }
+echo "== the whole record with stock running is reported"
+if run check 2>&1 | grep -q "holds fpvOS's whole boot record, yet stock is running"; then echo PASS; else echo FAIL; fail=1; fi
+echo "== the record without its header (a cut erase) is known, and stage 1 erases it"
+ff 4096 | dd of="$r/dev/mtd0" bs=4096 seek=$((0x1fff000 / 4096)) conv=notrunc 2>/dev/null
+before=$(tailsum)
+if run check 2>&1 | grep -q "holds part of fpvOS's boot record"; then echo PASS; else echo FAIL; fail=1; fi
+[ "$(tailsum)" = "$before" ] && echo "PASS check wrote nothing" || { echo "FAIL check changed the backup area"; fail=1; }
+run bank1 > "$w/again.log" 2>&1 || { cat "$w/again.log"; echo FAIL; fail=1; }
+grep -q "erasing what is left of fpvOS's boot record" "$w/again.log" && [ "$(tailsum)" = "$(ff 20480 | md5sum | cut -d' ' -f1)" ] &&
+    echo "PASS stage 1 erased it and ran" || { echo "FAIL leftovers not erased"; fail=1; }
+echo "== something else in the backup area refuses"
+printf 'not fpvOS' | dd of="$r/dev/mtd0" bs=1 seek=$((0x1ffd000)) conv=notrunc 2>/dev/null
+before=$(tailsum)
+if run bank1 2>&1 | grep -q "STOP: the backup GPT area holds something that is not fpvOS's"; then echo PASS; else echo FAIL; fail=1; fi
+[ "$(tailsum)" = "$before" ] && echo "PASS nothing written" || { echo "FAIL the backup area was written"; fail=1; }
+exit $fail

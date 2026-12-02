@@ -1,0 +1,46 @@
+#!/bin/sh
+# fpvOS P1 AIO: run from RAM, then BusyBox init as ever.
+#
+# The kernel mounts bank 1's squashfs from the NOR as the root. This copies it
+# into a tmpfs (about 7 MiB) and moves the unit into it, so nothing runs from
+# the NOR afterwards and the updater can rewrite bank 1 in place: what the P1
+# Air does with its initramfs. Any failure here falls back to running from the
+# NOR as before (the updater then refuses, finding the flash in use), so a
+# problem in this script never stops a boot.
+#
+# A RAM boot (an initrd) or a second run finds no squashfs root, or the
+# marker, and only starts init.
+#
+# TODO: boot straight from the NOR, without this copy, once bank 1 is
+# rewritten from outside fpvOS (README.md, "Not done").
+if [ "$$" = 1 ] && [ ! -e /.fpvos-ram ]; then
+    mount -t proc proc /proc 2>/dev/null
+    if grep -q '^[^ ]* / squashfs ' /proc/mounts && mount -t tmpfs -o mode=0755,size=64m fpvos-ram /ram; then
+        ok=1
+        for f in /* /.[!.]*; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            case "$f" in
+                # mount points: empty in RAM, filled as the unit starts
+                /proc | /sys | /dev | /run | /tmp | /ram | /mnt | /media) mkdir -p "/ram$f" || ok=0 ;;
+                *) cp -a "$f" /ram/ || ok=0 ;;
+            esac
+        done
+        # Each step before the pivot is checked, and the copy must be able to
+        # run a shell and init: after the pivot there is no way back, and this
+        # is PID 1, whose exit is a kernel panic.
+        if [ "$ok" = 1 ] && : > /ram/.fpvos-ram && mkdir -p /ram/oldroot &&
+            [ -x /ram/bin/busybox ] && [ -x /ram/bin/sh ] && [ -e /ram/etc/inittab ] &&
+            mount --move /dev /ram/dev && [ -c /ram/dev/console ]; then
+            if cd /ram && pivot_root . oldroot; then
+                exec chroot . /bin/sh -c 'umount -l /oldroot; rmdir /oldroot; exec /bin/busybox init' \
+                    <dev/console >dev/console 2>&1
+            fi
+            cd / || :
+        fi
+        mount --move /ram/dev /dev 2>/dev/null
+        echo "fpvOS: could not move into RAM; running from the NOR (no updates this boot)" >/dev/console
+        umount /ram 2>/dev/null
+    fi
+    umount /proc 2>/dev/null
+fi
+exec /bin/busybox init

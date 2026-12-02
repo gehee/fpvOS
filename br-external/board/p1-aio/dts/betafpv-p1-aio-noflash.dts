@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * BETAFPV P1 AIO, RAM test with the flash switched off: the AIO's tree with
+ * its QSPI controller disabled, so Linux never probes or sends a command to
+ * the NOR. For a first boot from RAM (kernel, this DTB and the initrd loaded
+ * by U-Boot's USB loader). There is no factory calibration without the
+ * flash, so the radio doesn't start (inittab).
+ */
+#include "betafpv-p1-aio.dts"
+
+/ {
+	model = "BETAFPV P1 AIO (AR9311) RAM test, flash off";
+};
+
+&qspi {
+	status = "disabled";
+};

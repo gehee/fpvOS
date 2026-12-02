@@ -62,6 +62,16 @@ config BR2_PACKAGE_FPVOS_UPDATE_P1_GND
 	  SPL/U-Boot, environment and factory calibration. Initial
 	  installation requires RAM boot into fpvOS recovery.
 
+config BR2_PACKAGE_FPVOS_UPDATE_P1_AIO
+	bool "BETAFPV P1 AIO SPI NOR"
+	depends on BR2_FPVOS_BOARD_P1_AIO
+	help
+	  fpvOS on bank 1 of the NOR, stock untouched on bank 0. The unit
+	  runs from RAM, so updates rewrite bank 1 in place: the bank-1
+	  boot record is erased first (stock boots if power is lost), the
+	  bank written and read back, then the record written again with
+	  the installed bundle's SHA-256. The stock request erases it.
+
 config BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL
 	bool "Skyzone SteadyDigital NAND (AR9311)"
 	depends on BR2_FPVOS_BOARD_SKYZONE_STEADYDIGITAL
