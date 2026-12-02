@@ -68,11 +68,16 @@ CONFIG_LEDS_CLASS_MULTICOLOR=y
 CONFIG_LEDS_P1_VRX=y
 
 # The battery-backed DS1307 on I2C0: the system clock comes from it at boot.
+# A module, loaded by inittab right after artosyn_gpio: I2C0 is dead until that
+# module's hogs raise the board's rails, and a built-in driver probes before it
+# on a cold boot, times out (-110, not a deferral) and is never retried, leaving
+# no rtc0 and the clock at 1970 (issue #30). HCTOSYS still applies: the kernel
+# sets the system clock when rtc0 registers, whenever that is.
 CONFIG_RTC_CLASS=y
 CONFIG_RTC_HCTOSYS=y
 CONFIG_RTC_HCTOSYS_DEVICE="rtc0"
 CONFIG_RTC_INTF_DEV=y
-CONFIG_RTC_DRV_DS1307=y
+CONFIG_RTC_DRV_DS1307=m
 
 # The supply on SAR ADC channel 1 behind its divider, as hwmon vin_hwmon.
 CONFIG_IIO_RESCALE=y

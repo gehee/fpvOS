@@ -93,8 +93,8 @@
 /* The battery-backed clock, a DS1307 at 0x68 on I2C0 as every stock P1
  * ground tree has it, and the updater's SET_TIME writes it (in UTC). On a
  * cold boot this bus answers only once GPIO105 is high, which waits for the
- * artosyn_gpio module: the clock is bound and read after it (inittab,
- * p1-gnd-rtc). The display bridge sits here too; the Pro's LT9711
+ * artosyn_gpio module: its driver is a module, loaded after it (inittab).
+ * The display bridge sits here too; the Pro's LT9711
  * (DisplayPort out) is left alone.
  */
 &i2c0 {
