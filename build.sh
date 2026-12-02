@@ -15,6 +15,7 @@
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
+#   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
 #
 # Prerequisites:
 #   - the Buildroot submodule is checked out (git clone --recurse-submodules,
@@ -80,6 +81,7 @@ STEADYDIGITAL_OUT="$ROOT/output/skyzone-steadydigital"
 STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
+P1_AIO_OUT="$ROOT/output/p1-aio"
 
 # The VRX Pro is the default board; ascent-vrx-pro names it like the others.
 [ "${1:-}" = ascent-vrx-pro ] && shift
@@ -117,6 +119,15 @@ case "${1:-all}" in
       # (images/kernel-recovery.img), from a copy of the source build's kernel.
       recovery) "$EXT/board/p1-air/recovery-kernel.sh" "$P1_AIR_SOURCE_OUT" ;;
       *) echo "usage: $0 p1-air-source [config|all|recovery]" >&2; exit 1 ;;
+    esac ;;
+  p1-aio)
+    case "${2:-all}" in
+      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig ;;
+      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig
+              make -C "$P1_AIO_OUT" linux-reconfigure ;;
+      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig
+              make -C "$P1_AIO_OUT" ;;
+      *) echo "usage: $0 p1-aio [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
   p1-air)
     case "${2:-all}" in
@@ -194,5 +205,5 @@ case "${1:-all}" in
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT"
     make -C "$ASCENT_VRX_PRO_OUT" fpvos-bootchain-rebuild
     "$ROOT/boot/mk-sd-image.sh" ;;
-  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|ascent-vrx [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]}" >&2; exit 1 ;;
+  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|ascent-vrx [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
 esac

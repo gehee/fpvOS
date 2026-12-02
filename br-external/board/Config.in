@@ -25,6 +25,16 @@ config BR2_FPVOS_BOARD_P1_AIR
 	  verified P1 partition layout; installs on the bank not holding
 	  stock (either bank) and preserves the stock bank.
 
+config BR2_FPVOS_BOARD_P1_AIO
+	bool "BETAFPV P1 AIO (AR9311, SPI NOR)"
+	depends on BR2_aarch64
+	select BR2_FPVOS_SOC_AR9311
+	help
+	  The P1 Air's board (camera, radio, GPIOs) on 32 MiB of SPI NOR
+	  instead of NAND. RAM bring-up only: nothing is written to the
+	  flash, and no updater backend exists for it yet, so the P1
+	  Air's NAND updater and recovery are not available here.
+
 config BR2_FPVOS_BOARD_P1_GOGGLE
 	bool "BETAFPV P1 goggles (AR9311)"
 	depends on BR2_aarch64

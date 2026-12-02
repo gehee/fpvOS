@@ -262,6 +262,8 @@
 &qspi {
 	status = "okay";
 	clocks = <&qspi_clock>;
+/* The P1 AIO includes this tree with its own NOR flash node instead. */
+#ifndef BETAFPV_P1_NO_NAND
 	flash@0 {
 		compatible = "spi-nand";
 		reg = <0>;
@@ -312,4 +314,5 @@
 			};
 		};
 	};
+#endif
 };

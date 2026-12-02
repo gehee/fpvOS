@@ -1,0 +1,4 @@
+# The AIO has no settings volume and its root is a read-only squashfs:
+# Kestrel runs on its defaults in RAM, and a reboot forgets them.
+STATE_DIR=/run/kestrel-air-settings
+PERSISTENT_STATE=0

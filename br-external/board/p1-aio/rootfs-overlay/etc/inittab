@@ -1,0 +1,47 @@
+# P1 AIO. The root is bank 1's squashfs, copied into RAM by /sbin/init before
+# this runs (or, for a RAM boot, the initrd): nothing runs from the NOR, so the
+# updater can rewrite the bank. Everything written lives in RAM: no settings
+# volume (Kestrel runs on defaults), no USB modes. The fpvOS web flasher
+# updates fpvOS and returns the unit to stock through fpvos-update
+# (backends/p1-aio); fpvos-p1-aio-stock does the latter from a shell.
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -t sysfs sysfs /sys
+::sysinit:/bin/mkdir -p /dev/pts /run /tmp
+::sysinit:/bin/mount -t devpts devpts /dev/pts
+::sysinit:/bin/mount -t tmpfs tmpfs /run
+::sysinit:/bin/mount -t tmpfs tmpfs /tmp
+::sysinit:/bin/hostname -F /etc/hostname
+::sysinit:/sbin/ip link set lo up
+# What the updater reports as installed: the bundle's SHA-256 from the boot
+# record it wrote (none after a first install from stock).
+::sysinit:/usr/sbin/fpvos-update nand boot
+# The boot guard armed the hardware watchdog and the kernel only feeds it for
+# WATCHDOG_OPEN_TIMEOUT (60 s); on the Air the recovery's init starts this.
+::sysinit:/sbin/watchdog -t 5 -T 60 /dev/watchdog
+::sysinit:/etc/init.d/S40ar9311-usb start
+::sysinit:/etc/init.d/S50dropbear start
+# Factory access is read-only; USB/SSH remain available if it fails.
+::sysinit:/etc/init.d/S43factory start
+# The radio starts only with this unit's factory calibration mounted, never on
+# the board's fallback power (a flash-off RAM test has no factory). Its own
+# sh -c: init runs a line with shell characters as "exec <line>", which would
+# drop everything after the first command.
+::sysinit:/bin/sh -c "grep -q ' /factory jffs2 ro' /proc/mounts && /etc/init.d/S44ar9311-radio start"
+# Bench only: the USB link's state logged when /persist/fpvos/usb-diag/enabled exists.
+::sysinit:/etc/init.d/S46usb-diag start
+::sysinit:/etc/init.d/S60kestrel-air start
+::sysinit:/bin/cat /etc/issue
+# The fpvOS updater on the USB serial port (the web flasher's updates and
+# return to stock).
+::respawn:/usr/sbin/fpvos-update-service
+
+ttyS0::askfirst:-/bin/sh
+::ctrlaltdel:/sbin/reboot
+# First: the watchdog daemon goes without its magic close, so the watchdog
+# stays armed: a shutdown step that hangs resets the unit about 90 s later.
+::shutdown:/usr/bin/killall -KILL watchdog
+::shutdown:/etc/init.d/S60kestrel-air stop
+::shutdown:/etc/init.d/S43factory stop
+::shutdown:/etc/init.d/S50dropbear stop
+::shutdown:/etc/init.d/S40ar9311-usb stop
+::shutdown:/bin/umount -a -r

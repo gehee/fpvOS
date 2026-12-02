@@ -1,0 +1,15 @@
+#!/bin/sh
+# Return a P1 AIO to stock: erase the boot record that selects fpvOS's bank 1
+# (fpvos-update nand stock, which checks the layout and that stock's bank 0 is
+# intact first). The SPL then boots stock, which fpvOS never wrote. fpvOS
+# stays in bank 1, unselected. The fpvOS web flasher does the same.
+#   fpvos-p1-aio-stock yes      select stock and reboot
+set -eu
+[ "${1:-}" = yes ] || { echo "fpvos-p1-aio-stock: selects stock and reboots; run: fpvos-p1-aio-stock yes" >&2; exit 1; }
+for s in S60kestrel-air S45settings S43factory; do
+    [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" stop || :
+done
+/usr/sbin/fpvos-update nand stock
+echo "fpvos-p1-aio-stock: stock selected; rebooting"
+sync
+reboot

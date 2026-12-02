@@ -1,0 +1,38 @@
+#!/bin/sh
+# P1 AIO: mount the stock factory partition (jffs2 on SPI NOR) read-only.
+# The MTD must be the expected read-only partition; nothing is formatted,
+# erased or repaired (stock erases factory when its mount fails - never here).
+set -eu
+fail() { echo "Factory: $*; calibration unavailable" >&2; exit 1; }
+case "${1:-}" in
+start)
+    mtd=
+    for p in /sys/class/mtd/mtd[0-9]*; do
+        [ -f "$p/name" ] || continue
+        [ "$(cat "$p/name")" = factory ] || continue
+        [ -z "$mtd" ] || fail 'ambiguous factory partitions'
+        [ "$(cat "$p/type")" = nor ] || fail 'factory is not on NOR'
+        [ "$(cat "$p/offset")" = 1048576 ] || fail 'unexpected factory offset'
+        [ "$(cat "$p/size")" = 524288 ] || fail 'unexpected factory size'
+        flags=$(cat "$p/flags")
+        [ "$((flags & 1024))" = 0 ] || fail 'MTD is writable'
+        mtd=${p##*/mtd}
+    done
+    [ -n "$mtd" ] || fail 'factory partition not found'
+    dev=/dev/mtdblock$mtd
+    [ -b "$dev" ] || fail "$dev missing"
+    if awk '$2 == "/factory" { found=1 } END { exit !found }' /proc/mounts; then
+        awk -v device="$dev" '$1 == device && $2 == "/factory" && $3 == "jffs2" && $4 ~ /(^|,)ro(,|$)/ { ok=1 } END { exit !ok }' /proc/mounts || fail 'existing mount is not the expected read-only factory partition'
+        exit 0
+    fi
+    mkdir -p /factory
+    mount -t jffs2 -o ro,nodev,nosuid,noexec "$dev" /factory || fail 'read-only mount failed'
+    echo 'Factory: original calibration mounted read-only'
+    ;;
+stop)
+    if awk '$2 == "/factory" { found=1 } END { exit !found }' /proc/mounts; then
+        umount /factory
+    fi
+    ;;
+*) echo "Usage: $0 {start|stop}" >&2; exit 1 ;;
+esac

@@ -1,0 +1,46 @@
+#!/bin/sh
+# The P1 AIO's updater backend (fpvos-update-receiver's helper). fpvOS runs
+# from RAM here (/sbin/init), so "clean" needs no restart: it stops what uses
+# the flash and checks nothing is mounted from it, and the install rewrites
+# bank 1 in place (nor.c, power-safely). "stock" selects stock's bank 0.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+stop_services() {
+    for s in S60kestrel-air S45settings S43factory; do
+        # quiet: the receiver reports the first line said here as the reason
+        [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" stop >/dev/null 2>&1 || :
+    done
+}
+# No filesystem from the NOR may be mounted while it is written.
+check_mounts() {
+    awk '
+      $3 ~ /^(rootfs|tmpfs|devtmpfs|proc|sysfs|devpts|configfs|debugfs|pstore)$/ { next }
+      { print "flash in use: " $1 " on " $2; bad=1 } END { exit bad }' /proc/mounts >&2
+}
+case "${1:-}" in
+    clean)
+        stop_services
+        rm -f /run/fpvos-update/clean
+        check_mounts
+        /usr/sbin/fpvos-update nand preflight
+        : > /run/fpvos-update/clean
+        ;;
+    verify|install)
+        [ -f /run/fpvos-update/clean ]
+        check_mounts
+        if [ "$1" = install ]; then exec /usr/sbin/fpvos-update nand install "$2"; fi
+        work=$(mktemp -d /run/fpvos-update/verify.XXXXXX)
+        trap 'rm -rf "$work"' EXIT
+        /usr/libexec/fpvos-update-verify "$2" "$work"
+        ;;
+    stock)
+        stop_services
+        exec /usr/sbin/fpvos-update nand stock
+        ;;
+    reboot)
+        sync
+        /sbin/reboot
+        ;;
+    *) exit 2 ;;
+esac

@@ -1,0 +1,29 @@
+{
+  "board_id": 1345405257,
+  "hardware": "P1_AIO",
+  "usb_identity": [
+    "1d6b",
+    "0104",
+    "fpvos-p1-aio"
+  ],
+  "names": [
+    "kernel.img",
+    "betafpv-p1-aio.dtb",
+    "rootfs.squashfs"
+  ],
+  "limits": [
+    3801088,
+    262144,
+    8585216
+  ],
+  "counts": [
+    3,
+    0
+  ],
+  "bundle_limits": [
+    16777216,
+    512
+  ],
+  "restore_sources": [],
+  "bootstrap_resources": {}
+}

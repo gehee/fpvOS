@@ -1,0 +1,43 @@
+# P1 AIO, applied after board/p1-air/linux.fragment: the same board on SPI NOR.
+#
+# The flash is a NOR chip behind the same Artosyn QSPI controller (a spi-mem
+# driver, so the mainline SPI-NOR core sits on it as SPI-NAND does on the Air).
+# Stock keeps factory and usr_data as jffs2 there; this image mounts factory
+# read-only. Its own flash writes are the bank switch back to stock
+# (fpvos-p1-aio-stock, through mtd0).
+CONFIG_MTD_SPI_NOR=y
+# Never touch the chip's write-protect bits at probe (the default may clear
+# them, a status-register write).
+CONFIG_MTD_SPI_NOR_SWP_KEEP=y
+# CONFIG_MTD_SPI_NOR_SWP_DISABLE is not set
+# CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE is not set
+CONFIG_MTD_BLOCK=y
+CONFIG_JFFS2_FS=y
+# CONFIG_JFFS2_FS_WRITEBUFFER is not set
+# CONFIG_JFFS2_SUMMARY is not set
+# CONFIG_JFFS2_FS_XATTR is not set
+# No NAND or UBI on this board.
+# CONFIG_MTD_SPI_NAND is not set
+# CONFIG_MTD_UBI is not set
+# CONFIG_UBIFS_FS is not set
+
+# Booted from the NOR: the SPL edits the device tree's bootargs (root= the
+# active userapp), so they must win over the Air's built-in command line.
+# A RAM boot's U-Boot sets bootargs too.
+# CONFIG_CMDLINE_FORCE is not set
+# The whole flash is mtd0 and the tree's partitions follow it, mtd1-mtd17,
+# the numbering the SPL's root=/dev/mtdblock<n> assumes. mtd0 also reaches
+# the backup GPT record past the last partition.
+CONFIG_MTD_PARTITIONED_MASTER=y
+# The root: XZ squashfs, mounted read-only straight from userapp0/1.
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+# CONFIG_SQUASHFS_ZLIB is not set
+# CONFIG_SQUASHFS_LZ4 is not set
+# CONFIG_SQUASHFS_LZO is not set
+# CONFIG_SQUASHFS_ZSTD is not set
+# No initramfs mounts /dev on a flash root.
+CONFIG_DEVTMPFS_MOUNT=y
+# The RAM boot's initrd is an XZ cpio. The kernel itself stays LZ4: the P1
+# bootloader only unpacks gz/lzo/lz4, and LZ4 is the format the Air boots.
+CONFIG_RD_XZ=y
