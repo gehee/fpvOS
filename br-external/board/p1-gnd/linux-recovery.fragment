@@ -25,6 +25,10 @@
 # its own line (CONFIG_CMDLINE_FORCE), so the bootloader cannot pass these.
 # Not run on hardware.
 CONFIG_CMDLINE="console=ttyS0,1152000 earlycon loglevel=7 mem=148M rdinit=/init maxcpus=1 nr_cpus=1 clk_ignore_unused"
+# The DS1307 stays built in here, as it was before the installed kernel made it
+# a module (issue #30): this kernel's init loads no modules, and it is reached
+# from a running stock unit rather than a cold boot.
+CONFIG_RTC_DRV_DS1307=y
 # NOT in any defconfig: recovery-kernel.sh applies it to a copy of the p1-gnd
 # build's kernel tree (./build.sh p1-gnd recovery), so the installed kernel and
 # the .fwu bundles are never slimmed.

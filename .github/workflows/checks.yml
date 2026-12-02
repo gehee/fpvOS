@@ -92,6 +92,7 @@ jobs:
           python3 br-external/board/p1-goggle/tests/test_inittab.py -v
           python3 br-external/board/p1-goggle/tests/test_update_helper.py -v
           python3 br-external/board/p1-gnd/tests/test_device.py -v
+          python3 br-external/board/p1-gnd/tests/test_inittab.py -v
           python3 br-external/board/ascent-vrx/tests/test_format_dvr.py -v
           python3 br-external/board/p1-air/tests/test_settings.py -v
           python3 br-external/board/p1-air/tests/test_inittab.py -v
