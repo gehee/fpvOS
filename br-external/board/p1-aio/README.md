@@ -281,8 +281,10 @@ bank 0 and record 0 are untouched, that `select` refuses before `bank1`, that
   leaves the chip in 4-byte mode, a watchdog reset could stop the boot ROM
   reading it until a power cycle. Stock Linux has the same problem and copes,
   but check it.
-- **Settings:** Kestrel's settings and pairing live in RAM. `usr_data` (jffs2,
-  512 KiB) could hold them.
+- **Settings:** Kestrel's settings and pairing live on stock's `usr_data`
+  (jffs2, 512 KiB, read-write in the device tree), in `fpvos/kestrel-air`
+  beside stock's own files (`S45settings`); if it does not mount, Kestrel
+  runs on defaults in RAM. Not yet run on hardware.
 - **Updates:** not run on hardware: the run-from-RAM `pivot_root`, the
   updater on the AIO's USB serial port, and writes to the NOR (`mtd0` must be
   writable; the stage-1 kit asks for its flags).

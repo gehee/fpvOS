@@ -1,0 +1,7 @@
+config BR2_PACKAGE_P1_AIO_VENDOR
+	bool "P1 AIO stock runtime"
+	depends on BR2_aarch64
+	help
+	  Extract the pinned BETAFPV P1 AIO 2.1.2 release's root
+	  filesystem, for the AIO's own camera tuning. This does not
+	  install or flash the image.

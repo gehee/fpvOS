@@ -1,4 +1,5 @@
-# The AIO has no settings volume and its root is a read-only squashfs:
-# Kestrel runs on its defaults in RAM, and a reboot forgets them.
-STATE_DIR=/run/kestrel-air-settings
-PERSISTENT_STATE=0
+# Settings and pairing live on stock's usr_data (jffs2), which S45settings
+# mounts here. Without it, Kestrel still starts, on defaults in RAM, and logs
+# a warning.
+STATE_DIR=/var/lib/kestrel-air
+PERSISTENT_STATE=1
