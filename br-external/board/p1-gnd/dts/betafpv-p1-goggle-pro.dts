@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* BETAFPV VR04 HD Pro goggles (stock board "haming_gnd_pro", hardware V2.1):
  * the P1 goggles' wiring with another display. Stock reaches the panel
- * through a GM8773C bridge it programs over I2C (0x57; bus 3 by the stock
- * display library's attributes) and raises GPIO105 for this board alone.
- * The USB-C DisplayPort output (an LT9711 on I2C0) is not driven.
- * From the stock 2.1.4 firmware alone: not run on a unit.
+ * through a GM8773C bridge it programs over I2C0 (0x57: the display
+ * library's attributes say bus 3, arlink_fpv sets 0 for this board) and
+ * raises GPIO105 for this board alone. The backlight is the P1 goggles'
+ * (PWM0 channel 1). The USB-C DisplayPort output (an LT9711 on I2C0) is not
+ * driven. Run on a unit (hardware V2.1, issue #29).
  */
 /dts-v1/;
 #include "ar9311.dtsi"
@@ -90,9 +91,11 @@
 };
 
 /* The battery-backed clock, a DS1307 at 0x68 on I2C0 as every stock P1
- * ground tree has it: the kernel sets the system clock from it at boot, and
- * the updater's SET_TIME writes it (in UTC). The Pro's LT9711 (DisplayPort out)
- * sits on this bus too and is left alone.
+ * ground tree has it, and the updater's SET_TIME writes it (in UTC). On a
+ * cold boot this bus answers only once GPIO105 is high, which waits for the
+ * artosyn_gpio module: the clock is bound and read after it (inittab,
+ * p1-gnd-rtc). The display bridge sits here too; the Pro's LT9711
+ * (DisplayPort out) is left alone.
  */
 &i2c0 {
 	status = "okay";
@@ -104,6 +107,16 @@
 	rtc@68 {
 		compatible = "dallas,ds1307";
 		reg = <0x68>;
+	};
+
+	/* The bridge and the panel behind it: no reset line. */
+	display@57 {
+		compatible = "betafpv,vr04-pro-display";
+		reg = <0x57>;
+		backlight = <&panel_backlight>;
+		port {
+			panel_in: endpoint { remote-endpoint = <&dsi_out>; };
+		};
 	};
 };
 
@@ -192,6 +205,19 @@
 	};
 };
 
+/* As on the P1 goggles: stock's nd043fhdm30p library, registered for this
+ * board too, drives PWM0 channel 1 (500 us period). Userspace owns it.
+ */
+/ {
+	panel_backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm0 1 500000>;
+		brightness-levels = <0 28 36 44 52 60 68 76 84 92 100>;
+		default-brightness-level = <0>;
+	};
+};
+&pwm0 { status = "okay"; };
+
 &vo {
 	status = "okay";
 	artosyn,display-profile = "p1-goggle-pro-1080p";
@@ -214,25 +240,6 @@
 		port@1 {
 			reg = <1>;
 			dsi_out: endpoint { remote-endpoint = <&panel_in>; };
-		};
-	};
-};
-
-/* The bridge and the panel behind it: no reset line, no backlight and no
- * brightness control in stock's library.
- */
-&i2c3 {
-	status = "okay";
-	clock-frequency = <400000>;
-	i2c-sda-hold-time-ns = <300>;
-	i2c-sda-falling-time-ns = <300>;
-	i2c-scl-falling-time-ns = <300>;
-
-	display@57 {
-		compatible = "betafpv,vr04-pro-display";
-		reg = <0x57>;
-		port {
-			panel_in: endpoint { remote-endpoint = <&dsi_out>; };
 		};
 	};
 };

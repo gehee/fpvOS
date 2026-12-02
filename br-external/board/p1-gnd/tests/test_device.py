@@ -133,13 +133,82 @@ class Trees(unittest.TestCase):
         self.assertIn('compatible = "betafpv,vr04-pro-display";\n\t\treg = <0x57>;', text)
         self.assertEqual(text.count('artosyn,display-profile = "p1-goggle-pro-1080p";'), 2)
         self.assertIn('gpios = <105 GPIO_ACTIVE_HIGH>;\n\t\toutput-high;', text)
-        for absent in ('qiyang', 'pwm-backlight', 'lontium'):
+        for absent in ('qiyang', 'lontium', '&i2c3'):
             self.assertNotIn(absent, text, absent)
-        # the rest is the goggles' board: same flash layout, keys, radio reset and memory
+        # the bridge answers on I2C0, beside the clock (issue #29), not on I2C3
+        i2c0 = text.split('&i2c0 {', 1)[1].split('\n};', 1)[0]
+        self.assertIn('display@57', i2c0)
+        self.assertIn('rtc@68', i2c0)
+        # the backlight is the goggles' own: PWM0 channel 1, named by the display
         goggles = (self.BOARDS / 'p1-goggle/dts/betafpv-p1-goggle.dts').read_text()
+        for same in ('pwms = <&pwm0 1 500000>;', '&pwm0 { status = "okay"; };',
+                     'brightness-levels = <0 28 36 44 52 60 68 76 84 92 100>;'):
+            self.assertIn(same, text); self.assertIn(same, goggles)
+        self.assertIn('backlight = <&panel_backlight>;', i2c0)
+        # the rest is the goggles' board: same flash layout, keys, radio reset and memory
         for same in ('reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;', 'reg = <0 0x29400000 0 0x06b00000>;',
                      'gpios = <100 GPIO_ACTIVE_HIGH>;'):
             self.assertIn(same, text); self.assertIn(same, goggles)
+
+
+
+class Rtc(unittest.TestCase):
+    """p1-gnd-rtc binds the clock the kernel could not, then sets the time from it."""
+    SCRIPT = OVERLAY / 'usr/sbin/p1-gnd-rtc'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.d = Path(temp.name)
+        self.sys = self.d / 'sys'; self.dev = self.d / 'dev'; self.bin = self.d / 'bin'
+        for p in (self.sys, self.dev, self.bin):
+            p.mkdir()
+        self.log = self.d / 'hwclock.log'
+        hw = self.bin / 'hwclock'
+        hw.write_text(f'#!/bin/sh\necho "$@" >> "{self.log}"\n'); hw.chmod(0o755)
+        self.client = self.sys / 'bus/i2c/devices/0-0068'
+        self.bind = self.sys / 'bus/i2c/drivers/rtc-ds1307/bind'
+
+    def run_script(self, *compatible):
+        tree = self.d / 'compatible'
+        tree.write_bytes(b''.join(c.encode() + b'\0' for c in
+                                 (compatible or ('betafpv,p1-goggle-pro', 'artosyn,proxima-9311'))))
+        env = dict(os.environ, P1_GND_SYS=str(self.sys), P1_GND_DEV=str(self.dev),
+                   P1_GND_COMPATIBLE=str(tree), P1_GND_DEVICE=str(DEVICE),
+                   PATH=f'{self.bin}:{os.environ["PATH"]}')
+        return subprocess.run(['sh', str(self.SCRIPT)], env=env, capture_output=True, text=True)
+
+    def test_no_clock_on_the_bus_is_a_no_op(self):
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_bound_clock_is_left_alone(self):
+        (self.client / 'driver').mkdir(parents=True)
+        self.bind.parent.mkdir(parents=True)
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertFalse(self.bind.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_unbound_clock_is_bound_and_read(self):
+        (self.client / 'rtc/rtc0').mkdir(parents=True)
+        self.bind.parent.mkdir(parents=True)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.bind.read_text(), '0-0068\n')
+        self.assertEqual(self.log.read_text().split(), ['-s', '-u', '-f', str(self.dev / 'rtc0')])
+
+    def test_other_units_are_left_alone(self):
+        (self.client / 'rtc/rtc0').mkdir(parents=True)
+        self.bind.parent.mkdir(parents=True)
+        for unit in ('betafpv,p1-goggle', 'betafpv,p1-nano-vrx'):
+            r = self.run_script(unit, 'artosyn,proxima-9311')
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.bind.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_it_runs_right_after_the_gpio_module(self):
+        lines = (OVERLAY / 'etc/inittab').read_text().splitlines()
+        i = lines.index('::sysinit:/sbin/modprobe artosyn_gpio')
+        self.assertEqual(lines[i + 1], '::sysinit:/usr/sbin/p1-gnd-rtc')
 
 
 if __name__ == '__main__':
