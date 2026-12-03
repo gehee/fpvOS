@@ -4,7 +4,7 @@
 # that use the plain name; earlier versions' copies beside it go.
 #   versioned-name.sh FILE VERSION [STEM]
 #   images/fpvos-p1-air.fwu 2026.11.beta1  -> images/fpvos-p1-air-2026.11.beta1.fwu
-#   images/sdcard.img.xz 2026.11.beta1 fpvos-vrxpro -> images/fpvos-vrxpro-2026.11.beta1.img.xz
+#   images/sdcard.img.xz 2026.11.beta1 fpvos-ascent-vrxpro -> images/fpvos-ascent-vrxpro-2026.11.beta1.img.xz
 # STEM names it otherwise than FILE (default: FILE's name less its extension).
 # Prints the new file's path.
 set -eu

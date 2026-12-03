@@ -2,14 +2,14 @@
 
 <img src="assets/fpvos-logo.png" alt="fpvOS" width="460">
 
-### Open firmware for the Caddx Ascent.
+### Open firmware for digital FPV: Caddx, BETAFPV and Skyzone.
 
-**Flash a microSD card, put it in your VRX Pro, fly.<br>Pull the card and it's stock again.**
+**Install it from your browser, fly.**
 
 [![Download](https://img.shields.io/badge/Download-latest%20release-8be36f)](https://github.com/gehee/fpvOS/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/CXhNKYFF2v)
 
-[Why fly it](#why-fly-it) · [Install](#install-in-three-steps) · [FAQ](docs/FAQ.md) · [Hardware support](#hardware-support) · [Help and docs](#help-and-docs)
+[Why fly it](#why-fly-it) · [Install](#install) · [FAQ](docs/FAQ.md) · [Hardware support](#hardware-support) · [Help and docs](#help-and-docs)
 
 `GPLv3` · `status: beta, flies today`
 
@@ -22,10 +22,11 @@
 
 ---
 
-fpvOS replaces the stock firmware on the **Caddx Ascent VRX Pro** with an open
-one, drawn on the receiver's GPU. The fpvOS air image opens up the Ascent Lite and
-Lite+ too, and the radio between them runs an open firmware on both ends,
-[Open8030](https://github.com/gehee/Open8030) by [mh1412](https://github.com/mh1412).
+fpvOS replaces the stock firmware on AR8030 digital FPV gear with an open one:
+air units, receivers and goggles from Caddx, BETAFPV and Skyzone. The receivers
+and goggles run the same Kestrel interface, and the radio runs an open firmware
+on both ends, [Open8030](https://github.com/gehee/Open8030) by
+[mh1412](https://github.com/mh1412).
 
 ## Why fly it
 
@@ -39,7 +40,7 @@ Lite+ too, and the radio between them runs an open firmware on both ends,
 <td align="center"><img src="assets/arming-flight.webp" alt="The canopy HUD as the quad arms, takes off and banks over a field" width="440"><br><sub>▶ <a href="https://youtu.be/LEFZF-XOgMg">The full flight</a></sub></td>
 </tr>
 <tr>
-<td width="40%"><b>Let your friends watch.</b><br><br>Phones join the VRX's WiFi and open <code>192.168.4.1</code>: your live view, HUD and all, and your recordings. No app.</td>
+<td width="40%"><b>Let your friends watch.</b><br><br>Phones join the VRX Pro's WiFi and open <code>192.168.4.1</code>: your live view, HUD and all, and your recordings. No app.</td>
 <td align="center"><img src="assets/spectator-live.webp" alt="The spectator view's LIVE tab in a phone browser" height="300">&nbsp;&nbsp;<img src="assets/spectator-gallery.webp" alt="The spectator view's GALLERY tab in a phone browser" height="300"></td>
 </tr>
 <tr>
@@ -55,94 +56,88 @@ Lite+ too, and the radio between them runs an open firmware on both ends,
 The goal is zero regressions: anything stock does, fpvOS should do. The full
 tour is in the [user guide](docs/GUIDE.md); questions in the [FAQ](docs/FAQ.md).
 
-## Install in three steps
+## Install
 
-<div align="center">
-<img src="assets/install-steps.svg" alt="1. Flash a microSD card. 2. Put it in the VRX Pro and power on. 3. Link up and fly." width="1000">
-</div>
+**Air units, receivers and goggles:** open the
+**[fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/)** in Chrome or Edge,
+plug the device in over USB, press **Connect**, then **Install**. The page finds
+the device and picks its firmware.
 
-1. **Write** [`fpvOS-vrxpro-<version>.img.xz`](https://github.com/gehee/fpvOS/releases/latest)
+- **On macOS and Windows**, the first install on a stock BETAFPV P1 Air, P1 HD
+  VRX, VR04 goggles or Skyzone SteadyDigital goes through the **fpvOS Flasher
+  Companion** app, which the page offers when it's needed. On Linux and ChromeOS
+  the page does it itself.
+- **Stock is kept.** fpvOS installs on the flash bank stock isn't running
+  from: see [Back to stock](#back-to-stock).
+
+**Caddx Ascent VRX Pro:** it boots fpvOS from a microSD card instead.
+
+1. **Write** [`fpvos-ascent-vrxpro-<version>.img.xz`](https://github.com/gehee/fpvOS/releases/latest)
    from the latest release to a microSD card (2 GB or more) with
    [balenaEtcher](https://etcher.balena.io/), as it is: no unpacking.
 2. **Put the card in the VRX Pro and power it on.** The fpvOS idle screen means
    you're on fpvOS.
-3. **Fly.** A stock Ascent air unit links right away, and stays bound.
+3. **Flash your air unit with fpvOS too**, from the [flasher](https://gehee.github.io/fpvOS_flasher/), then fly. A stock air
+   unit links, but its picture has too many artifacts to fly.
 
-Nothing is written to the receiver itself: **pull the card and it boots exactly
+Nothing is written to the VRX Pro itself: **pull the card and it boots exactly
 as before.** Step by step: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-**Optional, the air unit:** the fpvOS air image (Lite and Lite+) makes the
-latency steady and adds end-to-end measurements, the reactive HUD and flight
-controller telemetry. Flash it from Chrome or Edge with the
-**[fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/)**; Caddx's own
-update takes it back. Read [the air unit guide](docs/INSTALL.md#flash-the-air-unit-optional)
-first: it's the one step that writes to your hardware.
+## Back to stock
+
+| Device | How |
+|---|---|
+| **Ascent VRX Pro** | Take the card out: it boots stock, which fpvOS never touched. |
+| **Ascent Lite and Lite+** | Connect it to the [flasher](https://gehee.github.io/fpvOS_flasher/) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. You can also always flash the original firmware with fpvOS flasher. |
+| **Ascent VRX** | Download Caddx's VRX update for the stock version the VRX had, and install it from the [flasher](https://gehee.github.io/fpvOS_flasher/) with **Choose a local file**: the flasher checks it matches the stock system still on the VRX, and puts back its kernel. |
+| **P1 Air, P1 HD VRX, VR04 HD and HD Pro, SteadyDigital** | Connect it to the [flasher](https://gehee.github.io/fpvOS_flasher/) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. fpvOS stays installed on its own bank, and starts again once you install it from the flasher. |
 
 ## Hardware support
 
-Where each device stands. **Released** devices (rated ★ out of 5) have images
-on the [releases page](https://github.com/gehee/fpvOS/releases/latest) and are
-what the install steps above cover. **In development** devices (🚧) build from
-this tree, run on the bench, and are for people who can recover a unit by hand.
+Every device below is verified and has its firmware on the
+[releases page](https://github.com/gehee/fpvOS/releases/latest).
 
-| Brand | Device | Role | [Flasher](https://gehee.github.io/fpvOS_flasher/) | Tested | Experience |
-|---|---|---|---|---|---|
-| Caddx | **Ascent Lite** | air | ✅ | yes | ★★★★☆ |
-| Caddx | **Ascent Lite+** | air | ✅ | yes | ★★★★★ |
-| BetaFPV | **P1 Air** | air | ✅ | yes | 🚧 |
-| Caddx | **Ascent VRX Pro** | receiver | not needed (microSD card) | yes | ★★★★★ |
-| Caddx | **Ascent VRX** (Gnd485) | receiver | 🚧 | yes | 🚧 |
-| BetaFPV | **P1 goggles** | goggles | ❌ | yes | 🚧 |
-| Skyzone | **SteadyDigital** | receiver | 🚧 | yes | 🚧 |
+**Everything on fpvOS links with everything else on fpvOS:** any of these air
+units flies with any of these receivers and goggles, whatever the brand.
 
-**Experience** is how close a device is to just flying it: ★★★★★ is the
-reference, flown every day; 🚧 is in development, not released yet.
+| Brand | Device | Role | Install | On fpvOS |
+|---|---|---|---|---|
+| Caddx | **Ascent Lite+** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/100, 864p120/144, 1080p60/100 |
+| | **Ascent Lite** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/100, 864p120, 1080p60/100 |
+| | **Ascent VRX Pro** | receiver | microSD card | HDMI, up to 1080p120 |
+| | **Ascent VRX** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 or 720p120 |
+| BETAFPV | **P1 Air** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p90, 1080p60 |
+| | **P1 HD VRX** (Standard and Nano) | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
+| | **VR04 HD** and **VR04 HD Pro** | goggles | [Flasher](https://gehee.github.io/fpvOS_flasher/) | screen, up to 1080p60 or 720p60 |
+| Skyzone | **SteadyDigital** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
 
-A stock Lite or Lite+ links to an fpvOS VRX Pro as it is. The fpvOS air image
-is optional ([what it adds](docs/FAQ.md#what-the-fpvos-air-image-adds)), and
-Caddx's own update takes it back.
-
-**The devices in development** are the AR9311 boards. They run fpvOS's own
-Linux 6.18 on Artosyn's AR9311 SoC, with Wave5 hardware decoding, the AR8030
-radio over SDIO on [Open8030](https://github.com/gehee/Open8030) and, on the
-receivers, the same Kestrel UI as the VRX Pro. They **install to internal
-NAND**, into the bank stock doesn't run from, and keep stock in the other one.
-No release images are published yet: you build them
-([building AR9311](docs/AR9311.md)). **Back up the flash first.**
-
-What is not there yet, per board:
-
-- **P1 Air:** the camera runs 1080p60 and 720p90, nothing faster. The stock install is qualified
-  from stock 1.0.44 on Linux Chromium; other stock versions, Windows and macOS
-  aren't. [Board notes](br-external/board/p1-air/README.md).
-- **Ascent VRX:** flying on it isn't qualified; range and packet loss haven't
-  been compared with stock. HDMI audio and broad hotplug are missing.
-  [Board notes](docs/AR9311.md).
-- **P1 goggles:** settings and pairing don't persist yet, the stock decoder
-  firmware can't be redistributed, and the NAND install and recovery need more
-  testing. [Board notes](br-external/board/p1-goggle/README.md).
-- **SteadyDigital:** no install from stock over USB yet (the first install
-  needs its UART for a RAM boot). Keep the screen at 60 Hz; no 1080p100/120
-  output. [Board notes and known issues](br-external/board/skyzone-steadydigital/README.md).
+The Ascent VRX, the P1 units and the SteadyDigital are built on Artosyn's
+AR9311: fpvOS runs its own Linux 6.18 on them, with Wave5 hardware decoding and
+the AR8030 radio on Open8030. They install to internal flash, into the bank
+stock isn't running from, and keep stock in the other one.
 
 The features fpvOS has on each device, and each device's specs (SoC, RAM,
 kernel, decoder and decode time, sensor, video modes), are in
 **[docs/HARDWARE.md](docs/HARDWARE.md)**.
 
-The SD-card steps in [Install](#install-in-three-steps) are for the VRX Pro
-only; use neither another board's image nor another board's Flasher profile on
-these units.
+**Known issues in 2026.11.beta1:**
+
+- **Ascent VRX:** fpvOS doesn't use its battery clock yet, so the time is lost
+  at power-off until the flasher syncs it again.
+- **HDMI on the AR9311 receivers:** the output modes aren't filtered by what
+  the screen supports yet.
 
 ## Before you fly
 
 fpvOS is **beta** software, and it runs the video link you fly by.
 
-- **Keep a stock card handy.** Swapping cards is your fallback.
+- **Keep a way back.** On the VRX Pro, a stock card; on every other device,
+  the flasher's way back to stock.
 - **A freeze or a dropout mid-flight can cost you the aircraft, or worse.**
   Bench-test it, then fly line-of-sight or over open ground until you trust it.
 - **RF compliance is your responsibility.** Check your country's rules for 5 GHz
   video transmitters.
-- **The WiFi access point is 2.4 GHz,** off at every boot. Switched on, it sits
+- **The VRX Pro's WiFi access point is 2.4 GHz,** off at every boot. Switched on, it sits
   next to a 2.4 GHz RC link: plug in an external antenna and range-test first.
 - **No warranty.** Provided as is, at your own risk: sections 15 and 16 of the
   [GPLv3](LICENSE).
@@ -157,8 +152,8 @@ fpvOS is **beta** software, and it runs the video link you fly by.
 
 <div align="center">
 
-Built on Artosyn's AR8030 and Caddx's Ascent, with thanks. Thank you to [mh1412](https://github.com/mh1412) for [Open8030](https://github.com/gehee/Open8030), the open radio firmware fpvOS runs on both ends. [GPLv3](LICENSE), details in [About](docs/ABOUT.md#license).
+Built on Artosyn's AR8030 and AR9311, and on hardware by Caddx, BETAFPV and Skyzone, with thanks. Thank you to [mh1412](https://github.com/mh1412) for [Open8030](https://github.com/gehee/Open8030), the open radio firmware fpvOS runs on both ends. [GPLv3](LICENSE), details in [About](docs/ABOUT.md#license).
 
-**fpvOS**: the receiver is open now.
+**fpvOS**: the whole link is open now, from the camera to the screen.
 
 </div>
