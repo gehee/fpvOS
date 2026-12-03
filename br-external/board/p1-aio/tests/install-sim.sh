@@ -85,4 +85,15 @@ printf 'not fpvOS' | dd of="$r/dev/mtd0" bs=1 seek=$((0x1ffd000)) conv=notrunc 2
 before=$(tailsum)
 if run bank1 2>&1 | grep -q "STOP: the backup GPT area holds something that is not fpvOS's"; then echo PASS; else echo FAIL; fail=1; fi
 [ "$(tailsum)" = "$before" ] && echo "PASS nothing written" || { echo "FAIL the backup area was written"; fail=1; }
+echo "== another GPT record 0 refuses, and its bytes are in the output"
+printf '\125' | dd of="$r/dev/mtd4" bs=1 seek=$((512 + 56)) conv=notrunc 2>/dev/null
+gpt0=$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null | md5sum | cut -d' ' -f1)
+before=$(tailsum)
+run check > "$w/gpt0.log" 2>&1 && { echo "FAIL check passed"; fail=1; }
+grep -q "STOP: GPT record 0 is not stock 2.1.2's" "$w/gpt0.log" &&
+    grep -q "fpvOS: GPT record 0 md5 $gpt0, stock 2.1.2's" "$w/gpt0.log" &&
+    grep -q '^fpvOS: gpt0 000230 .* 55 ' "$w/gpt0.log" &&
+    [ "$(grep -c '^fpvOS: gpt0 ' "$w/gpt0.log")" -lt 400 ] &&
+    echo "PASS refused, with the record ($(grep -c '^fpvOS: gpt0 ' "$w/gpt0.log") lines)" || { cat "$w/gpt0.log"; echo FAIL; fail=1; }
+[ "$(tailsum)" = "$before" ] && [ ! -e "$r/tmp/fpvos-gpt0.bin" ] && echo "PASS nothing written" || { echo "FAIL something was left or written"; fail=1; }
 exit $fail
