@@ -136,7 +136,10 @@ holding them open. kestrel-air does this itself when the receiver asks for
 another mode.
 
 `p1-air-camera-firmware` extracts and verifies the SC231 tuning and P1's
-low-memory codec microcode from the pinned official firmware. These remain
+low-memory codec microcode from the pinned official firmware: the microcode
+from 1.0.44, the tuning from stock 2.1.2 (`p1-air-212-vendor`; it looks better
+than 1.0.44's). BETAFPV's `P1_SKY_v2.1.2_20260817_1c34cf1.img` has no download
+link here: put it in the download directory's `p1-air-212-vendor/`. These remain
 proprietary data inputs; vendor camera applications and media libraries are
 not used by the source pipeline.
 
