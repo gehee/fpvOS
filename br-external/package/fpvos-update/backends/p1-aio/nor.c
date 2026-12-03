@@ -109,6 +109,7 @@ static unsigned char unit_tail[TAIL_SIZE];
 #define R0_HDR 512u
 #define R0_ENTRIES 1024u
 #define TAIL_HDR (RECORD_AT + 128u * 128u)
+#define USED_ENTRIES 13u /* vendor ... userapp1; the other 115 are all zero */
 
 static void say(const char *s)
 {
@@ -391,14 +392,14 @@ static int layout(void)
 }
 
 /* Record 0 with what differs between units zeroed: the header's CRC, disk
- * GUID and entries' CRC, and each entry's unique GUID (mkgptbank.py's
- * masked()). */
+ * GUID and entries' CRC, and the unique GUID of each entry in use
+ * (mkgptbank.py's masked()). */
 static void mask_record0(unsigned char *r)
 {
     memset(r + R0_HDR + 16, 0, 4);
     memset(r + R0_HDR + 56, 0, 16);
     memset(r + R0_HDR + 88, 0, 4);
-    for (unsigned i = 0; i < 128; i++) memset(r + R0_ENTRIES + i * 128 + 16, 0, 16);
+    for (unsigned i = 0; i < USED_ENTRIES; i++) memset(r + R0_ENTRIES + i * 128 + 16, 0, 16);
 }
 
 /* The header's CRC-32, over its 92 bytes with the CRC field as zero. */
@@ -427,7 +428,7 @@ static int record0_stock(int fd)
     if (ok) {
         memcpy(unit_tail, aio_gpt_tail, TAIL_SIZE);
         memcpy(unit_tail + TAIL_HDR + 56, r + R0_HDR + 56, 16);
-        for (unsigned i = 0; i < 128; i++)
+        for (unsigned i = 0; i < USED_ENTRIES; i++)
             memcpy(unit_tail + RECORD_AT + i * 128 + 16, r + R0_ENTRIES + i * 128 + 16, 16);
         fpvos_put_le32(unit_tail + TAIL_HDR + 88, fpvos_crc32(unit_tail + RECORD_AT, 128 * 128));
         fpvos_put_le32(unit_tail + TAIL_HDR + 16, header_crc(unit_tail + TAIL_HDR));

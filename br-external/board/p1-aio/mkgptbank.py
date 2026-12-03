@@ -44,10 +44,11 @@ SWITCH = ("kernel", "dtb", "userapp")
 # GUIDs and CRCs zeroed (masked()). Any other record is refused: the device
 # tree's partition numbering is built on it.
 STOCK_MASKED_MD5 = "ec767e5d60d77830f550454d403fc3df"
-# What masked() zeroes: the header's CRC, disk GUID and entries' CRC, and each
-# of the 128 entries' unique GUID (record offsets, end exclusive).
+# What masked() zeroes: the header's CRC, disk GUID and entries' CRC, and the
+# unique GUID of each of the 13 entries in use (record offsets, end exclusive).
+# The 115 unused entries are all zero, GUIDs included.
 MASK = [(SECTOR + 16, SECTOR + 20), (SECTOR + 56, SECTOR + 72), (SECTOR + 88, SECTOR + 92)] + [
-    (2 * SECTOR + i * 128 + 16, 2 * SECTOR + i * 128 + 32) for i in range(128)]
+    (2 * SECTOR + i * 128 + 16, 2 * SECTOR + i * 128 + 32) for i in range(13)]
 
 
 def entry_name(e):

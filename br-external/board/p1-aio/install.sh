@@ -27,6 +27,10 @@ die() { echo "fpvOS: STOP: $*" >&2; echo "fpvOS: $stage" >&2; exit 1; }
 # Stock keeps its mtd-utils flash_erase in /etc, off every PATH (its own
 # artosyn-upgrade.sh calls it there).
 ERASE=/etc/flash_erase
+# Stock 2.1.2's GPT record 0 without its GUIDs and CRCs (layout(), below), and
+# what a backup record's header says of its place: generation 2, the LBAs.
+STOCK_LAYOUT_MD5=86ccae44954422fa10af1faf2a108239
+TAIL_PLACE_MD5=618d5de90048f79842e7285f3b8b6efb
 TAIL=33533952          # 0x1ffb000: the flash's last five 4 KiB sectors
 TAIL_BLOCKS=5
 BLOCK=4096
@@ -41,16 +45,55 @@ say "checking the unit"
     die "not stock 2.1.2 (/usr/usrdata/sdk_version.json)"
 cmp -s /proc/mtd proc-mtd.expected || die "flash layout differs from stock 2.1.2's (/proc/mtd)"
 grep -q 'root=/dev/mtdblock16 ' /proc/cmdline || die "stock is not running from bank 0 (userapp0)"
-gpt0=$(dd if=/dev/mtd4 bs=512 count=34 2>/dev/null | sha256sum | cut -d' ' -f1)
-if [ "$gpt0" != "$(cat gpt0.sha256)" ]; then
+# GPT record 0 and the backup record made for it, checked here on the unit as
+# well as where the bundle was made (mkgptbank.py's checks, in stock's shell).
+sum() { md5sum | cut -d' ' -f1; }
+hex() { od -A n -t x1 | tr -d ' \n'; }
+crc() { gzip -c | tail -c 8 | head -c 4 | hex; }      # a CRC-32, from gzip's trailer
+piece() { dd if="$1" bs=4 skip=$(($2 / 4)) count=$(($3 / 4)) 2>/dev/null; }   # file offset length
+header_crc() { { piece "$1" "$2" 16; head -c 4 /dev/zero; piece "$1" $(($2 + 20)) 72; } | crc; }
+whole() { # file header-offset entries-offset: both of a record's CRCs hold
+    [ "$(header_crc "$1" "$2")" = "$(piece "$1" $(($2 + 16)) 4 | hex)" ] &&
+        [ "$(piece "$1" "$3" 16384 | crc)" = "$(piece "$1" $(($2 + 88)) 4 | hex)" ]
+}
+layout() { # record 0 without what differs between units: its GUIDs and CRCs
+    piece "$1" 0 528; piece "$1" 532 36; piece "$1" 584 16; piece "$1" 604 420
+    i=0
+    while [ $i -lt 13 ]; do
+        piece "$1" $((1024 + i * 128)) 16; piece "$1" $((1056 + i * 128)) 96
+        i=$((i + 1))
+    done
+    piece "$1" 2688 14720
+}
+dd if=/dev/mtd4 bs=512 count=34 2>/dev/null > gpt0.now
+gpt0=$(sha256sum < gpt0.now | cut -d' ' -f1)
+if [ "$gpt0" != "$(cat gpt0.sha256)" ] || [ "$(layout gpt0.now | sum)" != "$STOCK_LAYOUT_MD5" ] || ! whole gpt0.now 512 1024; then
     # What this unit's record is, for a bug report: its SHA-256, then its 34
     # sectors in hex (od folds runs of identical lines into "*").
     say "GPT record 0 SHA-256 $gpt0, this bundle's $(cat gpt0.sha256); this unit's record:"
-    dd if=/dev/mtd4 bs=512 count=34 2>/dev/null > /tmp/fpvos-gpt0.bin
-    { od -A x -t x1 /tmp/fpvos-gpt0.bin 2>/dev/null || hexdump -C /tmp/fpvos-gpt0.bin; } | sed 's/^/fpvOS: gpt0 /'
-    rm -f /tmp/fpvos-gpt0.bin
-    die "GPT record 0 is not the one this bundle was made for (the Flasher Companion makes the bundle for the unit plugged in)"
+    { od -A x -t x1 gpt0.now 2>/dev/null || hexdump -C gpt0.now; } | sed 's/^/fpvOS: gpt0 /'
+    [ "$gpt0" = "$(cat gpt0.sha256)" ] ||
+        { rm -f gpt0.now; die "GPT record 0 is not the one this bundle was made for (the Flasher Companion makes the bundle for the unit plugged in)"; }
+    rm -f gpt0.now
+    die "GPT record 0 is not stock 2.1.2's (its layout, or a CRC of it)"
 fi
+# The backup record (gpt-tail.bin: 0xe00 bytes of 0xff, the entries, the
+# header) is this unit's record 0 with the bank moved and nothing else: the
+# same entries but for bit 47 of kernel, dtb and userapp 0 and 1; the same
+# header but for its place (generation 2, its own and the other's LBA, the
+# entries' LBA) and CRCs, which hold.
+piece gpt0.now 1024 16384 > gpt0.entries
+piece gpt-tail.bin 3584 16384 > gpt1.entries
+set -- $(cmp -l gpt0.entries gpt1.entries)
+moved="$*"
+same_header() { piece "$1" "$2" 16; piece "$1" $(($2 + 40)) 32; piece "$1" $(($2 + 80)) 8; piece "$1" $(($2 + 92)) 420; }
+[ "$(wc -c < gpt-tail.bin)" = 20480 ] && [ "$(piece gpt-tail.bin 0 3584 | sum)" = "$(tr '\000' '\377' < /dev/zero | head -c 3584 | sum)" ] &&
+    [ "$moved" = "950 200 0 1078 0 200 1206 200 0 1334 0 200 1462 200 0 1590 0 200" ] &&
+    [ "$(same_header gpt0.now 512 | sum)" = "$(same_header gpt-tail.bin 19968 | sum)" ] &&
+    [ "$({ piece gpt-tail.bin 19988 20; piece gpt-tail.bin 20040 8; } | sum)" = "$TAIL_PLACE_MD5" ] &&
+    whole gpt-tail.bin 19968 3584 ||
+    { rm -f gpt0.now gpt0.entries gpt1.entries; die "the bundle's boot record (gpt-tail.bin) is not this unit's GPT record 0 with bank 1 selected"; }
+rm -f gpt0.now gpt0.entries gpt1.entries
 # The backup record area (the flash's last 20 KiB): erased on stock. Or it
 # holds fpvOS's own record in part, left by an erase or a write of it that was
 # cut (going back to stock, or selecting): no record to the boot loader, so
@@ -58,7 +101,6 @@ fi
 # record but an install's 76-byte stamp, and every 256-byte page of the record
 # either this bundle's or erased. Anything else is not fpvOS's: left alone.
 ones() { tr '\000' '\377' < /dev/zero | head -c "$1" | md5sum | cut -d' ' -f1; }
-sum() { md5sum | cut -d' ' -f1; }
 dd if=/dev/mtd0 bs=$BLOCK skip=$((TAIL / BLOCK)) count=$TAIL_BLOCKS 2>/dev/null > tail.now
 tail_is=erased
 if [ "$(sum < tail.now)" != "$(ones $((TAIL_BLOCKS * BLOCK)))" ]; then

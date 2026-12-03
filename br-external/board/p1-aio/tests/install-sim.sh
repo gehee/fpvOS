@@ -106,10 +106,58 @@ dd if="$unit2" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
 ff 20480 | dd of="$r/dev/mtd0" bs=4096 seek=$((0x1ffb000 / 4096)) conv=notrunc 2>/dev/null
 if run check 2>&1 | grep -q "STOP: GPT record 0 is not the one this bundle was made for"; then echo PASS; else echo FAIL; fail=1; fi
 u=$w/unit2; mkdir -p "$u"; tar -xf "$tar" -C "$u"
+# pack: the bundle directory $u as it is, with its sums made again -> $1
+pack() {
+    (cd "$u/fpvos-p1-aio-install" && sha256sum kernel.img betafpv-p1-aio.dtb rootfs.squashfs gpt-tail.bin gpt0.sha256 install.sh proc-mtd.expected > SHA256SUMS)
+    tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name -C "$u" -cf "$1" fpvos-p1-aio-install
+}
 python3 "$here/mkgptbank.py" "$unit2" "$u/fpvos-p1-aio-install/gpt-tail.bin"
 sha256sum < "$unit2" | cut -d' ' -f1 > "$u/fpvos-p1-aio-install/gpt0.sha256"
-(cd "$u/fpvos-p1-aio-install" && sha256sum kernel.img betafpv-p1-aio.dtb rootfs.squashfs gpt-tail.bin gpt0.sha256 install.sh proc-mtd.expected > SHA256SUMS)
-tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name -C "$u" -cf "$w/unit2.tar" fpvos-p1-aio-install
+pack "$w/unit2.tar"
+# What only the unit can catch: a bundle whose sums and record-0 SHA-256 are
+# right, with a boot record that is not that record 0 with bank 1 selected.
+# crcs: a tail's (or with "0", a record 0's) two CRCs made to hold again.
+crcs() { python3 - "$@" <<'PY'
+import struct, sys, zlib
+f, rec0 = sys.argv[1], len(sys.argv) > 2
+d = bytearray(open(f, 'rb').read()); h, e = (512, 1024) if rec0 else (0x4e00, 0xe00)
+struct.pack_into('<I', d, h + 88, zlib.crc32(bytes(d[e:e + 16384])))
+d[h + 16:h + 20] = bytes(4); struct.pack_into('<I', d, h + 16, zlib.crc32(bytes(d[h:h + 92])))
+open(f, 'wb').write(d)
+PY
+}
+poke() { printf "$3" | dd of="$1" bs=1 seek=$(($2)) conv=notrunc 2>/dev/null; }
+good=$w/tail2.good; cp "$u/fpvos-p1-aio-install/gpt-tail.bin" "$good"
+before=$(tailsum)
+refuses() { # what: the bundle in $u, packed, stops at the boot record check with nothing written
+    pack "$w/bad.tar"
+    if bundle=$w/bad.tar run select 2>&1 | grep -q "STOP: the bundle's boot record (gpt-tail.bin) is not this unit's"; then
+        [ "$(tailsum)" = "$before" ] && echo "PASS refused: $1" || { echo "FAIL written: $1"; fail=1; }
+    else echo "FAIL not refused: $1"; fail=1; fi
+    cp "$good" "$u/fpvos-p1-aio-install/gpt-tail.bin"
+}
+t=$u/fpvos-p1-aio-install/gpt-tail.bin
+python3 "$here/mkgptbank.py" "$here/stock-2.1.2-gpt-primary.bin" "$t"; refuses "another unit's boot record"
+poke "$t" "0xe00 + 5 * 128 + 53" '\000'; poke "$t" "0xe00 + 6 * 128 + 53" '\200'; crcs "$t"; refuses "uboot1 made active too"
+poke "$t" "0xe00 + 12 * 128 + 53" '\000'; crcs "$t"; refuses "userapp1 not active"
+poke "$t" "0xe00 + 8 * 128 + 32" '\201'; crcs "$t"; refuses "kernel1 moved"
+poke "$t" "0x4e00 + 20" '\003'; crcs "$t"; refuses "generation 3"
+poke "$t" "0x4e00 + 72" '\140'; crcs "$t"; refuses "the entries placed elsewhere"
+poke "$t" "0x4e00 + 56" '\125'; crcs "$t"; refuses "another disk GUID"
+poke "$t" "0xe00 + 16" '\125'; crcs "$t"; refuses "another partition GUID"
+poke "$t" "0xe00 + 100 * 128 + 16" '\125'; crcs "$t"; refuses "a GUID in an unused entry"
+poke "$t" "0xe00 + 300" '\125'; refuses "entries their CRC does not cover"
+poke "$t" "0x4e00 + 40" '\201'; refuses "a header its CRC does not cover"
+poke "$t" 100 '\000'; refuses "something before the record"
+echo "== a record 0 that is not stock's layout refuses, whatever the bundle says"
+odd=$w/odd.bin; cp "$unit2" "$odd"; poke "$odd" "1024 + 8 * 128 + 40" '\200'; crcs "$odd" 0
+dd if="$odd" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
+sha256sum < "$odd" | cut -d' ' -f1 > "$u/fpvos-p1-aio-install/gpt0.sha256"; pack "$w/odd.tar"
+if bundle=$w/odd.tar run select 2>&1 | grep -q "STOP: GPT record 0 is not stock 2.1.2's (its layout, or a CRC of it)"; then
+    [ "$(tailsum)" = "$before" ] && echo PASS || { echo "FAIL written"; fail=1; }
+else echo FAIL; fail=1; fi
+dd if="$unit2" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
+sha256sum < "$unit2" | cut -d' ' -f1 > "$u/fpvos-p1-aio-install/gpt0.sha256"
 bundle=$w/unit2.tar
 for m in check bank1 select; do run $m > "$w/unit2-$m.log" 2>&1 || { cat "$w/unit2-$m.log"; echo "FAIL $m"; fail=1; }; done
 cmp -s "$here/tests/gpt-tail-unit2.bin" "$(dd if="$r/dev/mtd0" bs=4096 skip=$((0x1ffb000 / 4096)) count=5 2>/dev/null > "$w/x"; echo "$w/x")" &&
