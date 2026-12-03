@@ -556,6 +556,17 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         self.process.wait(timeout=2)
         self.assertFalse((self.dir / 'stage/package.fwu').exists())
 
+    def test_bytes_that_are_not_a_frame_do_not_cost_the_next_request(self):
+        """A Linux host's ModemManager probes a new ACM port with AT commands
+        while the flasher has it open: the request that follows is answered,
+        by the same receiver."""
+        for stray in (b'AT\r', b'AT\r\nAT\r\n~\x00x\x82\x7d', b'OT', b'OTRAOTR'):
+            os.write(self.master, stray)
+            time.sleep(0.3)
+            self.assertFalse(self.client.clean())
+            self.assertEqual(self.client.info()['detail'], 'clean RAM mode')
+        self.assertIsNone(self.process.poll())
+
     def test_clean_abandons_an_upload_interrupted_between_chunks(self):
         """The host lost the upload between chunks and starts over: its clean
         (sent before any READY) drops the partial transfer instead of being
