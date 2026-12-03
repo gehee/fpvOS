@@ -149,15 +149,20 @@ ssh -o HostKeyAlgorithms=+ssh-rsa root@192.168.3.99 "cd /tmp && rm -rf fpvos-p1-
 ```
 
 `check` writes nothing. It refuses unless the unit is stock 2.1.2 running from
-bank 0, with stock's exact `/proc/mtd`, stock's GPT record 0 (md5
-`64e5c016…`) and an erased backup area. Then, in two runs:
+bank 0, with stock's exact `/proc/mtd`, the GPT record 0 the bundle was made
+for (`gpt0.sha256`) and an erased backup area. Every unit's record 0 is
+stock's but for its GUIDs, random per unit, and the CRCs over them, so the
+backup record is made from the unit's own: the Flasher Companion reads record
+0 off the unit, checks it is stock's layout (`mkgptbank.py`'s masked check)
+and makes the bundle's `gpt-tail.bin` and `gpt0.sha256` from it. The build's
+bundle is for the reference unit (`stock-2.1.2-gpt-primary.bin`) only. Then, in two runs:
 
 1. `bank1` erases, writes and reads back `kernel1`, `dtb1` and `userapp1` with
    stock's own `/etc/flash_erase` and `dd`. The unit still boots stock, and
    fpvOS can be RAM-booted with its root on `userapp1` to test what was
    written;
 2. `select` checks that bank 1 holds the bundle, then writes the flash's last 20 KiB (0x1ffb000): 0xe00 bytes of 0xff,
-   then GPT record 1 from `mkgptbank.py`. That record is stock's record 0 with
+   then GPT record 1 from `mkgptbank.py`. That record is the unit's record 0 with
    bit 47 moved from `kernel0`/`dtb0`/`userapp0` to the bank-1 entries, and
    generation 2.
 

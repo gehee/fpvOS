@@ -37,7 +37,7 @@ EOF
 chmod +x "$r/etc/flash_erase"
 # No link onto the PATH: stock has none, and install.sh must not need one.
 
-run() { chroot "$r" /bin/sh -c "cd /tmp && rm -rf fpvos-p1-aio-install && tar -xf - && sh fpvos-p1-aio-install/install.sh $1" < "$tar"; }
+run() { chroot "$r" /bin/sh -c "cd /tmp && rm -rf fpvos-p1-aio-install && tar -xf - && sh fpvos-p1-aio-install/install.sh $1" < "${bundle:-$tar}"; }
 
 echo "== check"; run check
 echo "== select before stage 1 refuses"
@@ -87,13 +87,34 @@ if run bank1 2>&1 | grep -q "STOP: the backup GPT area holds something that is n
 [ "$(tailsum)" = "$before" ] && echo "PASS nothing written" || { echo "FAIL the backup area was written"; fail=1; }
 echo "== another GPT record 0 refuses, and its bytes are in the output"
 printf '\125' | dd of="$r/dev/mtd4" bs=1 seek=$((512 + 56)) conv=notrunc 2>/dev/null
-gpt0=$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null | md5sum | cut -d' ' -f1)
+gpt0=$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null | sha256sum | cut -d' ' -f1)
 before=$(tailsum)
 run check > "$w/gpt0.log" 2>&1 && { echo "FAIL check passed"; fail=1; }
-grep -q "STOP: GPT record 0 is not stock 2.1.2's" "$w/gpt0.log" &&
-    grep -q "fpvOS: GPT record 0 md5 $gpt0, stock 2.1.2's" "$w/gpt0.log" &&
+grep -q "STOP: GPT record 0 is not the one this bundle was made for" "$w/gpt0.log" &&
+    grep -q "fpvOS: GPT record 0 SHA-256 $gpt0, this bundle's" "$w/gpt0.log" &&
     grep -q '^fpvOS: gpt0 000230 .* 55 ' "$w/gpt0.log" &&
     [ "$(grep -c '^fpvOS: gpt0 ' "$w/gpt0.log")" -lt 400 ] &&
     echo "PASS refused, with the record ($(grep -c '^fpvOS: gpt0 ' "$w/gpt0.log") lines)" || { cat "$w/gpt0.log"; echo FAIL; fail=1; }
 [ "$(tailsum)" = "$before" ] && [ ! -e "$r/tmp/fpvos-gpt0.bin" ] && echo "PASS nothing written" || { echo "FAIL something was left or written"; fail=1; }
+# Another unit (a second tester's record 0: its own GUIDs). The reference
+# unit's bundle refuses it; the bundle made for it, as the Flasher Companion
+# makes one (gpt-tail.bin from mkgptbank.py on its record, gpt0.sha256 the
+# record's), installs, with that unit's backup record.
+echo "== another unit: the reference bundle refuses, its own installs"
+unit2=$here/tests/stock-2.1.2-gpt-primary-unit2.bin
+dd if="$unit2" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
+ff 20480 | dd of="$r/dev/mtd0" bs=4096 seek=$((0x1ffb000 / 4096)) conv=notrunc 2>/dev/null
+if run check 2>&1 | grep -q "STOP: GPT record 0 is not the one this bundle was made for"; then echo PASS; else echo FAIL; fail=1; fi
+u=$w/unit2; mkdir -p "$u"; tar -xf "$tar" -C "$u"
+python3 "$here/mkgptbank.py" "$unit2" "$u/fpvos-p1-aio-install/gpt-tail.bin"
+sha256sum < "$unit2" | cut -d' ' -f1 > "$u/fpvos-p1-aio-install/gpt0.sha256"
+(cd "$u/fpvos-p1-aio-install" && sha256sum kernel.img betafpv-p1-aio.dtb rootfs.squashfs gpt-tail.bin gpt0.sha256 install.sh proc-mtd.expected > SHA256SUMS)
+tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name -C "$u" -cf "$w/unit2.tar" fpvos-p1-aio-install
+bundle=$w/unit2.tar
+for m in check bank1 select; do run $m > "$w/unit2-$m.log" 2>&1 || { cat "$w/unit2-$m.log"; echo "FAIL $m"; fail=1; }; done
+cmp -s "$here/tests/gpt-tail-unit2.bin" "$(dd if="$r/dev/mtd0" bs=4096 skip=$((0x1ffb000 / 4096)) count=5 2>/dev/null > "$w/x"; echo "$w/x")" &&
+    echo "PASS the unit's own backup record" || { echo "FAIL backup record"; fail=1; }
+cmp -s "$unit2" "$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null > "$w/x"; echo "$w/x")" &&
+    echo "PASS its record 0 untouched" || { echo "FAIL its record 0 changed"; fail=1; }
+bundle=
 exit $fail
