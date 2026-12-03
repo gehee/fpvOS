@@ -221,6 +221,43 @@ class Nor(Base):
         self.assert_installed(flash, data2, self.images(self.d / 'b2'))
         self.assert_stock_untouched(flash)
 
+    def test_another_units_record_gets_its_own_tail(self):
+        """Each unit's record 0 has its own GUIDs (a second tester's, from its
+        installer log): the tail selecting bank 1 is made from it, byte for
+        byte what mkgptbank.py makes from that record (and the Flasher
+        Companion), and boot and stock know it as fpvOS's."""
+        unit2 = (BOARD_DIR / 'tests/stock-2.1.2-gpt-primary-unit2.bin').read_bytes()
+        tail2 = (BOARD_DIR / 'tests/gpt-tail-unit2.bin').read_bytes()
+        self.assertNotEqual(unit2, RECORD0)
+        f = bytearray(self.stock)
+        f[0x90000:0x90000 + len(unit2)] = unit2
+        (self.d / 'flash').write_bytes(f)
+        self.stock = bytes(f)
+        self.assertEqual(self.nor('preflight'), 0)
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        flash = self.flash()
+        self.assertEqual(flash[TAIL + 0xe00:], tail2[0xe00:], "the unit's tail")
+        self.assertNotEqual(tail2[0xe00:], self.tail[0xe00:])
+        self.assert_stock_untouched(flash)
+        self.assertEqual(self.nor('boot'), 0)
+        self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+        self.assertEqual(self.nor('stock'), 0)
+        self.assertEqual(self.flash()[TAIL:], b'\xff' * TAIL_SIZE)
+
+    def test_a_record_with_a_guid_its_crcs_do_not_cover_is_refused(self):
+        """GUIDs may differ, but the record must be whole: a GUID changed
+        without its CRCs (or a CRC changed alone) is refused, nothing written."""
+        for offset in (0x90000 + 512 + 56, 0x90000 + 1024 + 16, 0x90000 + 512 + 16, 0x90000 + 512 + 88):
+            with self.subTest(offset=hex(offset)):
+                f = bytearray(self.stock)
+                f[offset] ^= 0x55
+                (self.d / 'flash').write_bytes(f)
+                self.assertEqual(self.nor('preflight'), 1)
+                path, data = bundle(self.d / 'b1')
+                self.assertEqual(self.nor('install', path), 1)
+                self.assertEqual(self.flash(), bytes(f))
+
     def test_stock_erases_the_record_and_nothing_else(self):
         path, data = bundle(self.d / 'b1')
         self.assertEqual(self.nor('install', path), 0)

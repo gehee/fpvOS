@@ -9,11 +9,19 @@ When both are valid it takes the one with the higher u32 generation at header
 byte 20 (record byte 532); a tie goes to record 0. Stock 2.1.2 writes record 0
 only (generation 1) and leaves record 1 erased.
 
-This writes record 1 from stock's record 0: the same entries with attribute
+This writes record 1 from a unit's own record 0: the same entries with attribute
 bit 47 (active) moved from kernel0, dtb0 and userapp0 to kernel1, dtb1 and
 userapp1, and generation + 1. Everything else stays on bank 0, uboot0 and
 env0 included (the SPL's USB-loader path uses U-Boot from them). Stock's
 record 0 is never written, so erasing record 1 returns the unit to stock.
+
+Every unit's record 0 is stock 2.1.2's but for its GUIDs (the disk's and
+each partition's own, random per unit) and the two CRCs over them: a second
+unit's (2026-12-03, tests/stock-2.1.2-gpt-primary-unit2.bin) differs from the
+first's in those bytes only. Record 1 carries the unit's own GUIDs, so it is
+made from that unit's record 0: the build makes the reference unit's, and the
+Flasher Companion makes each unit's from the record it reads off the unit,
+the same way (its aio_gpt.rs; fpvOS's updater, nor.c, likewise).
 
 The output is the flash's last 0x5000 bytes, 0x1ffb000-0x2000000: five
 4 KiB erase sectors, 0xe00 bytes of 0xff and then record 1, so the
@@ -32,18 +40,30 @@ TAIL = 0x5000              # erase-sector aligned span written at the end
 RECORD = 0x4200            # backup entries + header
 ACTIVE = 1 << 47
 SWITCH = ("kernel", "dtb", "userapp")
-# Stock P1_SKY_AIO 2.1.2's record 0, read from a unit (2026-11-29). Any other
-# record is refused: the device tree's partition numbering is built on it.
-STOCK_MD5 = "64e5c0166d8def6bfde1220391ac877c"
+# Stock P1_SKY_AIO 2.1.2's record 0 (read from a unit, 2026-11-29) with its
+# GUIDs and CRCs zeroed (masked()). Any other record is refused: the device
+# tree's partition numbering is built on it.
+STOCK_MASKED_MD5 = "ec767e5d60d77830f550454d403fc3df"
+# What masked() zeroes: the header's CRC, disk GUID and entries' CRC, and each
+# of the 128 entries' unique GUID (record offsets, end exclusive).
+MASK = [(SECTOR + 16, SECTOR + 20), (SECTOR + 56, SECTOR + 72), (SECTOR + 88, SECTOR + 92)] + [
+    (2 * SECTOR + i * 128 + 16, 2 * SECTOR + i * 128 + 32) for i in range(128)]
 
 
 def entry_name(e):
     return e[56:128].decode("utf-16-le").rstrip("\0")
 
 
+def masked(record):
+    m = bytearray(record)
+    for a, b in MASK:
+        m[a:b] = bytes(b - a)
+    return bytes(m)
+
+
 def parse(record):
-    if hashlib.md5(record).hexdigest() != STOCK_MD5:
-        raise ValueError("not stock 2.1.2's GPT record 0")
+    if len(record) != 34 * SECTOR or hashlib.md5(masked(record)).hexdigest() != STOCK_MASKED_MD5:
+        raise ValueError("not stock 2.1.2's GPT record 0 (its layout, GUIDs aside)")
     hdr = bytearray(record[SECTOR:2 * SECTOR])
     (sig, rev, hsize, hcrc, gen, my_lba, alt_lba, first, last, guid,
      ent_lba, n, esize, ecrc) = struct.unpack_from("<8sIIII QQQQ 16s QIII", hdr)
@@ -99,7 +119,7 @@ def backup(record):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("primary", type=Path, help="stock record 0 (0x4400 bytes at 0x90000)")
+    p.add_argument("primary", type=Path, help="the unit's record 0 (0x4400 bytes at 0x90000)")
     p.add_argument("output", type=Path, help="the flash's last 0x5000 bytes")
     a = p.parse_args()
     try:

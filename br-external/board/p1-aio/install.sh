@@ -10,7 +10,10 @@
 # can be RAM-booted with its root on userapp1 to test what was written. Stage 2
 # checks bank 1 again and writes the GPT's backup record (generation 2, bank 1
 # active) in the flash's last 20 KiB, which stock leaves erased. Stock's own
-# record 0 is never written. Erasing the backup record ("sf erase 1ff0000
+# record 0 is never written. That backup record (gpt-tail.bin) carries the
+# unit's own GUIDs: it is made from this unit's record 0 (the Flasher
+# Companion reads it and makes the bundle for it; the build's bundle is for
+# the reference unit), whose SHA-256 is gpt0.sha256. Any other record stops. Erasing the backup record ("sf erase 1ff0000
 # 10000" in U-Boot: the flash's last 64 KiB, otherwise unused) brings stock
 # back.
 set -eu
@@ -24,7 +27,6 @@ die() { echo "fpvOS: STOP: $*" >&2; echo "fpvOS: $stage" >&2; exit 1; }
 # Stock keeps its mtd-utils flash_erase in /etc, off every PATH (its own
 # artosyn-upgrade.sh calls it there).
 ERASE=/etc/flash_erase
-STOCK_GPT_MD5=64e5c0166d8def6bfde1220391ac877c
 TAIL=33533952          # 0x1ffb000: the flash's last five 4 KiB sectors
 TAIL_BLOCKS=5
 BLOCK=4096
@@ -39,15 +41,15 @@ say "checking the unit"
     die "not stock 2.1.2 (/usr/usrdata/sdk_version.json)"
 cmp -s /proc/mtd proc-mtd.expected || die "flash layout differs from stock 2.1.2's (/proc/mtd)"
 grep -q 'root=/dev/mtdblock16 ' /proc/cmdline || die "stock is not running from bank 0 (userapp0)"
-gpt0=$(dd if=/dev/mtd4 bs=512 count=34 2>/dev/null | md5sum | cut -d' ' -f1)
-if [ "$gpt0" != "$STOCK_GPT_MD5" ]; then
-    # What this unit's record is, for a bug report: its md5, then its 34
+gpt0=$(dd if=/dev/mtd4 bs=512 count=34 2>/dev/null | sha256sum | cut -d' ' -f1)
+if [ "$gpt0" != "$(cat gpt0.sha256)" ]; then
+    # What this unit's record is, for a bug report: its SHA-256, then its 34
     # sectors in hex (od folds runs of identical lines into "*").
-    say "GPT record 0 md5 $gpt0, stock 2.1.2's $STOCK_GPT_MD5; this unit's record:"
+    say "GPT record 0 SHA-256 $gpt0, this bundle's $(cat gpt0.sha256); this unit's record:"
     dd if=/dev/mtd4 bs=512 count=34 2>/dev/null > /tmp/fpvos-gpt0.bin
     { od -A x -t x1 /tmp/fpvos-gpt0.bin 2>/dev/null || hexdump -C /tmp/fpvos-gpt0.bin; } | sed 's/^/fpvOS: gpt0 /'
     rm -f /tmp/fpvos-gpt0.bin
-    die "GPT record 0 is not stock 2.1.2's"
+    die "GPT record 0 is not the one this bundle was made for (the Flasher Companion makes the bundle for the unit plugged in)"
 fi
 # The backup record area (the flash's last 20 KiB): erased on stock. Or it
 # holds fpvOS's own record in part, left by an erase or a write of it that was

@@ -6,7 +6,10 @@
  * (bank 0, generation 1) at the gpt partition and leaves record 1, in the
  * flash's last 0x5000 bytes (the "tail"), erased. fpvOS is selected by
  * writing record 1 there (generation 2, bank 1): erasing the tail selects
- * stock again. Bank 0 and record 0 are never written.
+ * stock again. Bank 0 and record 0 are never written. Each unit's record 0 is
+ * stock's but for its GUIDs (random per unit) and the CRCs over them, and
+ * record 1 carries the unit's own: it is made here from the unit's record 0,
+ * as board/p1-aio/mkgptbank.py and the Flasher Companion make it.
  *
  *   nand preflight       the layout is stock 2.1.2's and its bank intact
  *   nand install PKG     a verified bundle onto bank 1, power-safely:
@@ -92,9 +95,20 @@ static const struct part BANK1[3] = {
 static const struct part GPT = {4, "gpt", 0x90000, 0x10000};
 
 /* Generated at build from board/p1-aio (gen-gpt.py): the tail that selects
- * bank 1 (mkgptbank.py), and stock 2.1.2's record 0 it was made from. */
+ * bank 1 (mkgptbank.py), and stock 2.1.2's record 0 it was made from (the
+ * reference unit's). */
 extern const unsigned char aio_gpt_tail[TAIL_SIZE];
 extern const unsigned char aio_stock_record0[RECORD0_SIZE];
+
+/* The tail for this unit: aio_gpt_tail with the unit's GUIDs and the CRCs
+ * over them (record0_stock() makes it). */
+static unsigned char unit_tail[TAIL_SIZE];
+
+/* In record 0: the header (sector 1) and the 128 entries of 128 bytes
+ * (sectors 2-33). In the tail: the entries at RECORD_AT, the header after. */
+#define R0_HDR 512u
+#define R0_ENTRIES 1024u
+#define TAIL_HDR (RECORD_AT + 128u * 128u)
 
 static void say(const char *s)
 {
@@ -376,13 +390,51 @@ static int layout(void)
     return 0;
 }
 
-/* Record 0 is stock 2.1.2's, byte for byte: the tail selecting bank 1 is
- * made from it. */
+/* Record 0 with what differs between units zeroed: the header's CRC, disk
+ * GUID and entries' CRC, and each entry's unique GUID (mkgptbank.py's
+ * masked()). */
+static void mask_record0(unsigned char *r)
+{
+    memset(r + R0_HDR + 16, 0, 4);
+    memset(r + R0_HDR + 56, 0, 16);
+    memset(r + R0_HDR + 88, 0, 4);
+    for (unsigned i = 0; i < 128; i++) memset(r + R0_ENTRIES + i * 128 + 16, 0, 16);
+}
+
+/* The header's CRC-32, over its 92 bytes with the CRC field as zero. */
+static uint32_t header_crc(const unsigned char *h)
+{
+    unsigned char c[92];
+    memcpy(c, h, 92);
+    memset(c + 16, 0, 4);
+    return fpvos_crc32(c, 92);
+}
+
+/* Record 0 is stock 2.1.2's, GUIDs aside, and whole (both CRCs hold): then
+ * unit_tail is made from it, stock's tail with the unit's GUIDs. */
 static int record0_stock(int fd)
 {
-    unsigned char *r = malloc(RECORD0_SIZE);
-    int ok = r && !rd(fd, GPT.offset, r, RECORD0_SIZE) && !memcmp(r, aio_stock_record0, RECORD0_SIZE);
+    unsigned char *r = malloc(RECORD0_SIZE), *m = malloc(RECORD0_SIZE), *s = malloc(RECORD0_SIZE);
+    int ok = r && m && s && !rd(fd, GPT.offset, r, RECORD0_SIZE);
+    if (ok) {
+        memcpy(m, r, RECORD0_SIZE);
+        memcpy(s, aio_stock_record0, RECORD0_SIZE);
+        mask_record0(m);
+        mask_record0(s);
+        ok = !memcmp(m, s, RECORD0_SIZE) && header_crc(r + R0_HDR) == fpvos_get_le32(r + R0_HDR + 16) &&
+             fpvos_crc32(r + R0_ENTRIES, 128 * 128) == fpvos_get_le32(r + R0_HDR + 88);
+    }
+    if (ok) {
+        memcpy(unit_tail, aio_gpt_tail, TAIL_SIZE);
+        memcpy(unit_tail + TAIL_HDR + 56, r + R0_HDR + 56, 16);
+        for (unsigned i = 0; i < 128; i++)
+            memcpy(unit_tail + RECORD_AT + i * 128 + 16, r + R0_ENTRIES + i * 128 + 16, 16);
+        fpvos_put_le32(unit_tail + TAIL_HDR + 88, fpvos_crc32(unit_tail + RECORD_AT, 128 * 128));
+        fpvos_put_le32(unit_tail + TAIL_HDR + 16, header_crc(unit_tail + TAIL_HDR));
+    }
     free(r);
+    free(m);
+    free(s);
     if (!ok) say("GPT record 0 is not stock 2.1.2's");
     return ok ? 0 : -1;
 }
@@ -403,12 +455,12 @@ static int tail_state(int fd, unsigned char tail[TAIL_SIZE])
 {
     if (rd(fd, TAIL, tail, TAIL_SIZE)) return -1;
     if (all_ff(tail, TAIL_SIZE)) return 0;
-    if (!memcmp(tail + RECORD_AT, aio_gpt_tail + RECORD_AT, TAIL_SIZE - RECORD_AT)) return 1;
+    if (!memcmp(tail + RECORD_AT, unit_tail + RECORD_AT, TAIL_SIZE - RECORD_AT)) return 1;
     if (!all_ff(tail + STAMP_SIZE, RECORD_AT - STAMP_SIZE)) return -1;
     /* By NOR page (256 bytes), as an erase (whole sectors) or a write (page
      * after page) leaves it: each the record's own, or erased. */
     for (unsigned i = RECORD_AT; i < TAIL_SIZE; i += 256)
-        if (!all_ff(tail + i, 256) && memcmp(tail + i, aio_gpt_tail + i, 256)) return -1;
+        if (!all_ff(tail + i, 256) && memcmp(tail + i, unit_tail + i, 256)) return -1;
     return 2;
 }
 
@@ -581,7 +633,7 @@ static int install(int fd, const char *package)
     /* 3. fpvOS selected, with what it is. */
     status(92, 3, "selecting fpvOS");
     unsigned char tail[TAIL_SIZE];
-    memcpy(tail, aio_gpt_tail, TAIL_SIZE);
+    memcpy(tail, unit_tail, TAIL_SIZE);
     stamp(tail, sum);
     /* From here the record may or may not be whole on the flash, whatever
      * the read-back says: bank 1 is complete either way. */
@@ -641,7 +693,7 @@ static int boot(int fd)
 {
     unsigned char tail[TAIL_SIZE];
     char hex[65];
-    if (tail_state(fd, tail) != 1 || !stamped(tail, hex)) return 0;
+    if (record0_stock(fd) || tail_state(fd, tail) != 1 || !stamped(tail, hex)) return 0;
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "%s.new", AIO_IDENTITY);
     FILE *f = fopen(tmp, "we");

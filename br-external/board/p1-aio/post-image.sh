@@ -48,10 +48,13 @@ pad() { # in out
 pad "$BINARIES_DIR/kernel.img" "$out/kernel.img"
 pad "$BINARIES_DIR/betafpv-p1-aio.dtb" "$out/betafpv-p1-aio.dtb"
 pad "$BINARIES_DIR/rootfs.squashfs" "$out/rootfs.squashfs"
+# The backup GPT record and the record 0 it is for: the reference unit's
+# (the Flasher Companion makes both for the unit it installs on).
 python3 "$board/mkgptbank.py" "$board/stock-2.1.2-gpt-primary.bin" "$out/gpt-tail.bin"
+echo "$(sha256sum < "$board/stock-2.1.2-gpt-primary.bin" | cut -d' ' -f1)" > "$out/gpt0.sha256"
 cp "$board/install.sh" "$board/install-README.txt" "$board/proc-mtd.expected" "$out/"
 mv "$out/install-README.txt" "$out/README.txt"
-(cd "$out" && sha256sum kernel.img betafpv-p1-aio.dtb rootfs.squashfs gpt-tail.bin install.sh proc-mtd.expected > SHA256SUMS)
+(cd "$out" && sha256sum kernel.img betafpv-p1-aio.dtb rootfs.squashfs gpt-tail.bin gpt0.sha256 install.sh proc-mtd.expected > SHA256SUMS)
 # Plain ustar, owned by root, no host metadata: stock's busybox 1.25 tar unpacks it.
 tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name \
     -C "$BINARIES_DIR" -cf "$out.tar" fpvos-p1-aio-install

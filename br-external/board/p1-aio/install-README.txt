@@ -13,6 +13,11 @@ BETAFPV's root password, an OpenSSH client, and fpvos-p1-aio-install.tar in
 the current directory. Windows: run these in Command Prompt (cmd), not
 PowerShell (it has no "<" redirection).
 
+This bundle selects bank 1 with a boot record made for one unit's GUIDs (each
+AIO's are its own): on any other unit, check stops at "GPT record 0 is not
+the one this bundle was made for". The fpvOS Flasher Companion makes the
+bundle for the unit plugged in; use it instead.
+
 1. Check (writes nothing)
 -------------------------
   ssh -o HostKeyAlgorithms=+ssh-rsa root@192.168.3.99 "cd /tmp && rm -rf fpvos-p1-aio-install && tar -xf - && sh fpvos-p1-aio-install/install.sh check" < fpvos-p1-aio-install.tar
