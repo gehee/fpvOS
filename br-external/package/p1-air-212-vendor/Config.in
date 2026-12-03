@@ -1,0 +1,7 @@
+config BR2_PACKAGE_P1_AIR_212_VENDOR
+	bool "P1 Air stock 2.1.2 runtime"
+	depends on BR2_aarch64
+	help
+	  Extract the pinned BETAFPV P1 Air 2.1.2 release's root
+	  filesystem, for its camera tuning. This does not install or
+	  flash the image.

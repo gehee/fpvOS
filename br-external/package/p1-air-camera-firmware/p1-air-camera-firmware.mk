@@ -10,12 +10,17 @@ P1_AIR_CAMERA_FIRMWARE_LICENSE = PROPRIETARY
 P1_AIR_CAMERA_FIRMWARE_REDISTRIBUTE = NO
 P1_AIR_CAMERA_FIRMWARE_DEPENDENCIES = p1-air-vendor host-squashfs
 
-# The ISP tuning: the P1 Air 1.0.44's, or with the AIO's stock runtime the
-# AIO 2.1.2's own (another SC231AI tuning, which looks better on the AIO).
+# The ISP tuning: stock 2.1.2's (another SC231AI tuning, which looks better
+# than 1.0.44's), from the AIO's 2.1.2 runtime or the P1 Air's (the same
+# file in both), else the P1 Air 1.0.44's.
 ifeq ($(BR2_PACKAGE_P1_AIO_VENDOR),y)
 P1_AIR_CAMERA_FIRMWARE_DEPENDENCIES += p1-aio-vendor
 P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT = $(P1_AIO_VENDOR_DIR)/stock/root.squashfs
-P1_AIR_CAMERA_FIRMWARE_SUMS = files-aio.sha256
+P1_AIR_CAMERA_FIRMWARE_SUMS = files-2.1.2.sha256
+else ifeq ($(BR2_PACKAGE_P1_AIR_212_VENDOR),y)
+P1_AIR_CAMERA_FIRMWARE_DEPENDENCIES += p1-air-212-vendor
+P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT = $(P1_AIR_212_VENDOR_DIR)/stock/root.squashfs
+P1_AIR_CAMERA_FIRMWARE_SUMS = files-2.1.2.sha256
 else
 P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT = $(P1_AIR_VENDOR_DIR)/stock/root.squashfs
 P1_AIR_CAMERA_FIRMWARE_SUMS = files.sha256
