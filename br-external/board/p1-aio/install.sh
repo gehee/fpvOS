@@ -39,8 +39,16 @@ say "checking the unit"
     die "not stock 2.1.2 (/usr/usrdata/sdk_version.json)"
 cmp -s /proc/mtd proc-mtd.expected || die "flash layout differs from stock 2.1.2's (/proc/mtd)"
 grep -q 'root=/dev/mtdblock16 ' /proc/cmdline || die "stock is not running from bank 0 (userapp0)"
-[ "$(dd if=/dev/mtd4 bs=512 count=34 2>/dev/null | md5sum | cut -d' ' -f1)" = "$STOCK_GPT_MD5" ] ||
+gpt0=$(dd if=/dev/mtd4 bs=512 count=34 2>/dev/null | md5sum | cut -d' ' -f1)
+if [ "$gpt0" != "$STOCK_GPT_MD5" ]; then
+    # What this unit's record is, for a bug report: its md5, then its 34
+    # sectors in hex (od folds runs of identical lines into "*").
+    say "GPT record 0 md5 $gpt0, stock 2.1.2's $STOCK_GPT_MD5; this unit's record:"
+    dd if=/dev/mtd4 bs=512 count=34 2>/dev/null > /tmp/fpvos-gpt0.bin
+    { od -A x -t x1 /tmp/fpvos-gpt0.bin 2>/dev/null || hexdump -C /tmp/fpvos-gpt0.bin; } | sed 's/^/fpvOS: gpt0 /'
+    rm -f /tmp/fpvos-gpt0.bin
     die "GPT record 0 is not stock 2.1.2's"
+fi
 # The backup record area (the flash's last 20 KiB): erased on stock. Or it
 # holds fpvOS's own record in part, left by an erase or a write of it that was
 # cut (going back to stock, or selecting): no record to the boot loader, so
