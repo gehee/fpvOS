@@ -58,7 +58,10 @@ Erase the backup record from U-Boot's USB loader (1d6b:0100, "USB download
 gadget"): "sf probe", then "sf erase 1ff0000 10000" (the flash's last 64 KiB,
 which hold nothing else). The next power cycle boots stock. (A unit whose
 stock runs from bank 1 is the other way round: see above.)
-- From fpvOS, the loader starts with:  devmem 0x0a106138 32 3; reboot
+- From fpvOS, the loader starts with:  fpvos-p1-aio-loader yes
+  (fpvOS images before 2026-12-04 have no such command, and no /dev/mem for
+  devmem: on those, "echo c > /proc/sysrq-trigger" three times in a row,
+  waiting for fpvOS each time, gets there, as a crash does.)
 - If fpvOS crashes or hangs, the loader starts by itself after three failed
   boots in a row.
 - If fpvOS never starts, or runs but can't be reached over USB, the only way

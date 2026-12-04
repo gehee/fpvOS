@@ -171,9 +171,15 @@ fails its CRC, so stock boots then too.
 
 **Back to stock**, which stays intact in bank 0: erase the backup record.
 
-- From the USB loader (after three failed boots, or `devmem 0x0a106138 32 3;
-  reboot` on fpvOS): `sf probe`, then `sf erase 1ff0000 10000`, the flash's
-  last 64 KiB, which hold nothing else. This is stock's own U-Boot driver.
+- From the USB loader (after three failed boots, or `fpvos-p1-aio-loader yes`
+  on fpvOS): `sf probe`, then `sf erase 1ff0000 10000`, the flash's last 64
+  KiB, which hold nothing else. This is stock's own U-Boot driver. (On a unit
+  whose stock runs from bank 1: `sf erase 90000 10000` instead; see above.)
+  `fpvos-p1-aio-loader` and the updater's `loader` request restart through
+  the kernel's "bootloader" reboot mode (the device tree's
+  syscon-reboot-mode, value 3), which writes nothing: fpvOS has no /dev/mem,
+  so `devmem` cannot. Images before 2026-12-04 have neither; three crashes
+  in a row (`echo c > /proc/sysrq-trigger`) reach the loader there.
 - On fpvOS: **Back to stock** in the web flasher, or `fpvos-p1-aio-stock yes`
   from a shell. Both erase the backup record through `fpvos-update nand stock`,
   which first checks bank 0 still holds stock's kernel, tree and root. Its

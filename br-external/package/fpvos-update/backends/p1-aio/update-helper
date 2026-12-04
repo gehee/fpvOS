@@ -3,6 +3,7 @@
 # from RAM here (/sbin/init), so "clean" needs no restart: it stops what uses
 # the flash and checks nothing is mounted from it, and the install rewrites
 # bank 1 in place (nor.c, power-safely). "stock" selects stock's bank 0.
+# "loader" restarts into stock's USB loader.
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
@@ -41,6 +42,13 @@ case "${1:-}" in
     reboot)
         sync
         /sbin/reboot
+        ;;
+    # Restart into stock's U-Boot USB loader (writes nothing): the way back
+    # to stock from the loader, should "stock" be refused.
+    loader-ready) : ;;
+    loader)
+        stop_services
+        exec /usr/sbin/fpvos-update nand loader
         ;;
     *) exit 2 ;;
 esac

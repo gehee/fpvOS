@@ -1,0 +1,13 @@
+#!/bin/sh
+# Restart a P1 AIO into stock's U-Boot USB loader (1d6b:0100), through the
+# kernel's "bootloader" reboot mode (fpvos-update nand loader). Writes nothing
+# to the flash. From the loader, the Flasher Companion's "Back to stock"
+# erases fpvOS's boot record; a power cycle there starts fpvOS again.
+#   fpvos-p1-aio-loader yes      restart into the USB loader
+set -eu
+[ "${1:-}" = yes ] || { echo "fpvos-p1-aio-loader: restarts into the USB loader; run: fpvos-p1-aio-loader yes" >&2; exit 1; }
+for s in S60kestrel-air S45settings S43factory; do
+    [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" stop || :
+done
+echo "fpvos-p1-aio-loader: restarting into the USB loader"
+exec /usr/sbin/fpvos-update nand loader

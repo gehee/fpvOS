@@ -347,6 +347,11 @@ class Nor(Base):
         self.assertEqual(self.nor('stock'), 1)
         self.assertEqual(self.flash(), bytes(flash))
 
+    def test_the_loader_restart_needs_no_flash(self):
+        self.assertEqual(self.nor('loader'), 0)
+        self.assertTrue((self.work / 'restarted-into-loader').exists())
+        self.assertEqual(self.flash(), self.stock)
+
     def test_refusals_change_nothing(self):
         good, _ = bundle(self.d / 'good')
         cases = {
@@ -440,6 +445,26 @@ class FlasherExchange(Base):
         flash = self.flash()
         self.assertEqual(flash[TAIL:], b'\xff' * TAIL_SIZE)
         self.assertEqual(flash[:TAIL], installed[:TAIL])
+
+    def test_the_usb_loader_restart_writes_nothing(self):
+        """The flasher's loader request: acknowledged, then the board's
+        helper restarts into the USB loader (here a mark), with the flash
+        as it was."""
+        path, data = bundle(self.d / 'b1')
+        self.client.verify(path, install=True)
+        installed = self.flash()
+        mark = self.work / 'restarted-into-loader'
+        mark.unlink(missing_ok=True)
+        reply = self.client.ack(3, b'loader'.ljust(32, b'\0'))
+        self.assertEqual(reply[4:].split(b'\0')[0], b'rebooting into the USB loader')
+        deadline = time.monotonic() + 10
+        while not mark.exists():
+            self.assertLess(time.monotonic(), deadline, 'no restart into the loader')
+            time.sleep(0.1)
+        self.assertEqual(self.flash(), installed)
+        # a request with anything after its name is refused
+        with self.assertRaisesRegex(ValueError, 'rejected'):
+            self.client.ack(3, b'loader\0x'.ljust(32, b'\0'))
 
     def test_a_flash_filesystem_mounted_refuses_clean_mode(self):
         (self.d / 'mounts').write_text('/dev/root / squashfs ro 0 0\n')

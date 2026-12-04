@@ -367,14 +367,18 @@ static void restore_status(void)
 	}
 	fclose(f);
 }
-static void reboot_after_ack(void)
+static void helper_after_ack(const char *operation)
 {
 	pid_t child = fork();
 	if (!child) {
 		setsid();
 		sleep(1);
-		_exit(run_helper("reboot") ? 1 : 0);
+		_exit(run_helper(operation) ? 1 : 0);
 	}
+}
+static void reboot_after_ack(void)
+{
+	helper_after_ack("reboot");
 }
 static int destination_matches(const unsigned char *name, const char *current, const char *legacy)
 {
@@ -712,6 +716,18 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 	if (cmd == 3 && named(n, "update")) {
 		memset(payload, 0, 32);
 		memcpy(payload, "clean", 5);
+	}
+	/* Restart into the board's own USB loader, where a host can take the
+	 * unit back to stock when "stock" is refused. Only a board whose
+	 * helper says it can ("loader-ready"); nothing is written. */
+	if (cmd == 3 && n == 32 && !memcmp(payload, "loader", 7)) {
+		for (unsigned i = 7; i < 32; i++)
+			if (payload[i]) return ack(h, -1, "invalid loader request");
+		if (file >= 0) return ack(h, -1, "transfer active");
+		if (run_helper("loader-ready")) return ack(h, -1, "no USB loader restart on this firmware");
+		int result = ack(h, 0, "rebooting into the USB loader");
+		if (!result) helper_after_ack("loader");
+		return result;
 	}
 	if (cmd == 3 && n == 32 && !memcmp(payload, "stock", 6)) {
 		for (unsigned i = 6; i < 32; i++)

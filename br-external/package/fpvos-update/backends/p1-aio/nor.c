@@ -29,6 +29,12 @@
  * 16 MiB on an AIO, and one that dropped the address's top byte would hit
  * stock's bank, 16 MiB lower. The tail's header sector is erased first, so
  * no cut leaves a valid header over erased entries.
+ *   nand loader          restart into stock's U-Boot USB loader (1d6b:0100),
+ *                        through the kernel's "bootloader" reboot mode (the
+ *                        device tree's syscon-reboot-mode writes 3 to the
+ *                        boot-request word, as stock's fb_reboot 9311 does).
+ *                        Writes nothing to the flash: the way back to stock
+ *                        when this updater cannot do it, from the loader.
  *   nand boot            at startup: the installed bundle's SHA-256 (from
  *                        the tail) to /etc/fpvos-installed-sha256, which the
  *                        receiver reports, so the flasher can tell what runs
@@ -62,6 +68,9 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/reboot.h>
+#include <sys/syscall.h>
+#include <linux/reboot.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -823,13 +832,33 @@ static int boot(int fd)
     return 0;
 }
 
+/* Restart into the USB loader. A test build leaves a mark instead. */
+static int loader(void)
+{
+    sync();
+#ifdef AIO_FILE_TEST
+    FILE *f = fopen(AIO_WORK "/restarted-into-loader", "we");
+    if (!f) return 1;
+    fclose(f);
+    return 0;
+#else
+    syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2, LINUX_REBOOT_CMD_RESTART2, "bootloader");
+    perror("reboot bootloader");
+    return 1;
+#endif
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: nand {preflight|install PACKAGE|stock|boot}\n");
+        fprintf(stderr, "usage: nand {preflight|install PACKAGE|stock|boot|loader}\n");
         return 2;
     }
     const char *cmd = argv[1];
+    if (!strcmp(cmd, "loader") && argc == 2) {
+        mkdir(AIO_WORK, 0700);
+        return loader();
+    }
     int writing = !strcmp(cmd, "install") || !strcmp(cmd, "stock");
     int fd = open(AIO_FLASH, (writing ? O_RDWR : O_RDONLY) | O_CLOEXEC);
     if (fd < 0) {
@@ -862,7 +891,7 @@ int main(int argc, char **argv)
     } else if (!strcmp(cmd, "boot") && argc == 2) {
         rc = boot(fd);
     } else {
-        fprintf(stderr, "usage: nand {preflight|install PACKAGE|stock|boot}\n");
+        fprintf(stderr, "usage: nand {preflight|install PACKAGE|stock|boot|loader}\n");
     }
     close(fd);
     close(lock);
