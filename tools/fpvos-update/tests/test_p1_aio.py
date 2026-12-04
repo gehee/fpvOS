@@ -418,6 +418,22 @@ class FlasherExchange(Base):
             self.assertLess(time.monotonic(), deadline, 'no reboot requested')
             time.sleep(0.1)
 
+    def test_the_next_update_goes_to_the_same_bank(self):
+        """An update over an installed fpvOS: written to bank 1 again, its
+        own hash reported, stock's bank 0 and record 0 untouched throughout."""
+        if isinstance(self, Bank1Unit):
+            self.skipTest('the bank-1 unit has its own')
+        for seed, release in ((b'one', '2026.12.test'), (b'two', '2026.12.test2'), (b'three', '2027.01.test')):
+            with self.subTest(release):
+                path, data = bundle(self.d / release, seed=seed, release=release)
+                result = self.client.verify(path, install=True)
+                self.assertEqual((result['state'], result['progress']), (4, 100))
+                self.assertEqual(self.client.info()['detail'], 'installed on bank 1; restart to run it')
+                self.assert_installed(self.flash(), data, self.images(self.d / release))
+                self.assert_stock_untouched(self.flash())
+                self.assertEqual(self.nor('boot'), 0)
+                self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+
     def test_an_update_from_the_web_flasher(self):
         info = self.client.info()
         self.assertEqual((info['device'], info['hardware']), ('fpvOS updater', 'P1_AIO'))
@@ -768,6 +784,20 @@ class NorBank1(Bank1Unit, Base):
 
 class FlasherExchangeBank1(Bank1Unit, FlasherExchange):
     """The web flasher's exchange with such a unit."""
+
+    def test_the_next_update_goes_to_the_same_bank(self):
+        """An update over an installed fpvOS: written to bank 0 again, its
+        own hash reported, stock's bank 1 and record untouched throughout."""
+        for seed, release in ((b'one', '2026.12.test'), (b'two', '2026.12.test2'), (b'three', '2027.01.test')):
+            with self.subTest(release):
+                path, data = bundle(self.d / release, seed=seed, release=release)
+                result = self.client.verify(path, install=True)
+                self.assertEqual((result['state'], result['progress']), (4, 100))
+                self.assertEqual(self.client.info()['detail'], 'installed on bank 0; restart to run it')
+                self.assert_installed(self.flash(), data, self.images(self.d / release))
+                self.assert_stock_untouched(self.flash())
+                self.assertEqual(self.nor('boot'), 0)
+                self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
 
     def test_an_update_from_the_web_flasher(self):
         path, data = bundle(self.d / 'b1')

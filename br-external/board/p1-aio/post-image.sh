@@ -34,6 +34,17 @@ fits kernel "$BINARIES_DIR/kernel.img" "$kernel_part"
 fits dtb "$BINARIES_DIR/betafpv-p1-aio.dtb" "$dtb_part"
 fits userapp "$BINARIES_DIR/rootfs.squashfs" "$userapp_part"
 [ "$over" = 0 ] || { echo "p1-aio: an image does not fit the NOR" >&2; exit 1; }
+# On a unit whose stock runs from bank 1, fpvOS goes to bank 0, and nothing
+# of fpvOS's is written at or above 16 MiB there (nor.c): the root must end
+# below it in userapp0 (0xb80000), 4.5 MiB at most, or such a unit refuses
+# every install and update of this image.
+userapp0_below=$((0x1000000 - 0xb80000))
+root=$(stat -c %s "$BINARIES_DIR/rootfs.squashfs")
+if [ "$(( (root + 4095) / 4096 * 4096 ))" -gt "$userapp0_below" ]; then
+    echo "p1-aio: rootfs.squashfs: $root bytes, over the $userapp0_below a unit with stock on bank 1 takes in userapp0 below 16 MiB" >&2
+    exit 1
+fi
+echo "p1-aio: rootfs.squashfs fits userapp0 below 16 MiB: $(( userapp0_below - root )) bytes to spare"
 
 # The install bundle. Images are padded with 0xff (erased NOR) to whole 4 KiB
 # erase sectors, which the installer erases, writes and reads back.
