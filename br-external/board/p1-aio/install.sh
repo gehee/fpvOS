@@ -282,7 +282,7 @@ if [ "$mode" = bank1 ]; then
         shift 3
     done
     say "bank $own written and verified. Nothing selects it: the unit still boots stock."
-    say "Test it from RAM (README.txt), then stage 2: sh install.sh select"
+    say "Stage 2 selects it: sh install.sh select"
     exit 0
 fi
 
