@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Make the P1 AIO's backup GPT record that boots bank 1 (fpvOS).
+"""Make the P1 AIO's GPT record that boots fpvOS from the bank stock is not on.
 
 The AIO's SPL reads two GPT records: record 0 at 0x90000 (a protective MBR,
 the header and 16 KiB of entries) and record 1, a standard backup GPT at the
@@ -26,6 +26,24 @@ the same way (its aio_gpt.rs; fpvOS's updater, nor.c, likewise).
 The output is the flash's last 0x5000 bytes, 0x1ffb000-0x2000000: five
 4 KiB erase sectors, 0xe00 bytes of 0xff and then record 1, so the
 installer can erase and write whole sectors.
+
+A unit can also run stock the other way round (a tester's, 2026-12-04,
+stock-2.1.2-gpt-backup-bank1.bin): stock 2.1.2 on bank 1, selected by
+record 1 (generation 1), with record 0 erased and an older stock on bank 0.
+fpvOS then takes bank 0, and --from-backup makes its record 0 from the unit's
+record 1 the same way: the same entries with the active bit moved from
+kernel1, dtb1 and userapp1 to kernel0, dtb0 and userapp0, generation + 1, in
+a primary record's place (LBA 1, entries at LBA 2, after a protective MBR).
+Stock's record 1 is never written, so erasing record 0 returns that unit to
+stock. The SPL (read from stock 2.1.2's) takes a record whose signature,
+header CRC, own LBA (1 for record 0) and entries CRC hold, and of two, the
+one with the higher generation. That output is the gpt partition's first
+0x5000 bytes: record 0 (0x4400), then 0xff.
+
+Such a unit's record 1 has, in each entry's last 8 name bytes (past the
+name's end, which nothing reads), two 16-bit flags and 4 bytes left over
+from whatever made it. The flags are part of the layout checked; the 4
+bytes are carried over as they are, like the GUIDs.
 """
 import argparse
 import hashlib
@@ -49,15 +67,26 @@ STOCK_MASKED_MD5 = "ec767e5d60d77830f550454d403fc3df"
 # The 115 unused entries are all zero, GUIDs included.
 MASK = [(SECTOR + 16, SECTOR + 20), (SECTOR + 56, SECTOR + 72), (SECTOR + 88, SECTOR + 92)] + [
     (2 * SECTOR + i * 128 + 16, 2 * SECTOR + i * 128 + 32) for i in range(13)]
+# The same for a unit that runs stock from bank 1: its record 1, as the
+# flash's last 0x5000 bytes (0xe00 of 0xff, the entries, the header, 0xff),
+# with its GUIDs, CRCs and each used entry's last 4 bytes zeroed.
+BACKUP_AT = TAIL - RECORD   # where record 1's entries start in those bytes
+BACKUP_HDR = TAIL - SECTOR
+STOCK_BACKUP_MASKED_MD5 = "c65d384d5bd75edce5abb7ce8c2a559b"
+BACKUP_MASK = [(BACKUP_HDR + 16, BACKUP_HDR + 20), (BACKUP_HDR + 56, BACKUP_HDR + 72),
+               (BACKUP_HDR + 88, BACKUP_HDR + 92)] + [
+    (BACKUP_AT + i * 128 + a, BACKUP_AT + i * 128 + b) for i in range(13) for a, b in ((16, 32), (124, 128))]
 
 
 def entry_name(e):
-    return e[56:128].decode("utf-16-le").rstrip("\0")
+    """The name up to its end: a bank-1 stock unit's entries have other bytes
+    after it."""
+    return e[56:128].decode("utf-16-le", "replace").split("\0")[0]
 
 
-def masked(record):
+def masked(record, mask=None):
     m = bytearray(record)
-    for a, b in MASK:
+    for a, b in MASK if mask is None else mask:
         m[a:b] = bytes(b - a)
     return bytes(m)
 
@@ -82,7 +111,8 @@ def parse(record):
     return hdr[:hsize], entries, gen, alt_lba, n, esize
 
 
-def switch(entries, n, esize):
+def switch(entries, n, esize, to=1):
+    """Move the active bit of kernel, dtb and userapp to bank `to`."""
     seen = {}
     for i in range(n):
         e = entries[i * esize:(i + 1) * esize]
@@ -91,11 +121,11 @@ def switch(entries, n, esize):
         name = entry_name(e)
         seen[name] = i
     for base in SWITCH:
-        old, new = seen[base + "0"], seen[base + "1"]
+        old, new = seen[base + str(1 - to)], seen[base + str(to)]
         a_old = struct.unpack_from("<Q", entries, old * esize + 48)[0]
         a_new = struct.unpack_from("<Q", entries, new * esize + 48)[0]
         if not a_old & ACTIVE or a_new & ACTIVE:
-            raise ValueError(f"{base}: stock is not running bank 0")
+            raise ValueError(f"{base}: stock is not running bank {1 - to}")
         struct.pack_into("<Q", entries, old * esize + 48, a_old & ~ACTIVE)
         struct.pack_into("<Q", entries, new * esize + 48, a_new | ACTIVE)
     return entries
@@ -118,13 +148,64 @@ def backup(record):
     return b"\xff" * (TAIL - RECORD) + rec
 
 
+def parse_backup(tail):
+    """A bank-1 stock unit's record 1, as the flash's last 0x5000 bytes."""
+    if len(tail) != TAIL or hashlib.md5(masked(tail, BACKUP_MASK)).hexdigest() != STOCK_BACKUP_MASKED_MD5:
+        raise ValueError("not a bank-1 stock 2.1.2 unit's GPT record 1 (its layout, GUIDs aside)")
+    hdr = bytearray(tail[BACKUP_HDR:BACKUP_HDR + 92])
+    (sig, rev, hsize, hcrc, gen, my_lba, alt_lba, first, last, guid,
+     ent_lba, n, esize, ecrc) = struct.unpack_from("<8sIIII QQQQ 16s QIII", hdr)
+    if (sig != b"EFI PART" or hsize != 92 or alt_lba != 1 or my_lba != last + 0x21 or n != 128 or esize != 128 or
+            ent_lba != my_lba - (n * esize) // SECTOR):
+        raise ValueError("unexpected GPT header")
+    check = bytearray(hdr)
+    check[16:20] = bytes(4)
+    if zlib.crc32(check) != hcrc:
+        raise ValueError("GPT header CRC mismatch")
+    entries = bytearray(tail[BACKUP_AT:BACKUP_HDR])
+    if zlib.crc32(entries) != ecrc:
+        raise ValueError("GPT entries CRC mismatch")
+    return hdr, entries, gen, my_lba, n, esize
+
+
+def protective_mbr(last_lba):
+    """Stock's own: one 0xEE partition from LBA 1, as long as the header's
+    alternate LBA."""
+    m = bytearray(SECTOR)
+    m[450] = 0xEE
+    struct.pack_into("<II", m, 454, 1, last_lba)
+    m[510:512] = b"\x55\xaa"
+    return bytes(m)
+
+
+def primary(tail):
+    """The gpt partition's first 0x5000 bytes that select bank 0, for a unit
+    whose stock runs from bank 1 by the record 1 in `tail`."""
+    hdr, entries, gen, backup_lba, n, esize = parse_backup(tail)
+    entries = switch(entries, n, esize, to=0)
+    h = bytearray(hdr)
+    struct.pack_into("<I", h, 20, gen + 1)
+    struct.pack_into("<QQ", h, 24, 1, backup_lba)   # my_lba, alternate_lba
+    struct.pack_into("<Q", h, 72, 2)
+    struct.pack_into("<I", h, 88, zlib.crc32(entries))
+    struct.pack_into("<I", h, 16, 0)
+    struct.pack_into("<I", h, 16, zlib.crc32(h))
+    rec = protective_mbr(backup_lba) + bytes(h) + bytes(SECTOR - len(h)) + bytes(entries)
+    if len(rec) != 34 * SECTOR:
+        raise ValueError("record 0 is not 34 sectors")
+    return rec + b"\xff" * (TAIL - len(rec))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--from-backup", action="store_true",
+                   help="the unit runs stock from bank 1: the input is its record 1 (the flash's last 0x5000 "
+                        "bytes), the output the gpt partition's first 0x5000 bytes, selecting bank 0")
     p.add_argument("primary", type=Path, help="the unit's record 0 (0x4400 bytes at 0x90000)")
     p.add_argument("output", type=Path, help="the flash's last 0x5000 bytes")
     a = p.parse_args()
     try:
-        a.output.write_bytes(backup(a.primary.read_bytes()))
+        a.output.write_bytes((primary if a.from_backup else backup)(a.primary.read_bytes()))
     except (ValueError, KeyError) as e:
         p.error(str(e))
 

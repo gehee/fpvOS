@@ -180,6 +180,53 @@ fails its CRC, so stock boots then too.
   write path (our kernel's SPI-NOR erase and program above 16 MiB) has not run
   on an AIO yet.
 
+### A unit whose stock runs from bank 1
+
+A tester's unit (2026-12-04, hardware V1.3, stock 2.1.2.rel) is the other way
+round: stock runs from bank 1 (`root=/dev/mtdblock17`, `part_info=5463`),
+selected by record 1 at the end of the flash (generation 1), and record 0 is
+erased. An older stock is on bank 0. Its record 1 is
+`stock-2.1.2-gpt-backup-bank1.bin` (the flash's last 0x5000 bytes). It differs
+from a bank-0 unit's entries in three ways: `env1`, `uboot1`, `kernel1`,
+`dtb1` and `userapp1` are the active ones; its header counts LBAs from the
+start of the flash (`my_lba` 0xffff); and each entry's last 8 name bytes hold
+two 16-bit flags and 4 bytes left over from whatever made it, where a bank-0
+unit's are zero.
+
+fpvOS takes the bank stock is not on, everywhere:
+
+| | Stock on bank 0 | Stock on bank 1 |
+|---|---|---|
+| Stock's record | record 0 (gpt partition) | record 1 (end of the flash) |
+| fpvOS's bank | `kernel1`, `dtb1`, `userapp1` | `kernel0`, `dtb0`, `userapp0` |
+| fpvOS's record | record 1: the flash's last 0x5000 bytes (`gpt-tail.bin`) | record 0: the gpt partition's first 0x5000 bytes (`gpt-head.bin`) |
+| Made by | `mkgptbank.py` from record 0 | `mkgptbank.py --from-backup` from record 1 |
+| Back to stock | erase the flash's last 64 KiB | erase the gpt partition |
+| Never written | bank 0, record 0 | bank 1, record 1 |
+
+The SPL does the rest: read from stock 2.1.2's, it takes a record whose
+signature, header CRC, own LBA (1 for record 0; the last usable LBA + 0x21 for
+record 1) and entries CRC hold, and of two the one with the higher generation
+(record 0 on a tie). So record 0 with generation 2 wins over stock's record 1,
+`kernel0` is loaded, and the root becomes `mtdblock16`. The image itself has
+nothing bank-specific in it.
+
+- `install.sh` reads the bank from the kernel's command line and needs the
+  bundle made for that kind of unit. It writes record 0's entries first and
+  its first 1024 bytes (the protective MBR and the header) last.
+- `nor.c`'s `unit()` tells the two apart from the records. On a bank-1 unit
+  it writes nothing at or above 16 MiB (`userapp0` crosses it: a root that
+  would reach it is refused before anything is erased), so nothing depends on
+  this kernel's erases up there, and the stamp goes after record 0.
+- The Flasher Companion reads the command line and both records, makes the
+  bundle for the unit, and its loader "Back to stock" erases only the record
+  that is fpvOS's, made from a stock record that is whole.
+- `tests/install-sim-bank1.sh` and `test_p1_aio.py`'s `NorBank1` run all of it
+  on a simulated unit. **No such unit has started fpvOS yet.** It is a beta
+  unit: the board may differ from the released one, and its active U-Boot is
+  `uboot1`, which the Companion's loader check has never seen. So the
+  Companion writes bank 0 and stops: a start from RAM comes before the switch.
+
 ## Updates from the web flasher
 
 The build also makes `fpvos-p1-aio-<version>.fwu` (board `P1AI`, 0x50314149:

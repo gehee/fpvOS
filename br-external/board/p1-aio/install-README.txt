@@ -18,6 +18,19 @@ AIO's are its own): on any other unit, check stops at "GPT record 0 is not
 the one this bundle was made for". The fpvOS Flasher Companion makes the
 bundle for the unit plugged in; use it instead.
 
+A unit that runs stock from bank 1
+----------------------------------
+Some units are the other way round: stock runs from bank 1, selected by the
+backup record, and record 0 is erased. The installer sees it from the kernel's
+command line and takes the other bank there too: stage 1 ("bank1" is still its
+name) writes fpvOS to bank 0, and stage 2 writes GPT record 0 to the gpt
+partition. Stock's bank 1 and its backup record are never written. Such a unit
+needs its own bundle (gpt-head.bin and gpt1.sha256 in place of gpt-tail.bin
+and gpt0.sha256), which the Flasher Companion makes. Back to stock there:
+"sf probe", then "sf erase 90000 10000" (the gpt partition, which then holds
+nothing else). NEVER "sf erase 1ff0000 10000" on such a unit: that is stock's
+own record. The Flasher Companion's "Back to stock" tells the two apart.
+
 1. Check (writes nothing)
 -------------------------
   ssh -o HostKeyAlgorithms=+ssh-rsa root@192.168.3.99 "cd /tmp && rm -rf fpvos-p1-aio-install && tar -xf - && sh fpvos-p1-aio-install/install.sh check" < fpvos-p1-aio-install.tar
@@ -43,7 +56,8 @@ Going back to stock
 -------------------
 Erase the backup record from U-Boot's USB loader (1d6b:0100, "USB download
 gadget"): "sf probe", then "sf erase 1ff0000 10000" (the flash's last 64 KiB,
-which hold nothing else). The next power cycle boots stock.
+which hold nothing else). The next power cycle boots stock. (A unit whose
+stock runs from bank 1 is the other way round: see above.)
 - From fpvOS, the loader starts with:  devmem 0x0a106138 32 3; reboot
 - If fpvOS crashes or hangs, the loader starts by itself after three failed
   boots in a row.

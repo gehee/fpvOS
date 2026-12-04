@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* BETAFPV P1 AIO: fpvOS on bank 1 of the 32 MiB SPI NOR, stock on bank 0.
+/* BETAFPV P1 AIO: fpvOS on one bank of the 32 MiB SPI NOR, stock on the other.
+ *
+ * What follows is the usual unit: stock on bank 0, fpvOS on bank 1. A unit
+ * can be the other way round (the end of this comment).
  *
  * The SPL boots the bank a GPT record marks active, from the record with the
  * higher generation (board/p1-aio/README.md). Stock 2.1.2 keeps record 0
@@ -33,6 +36,17 @@
  * fpvOS runs from RAM (board/p1-aio's /sbin/init copies its root into a
  * tmpfs), so nothing reads bank 1 while it is rewritten. The helper checks
  * that no flash filesystem is mounted before an install.
+ *
+ * A unit whose stock runs from bank 1 (a tester's, 2026-12-04): stock 2.1.2
+ * is selected by record 1 in the tail (generation 1) and record 0 is erased.
+ * fpvOS is then on bank 0, selected by record 0 (generation 2, bank 0), made
+ * here from the unit's record 1 as mkgptbank.py --from-backup makes it, in
+ * the gpt partition's first 0x5000 bytes (the "head": the record, then the
+ * stamp). Erasing the head selects stock again; bank 1 and the tail are never
+ * written. Everything fpvOS writes there is below 16 MiB, and nothing above
+ * is ever erased or written on such a unit (a root that would reach past it
+ * in userapp0 is refused), so the addressing check has nothing to prove.
+ * unit() tells which way round a unit is, from its records.
  *
  * Every NOR access is through the whole-flash MTD (mtd0) at fixed offsets;
  * the partitions are read-only. A test build (AIO_FILE_TEST) takes a plain
@@ -99,10 +113,26 @@ static const struct part GPT = {4, "gpt", 0x90000, 0x10000};
  * reference unit's). */
 extern const unsigned char aio_gpt_tail[TAIL_SIZE];
 extern const unsigned char aio_stock_record0[RECORD0_SIZE];
+/* The same for a unit on bank 1: the head that selects bank 0, and the tail
+ * of stock 2.1.2 on bank 1 it was made from (that tester's unit's). */
+extern const unsigned char aio_gpt_head[TAIL_SIZE];
+extern const unsigned char aio_stock1_tail[TAIL_SIZE];
 
-/* The tail for this unit: aio_gpt_tail with the unit's GUIDs and the CRCs
- * over them (record0_stock() makes it). */
-static unsigned char unit_tail[TAIL_SIZE];
+/* Which way round the unit is, set by unit(): the bank stock runs from (-1
+ * until known, and nothing is erasable until then), fpvOS's own bank, and
+ * where fpvOS's boot record goes, OWN_SIZE bytes at own_at: the tail, or the
+ * head. In them the record is at rec_at, and the stamp at stamp_at. */
+#define OWN_SIZE TAIL_SIZE
+#define ABOVE 0x1000000u /* 16 MiB */
+static int stock_bank = -1;
+static const struct part *own_bank, *stock_parts;
+static uint32_t own_at;
+static unsigned rec_at, rec_len, stamp_at;
+
+/* fpvOS's boot record for this unit, as those OWN_SIZE bytes: aio_gpt_tail or
+ * aio_gpt_head with the unit's GUIDs and the CRCs over them (unit() makes
+ * it). */
+static unsigned char unit_own[OWN_SIZE];
 
 /* In record 0: the header (sector 1) and the 128 entries of 128 bytes
  * (sectors 2-33). In the tail: the entries at RECORD_AT, the header after. */
@@ -114,6 +144,12 @@ static unsigned char unit_tail[TAIL_SIZE];
 static void say(const char *s)
 {
     fprintf(stderr, "P1 AIO: %s\n", s);
+}
+
+/* Is [off, off+n) in the flash fpvOS's boot record goes to on this unit? */
+static int in_own(uint32_t off, size_t n)
+{
+    return stock_bank >= 0 && off >= own_at && off + n <= own_at + OWN_SIZE;
 }
 
 /* ---- the flash ------------------------------------------------------------ */
@@ -141,8 +177,8 @@ static int wr(int fd, uint32_t off, const void *buf, size_t n)
      * AIO_FAIL_AT; with AIO_FAIL_TAIL, the tail can be erased but not
      * written (the cut comes as the boot record is written). */
     const char *cut = getenv("AIO_FAIL_AT");
-    if (!probing && cut && off < 0x1ffb000u && off + n > strtoul(cut, NULL, 0)) return -1;
-    if (getenv("AIO_FAIL_TAIL") && off >= 0x1ffb000u) {
+    if (!probing && cut && !in_own(off, n) && off < 0x1ffb000u && off + n > strtoul(cut, NULL, 0)) return -1;
+    if (getenv("AIO_FAIL_TAIL") && in_own(off, n)) {
         const unsigned char *b = buf;
         for (size_t i = 0; i < n; i++)
             if (b[i] != 0xff) return -1;
@@ -178,28 +214,32 @@ static int wr(int fd, uint32_t off, const void *buf, size_t n)
     return 0;
 }
 
-/* Only bank 1's partitions and the tail are ever erased: never stock's bank
- * 0, its record 0, the factory data or the boot loaders. */
+/* Only fpvOS's own bank and its boot record are ever erased: never stock's
+ * bank, its record, the factory data or the boot loaders. Which they are,
+ * unit() has to have said. And on a unit whose stock is on bank 1, nothing
+ * at or above 16 MiB. */
 static int erasable(uint32_t off, uint32_t len)
 {
     if (off % SECTOR || len % SECTOR || !len || off + len > FLASH_SIZE || off + len < off) return 0;
-    if (off >= TAIL && off + len <= TAIL + TAIL_SIZE) return 1;
+    if (stock_bank < 0) return 0;
+    if (stock_bank == 1 && off + len > ABOVE) return 0;
+    if (in_own(off, len)) return 1;
     for (unsigned i = 0; i < 3; i++)
-        if (off >= BANK1[i].offset && off + len <= BANK1[i].offset + BANK1[i].size) return 1;
+        if (off >= own_bank[i].offset && off + len <= own_bank[i].offset + own_bank[i].size) return 1;
     return 0;
 }
 
 static int erase(int fd, uint32_t off, uint32_t len)
 {
     if (!erasable(off, len)) {
-        say("refusing to erase outside bank 1 and its boot record");
+        say("refusing to erase outside fpvOS's bank and its boot record");
         return -1;
     }
 #ifdef AIO_FILE_TEST
     /* A test's power cut in the tail's erase: its first erase happens, no
      * other. */
     static int tail_erases;
-    if (getenv("AIO_TAIL_CUT") && off >= TAIL && tail_erases++) return -1;
+    if (getenv("AIO_TAIL_CUT") && in_own(off, len) && tail_erases++) return -1;
     unsigned char ff[SECTOR];
     memset(ff, 0xff, sizeof(ff));
     for (uint32_t at = off; at < off + len; at += SECTOR)
@@ -237,15 +277,31 @@ static int blank(int fd, uint32_t off, uint32_t len)
     return 1;
 }
 
-/* The tail, erased: its last sector first. The GPT header is in that sector
- * (the flash's last 512 bytes) and the entries before it, so once it is gone
- * the record is no record, whatever is left of the rest. */
-static int erase_tail(int fd)
+/* fpvOS's boot record, erased: the sector with the GPT header first. In the
+ * tail that is the last one (the flash's last 512 bytes, the entries before
+ * it); in the head the first (the header at byte 512, the entries after).
+ * Once it is gone the record is no record, whatever is left of the rest. */
+static int erase_own(int fd)
 {
-    uint32_t header = TAIL + TAIL_SIZE - SECTOR;
+    uint32_t header = stock_bank ? own_at : own_at + OWN_SIZE - SECTOR;
+    uint32_t rest = stock_bank ? own_at + SECTOR : own_at;
     if (erase(fd, header, SECTOR) || blank(fd, header, SECTOR) != 1) return -1;
-    if (erase(fd, TAIL, TAIL_SIZE - SECTOR) || blank(fd, TAIL, TAIL_SIZE) != 1) return -1;
+    if (erase(fd, rest, OWN_SIZE - SECTOR) || blank(fd, own_at, OWN_SIZE) != 1) return -1;
     return 0;
+}
+
+/* fpvOS's boot record, written and read back. The tail as it comes: its
+ * header is last. The head with its first 1024 bytes (the protective MBR and
+ * the header) after everything else: until the header is there, there is no
+ * record. */
+static int write_own(int fd, const unsigned char *image)
+{
+    if (!stock_bank) return program(fd, own_at, OWN_SIZE, image, OWN_SIZE);
+    unsigned char *back = malloc(OWN_SIZE);
+    int bad = !back || erase_own(fd) || wr(fd, own_at + 1024, image + 1024, OWN_SIZE - 1024) ||
+              wr(fd, own_at, image, 1024) || rd(fd, own_at, back, OWN_SIZE) || memcmp(back, image, OWN_SIZE);
+    free(back);
+    return bad ? -1 : 0;
 }
 
 static int all_ff(const unsigned char *b, size_t n)
@@ -411,62 +467,113 @@ static uint32_t header_crc(const unsigned char *h)
     return fpvos_crc32(c, 92);
 }
 
-/* Record 0 is stock 2.1.2's, GUIDs aside, and whole (both CRCs hold): then
- * unit_tail is made from it, stock's tail with the unit's GUIDs. */
-static int record0_stock(int fd)
+/* The same for a bank-1 unit's tail: its record's CRCs and GUIDs, and each
+ * used entry's last 4 bytes (mkgptbank.py's BACKUP_MASK). */
+static void mask_tail(unsigned char *t)
 {
-    unsigned char *r = malloc(RECORD0_SIZE), *m = malloc(RECORD0_SIZE), *s = malloc(RECORD0_SIZE);
-    int ok = r && m && s && !rd(fd, GPT.offset, r, RECORD0_SIZE);
+    memset(t + TAIL_HDR + 16, 0, 4);
+    memset(t + TAIL_HDR + 56, 0, 16);
+    memset(t + TAIL_HDR + 88, 0, 4);
+    for (unsigned i = 0; i < USED_ENTRIES; i++) {
+        memset(t + RECORD_AT + i * 128 + 16, 0, 16);
+        memset(t + RECORD_AT + i * 128 + 124, 0, 4);
+    }
+}
+
+/* Which way round this unit is, from its two records.
+ *
+ * Record 0 stock 2.1.2's, GUIDs aside, and whole (both CRCs hold): stock is
+ * on bank 0, fpvOS's bank is 1 and its record the tail, stock's tail with the
+ * unit's GUIDs. Else the tail a bank-1 stock 2.1.2 unit's, likewise: stock is
+ * on bank 1, fpvOS's bank is 0 and its record the head, made the same way
+ * (that unit's record 0 is erased, or fpvOS's own). Anything else is no unit
+ * this knows, and nothing is erasable. */
+static int unit(int fd)
+{
+    unsigned char *r = malloc(RECORD0_SIZE), *m = malloc(TAIL_SIZE), *s = malloc(TAIL_SIZE), *t = malloc(TAIL_SIZE);
+    int ok = r && m && s && t && !rd(fd, GPT.offset, r, RECORD0_SIZE) && !rd(fd, TAIL, t, TAIL_SIZE);
+    int bank = -1;
     if (ok) {
         memcpy(m, r, RECORD0_SIZE);
         memcpy(s, aio_stock_record0, RECORD0_SIZE);
         mask_record0(m);
         mask_record0(s);
-        ok = !memcmp(m, s, RECORD0_SIZE) && header_crc(r + R0_HDR) == fpvos_get_le32(r + R0_HDR + 16) &&
-             fpvos_crc32(r + R0_ENTRIES, 128 * 128) == fpvos_get_le32(r + R0_HDR + 88);
+        if (!memcmp(m, s, RECORD0_SIZE) && header_crc(r + R0_HDR) == fpvos_get_le32(r + R0_HDR + 16) &&
+            fpvos_crc32(r + R0_ENTRIES, 128 * 128) == fpvos_get_le32(r + R0_HDR + 88))
+            bank = 0;
     }
-    if (ok) {
-        memcpy(unit_tail, aio_gpt_tail, TAIL_SIZE);
-        memcpy(unit_tail + TAIL_HDR + 56, r + R0_HDR + 56, 16);
+    if (ok && bank < 0) {
+        memcpy(m, t, TAIL_SIZE);
+        memcpy(s, aio_stock1_tail, TAIL_SIZE);
+        mask_tail(m);
+        mask_tail(s);
+        if (!memcmp(m, s, TAIL_SIZE) && header_crc(t + TAIL_HDR) == fpvos_get_le32(t + TAIL_HDR + 16) &&
+            fpvos_crc32(t + RECORD_AT, 128 * 128) == fpvos_get_le32(t + TAIL_HDR + 88))
+            bank = 1;
+    }
+    if (bank == 0) {
+        memcpy(unit_own, aio_gpt_tail, OWN_SIZE);
+        memcpy(unit_own + TAIL_HDR + 56, r + R0_HDR + 56, 16);
         for (unsigned i = 0; i < USED_ENTRIES; i++)
-            memcpy(unit_tail + RECORD_AT + i * 128 + 16, r + R0_ENTRIES + i * 128 + 16, 16);
-        fpvos_put_le32(unit_tail + TAIL_HDR + 88, fpvos_crc32(unit_tail + RECORD_AT, 128 * 128));
-        fpvos_put_le32(unit_tail + TAIL_HDR + 16, header_crc(unit_tail + TAIL_HDR));
+            memcpy(unit_own + RECORD_AT + i * 128 + 16, r + R0_ENTRIES + i * 128 + 16, 16);
+        fpvos_put_le32(unit_own + TAIL_HDR + 88, fpvos_crc32(unit_own + RECORD_AT, 128 * 128));
+        fpvos_put_le32(unit_own + TAIL_HDR + 16, header_crc(unit_own + TAIL_HDR));
+        own_bank = BANK1, stock_parts = BANK0;
+        own_at = TAIL, rec_at = RECORD_AT, rec_len = TAIL_SIZE - RECORD_AT, stamp_at = 0;
+    } else if (bank == 1) {
+        memcpy(unit_own, aio_gpt_head, OWN_SIZE);
+        memcpy(unit_own + R0_HDR + 56, t + TAIL_HDR + 56, 16);
+        for (unsigned i = 0; i < USED_ENTRIES; i++) {
+            memcpy(unit_own + R0_ENTRIES + i * 128 + 16, t + RECORD_AT + i * 128 + 16, 16);
+            memcpy(unit_own + R0_ENTRIES + i * 128 + 124, t + RECORD_AT + i * 128 + 124, 4);
+        }
+        fpvos_put_le32(unit_own + R0_HDR + 88, fpvos_crc32(unit_own + R0_ENTRIES, 128 * 128));
+        fpvos_put_le32(unit_own + R0_HDR + 16, header_crc(unit_own + R0_HDR));
+        own_bank = BANK0, stock_parts = BANK1;
+        own_at = GPT.offset, rec_at = 0, rec_len = RECORD0_SIZE, stamp_at = RECORD0_SIZE;
     }
+    stock_bank = bank;
     free(r);
     free(m);
     free(s);
-    if (!ok) say("GPT record 0 is not stock 2.1.2's");
-    return ok ? 0 : -1;
+    free(t);
+    if (bank < 0) say("neither GPT record is a stock 2.1.2 unit's");
+    return bank < 0 ? -1 : 0;
 }
 
 /* Stock's bank looks intact: an OTRA kernel, a device tree, a squashfs. */
 static int stock_intact(int fd)
 {
     unsigned char k[4], d[4], u[4];
-    if (rd(fd, BANK0[0].offset, k, 4) || rd(fd, BANK0[1].offset, d, 4) || rd(fd, BANK0[2].offset, u, 4)) return 0;
+    if (stock_bank < 0 || rd(fd, stock_parts[0].offset, k, 4) || rd(fd, stock_parts[1].offset, d, 4) ||
+        rd(fd, stock_parts[2].offset, u, 4))
+        return 0;
     return !memcmp(k, "OTRA", 4) && !memcmp(d, "\xd0\x0d\xfe\xed", 4) && !memcmp(u, "hsqs", 4);
 }
 
-/* The tail: 0 erased (stock boots), 1 fpvOS's record (bank 1 boots), 2
- * fpvOS's record in part (an erase or a write of it was cut: every page is
- * the record's or erased, and nothing but a stamp is before it; stock boots,
- * and it may be erased), -1 anything else (left alone). */
-static int tail_state(int fd, unsigned char tail[TAIL_SIZE])
+/* Where fpvOS's boot record goes (the tail, or the head): 0 erased (stock
+ * boots), 1 fpvOS's record (its bank boots), 2 fpvOS's record in part (an
+ * erase or a write of it was cut: every page is the record's or erased, and
+ * nothing but a stamp is beside it; stock boots, and it may be erased), -1
+ * anything else (left alone). */
+static int own_state(int fd, unsigned char own[OWN_SIZE])
 {
-    if (rd(fd, TAIL, tail, TAIL_SIZE)) return -1;
-    if (all_ff(tail, TAIL_SIZE)) return 0;
-    if (!memcmp(tail + RECORD_AT, unit_tail + RECORD_AT, TAIL_SIZE - RECORD_AT)) return 1;
-    if (!all_ff(tail + STAMP_SIZE, RECORD_AT - STAMP_SIZE)) return -1;
+    if (stock_bank < 0 || rd(fd, own_at, own, OWN_SIZE)) return -1;
+    if (all_ff(own, OWN_SIZE)) return 0;
+    if (!memcmp(own + rec_at, unit_own + rec_at, rec_len)) return 1;
+    for (unsigned i = 0; i < OWN_SIZE; i++) {
+        int record = i >= rec_at && i < rec_at + rec_len, in_stamp = i >= stamp_at && i < stamp_at + STAMP_SIZE;
+        if (!record && !in_stamp && own[i] != 0xff) return -1;
+    }
     /* By NOR page (256 bytes), as an erase (whole sectors) or a write (page
      * after page) leaves it: each the record's own, or erased. */
-    for (unsigned i = RECORD_AT; i < TAIL_SIZE; i += 256)
-        if (!all_ff(tail + i, 256) && memcmp(tail + i, unit_tail + i, 256)) return -1;
+    for (unsigned i = rec_at; i < rec_at + rec_len; i += 256)
+        if (!all_ff(own + i, 256) && memcmp(own + i, unit_own + i, 256)) return -1;
     return 2;
 }
 
-/* The stamp in the tail's padding: "FPVOSHA1", the bundle's SHA-256 in hex,
- * a CRC-32 of both. */
+/* The stamp beside the record (the tail's padding before it, or after it in
+ * the head): "FPVOSHA1", the bundle's SHA-256 in hex, a CRC-32 of both. */
 static void stamp(unsigned char *at, const char hex[64])
 {
     memcpy(at, "FPVOSHA1", 8);
@@ -547,7 +654,7 @@ static unsigned char *slurp(const char *path, size_t *n)
     return b;
 }
 
-/* Nothing interrupts a write of the tail or of bank 1: a reboot asked for
+/* Nothing interrupts a write of the boot record or of fpvOS's bank: a reboot asked for
  * meanwhile (SIGTERM from init) waits for its end. */
 static void hold_signals(void)
 {
@@ -561,16 +668,20 @@ static void hold_signals(void)
 
 /* ---- the commands ------------------------------------------------------------------ */
 
+#define SOMETHING_ELSE                                                                                      \
+    (stock_bank ? "the gpt partition's first 20 KiB hold something other than fpvOS's boot record; nothing was changed" \
+                : "the flash's last 20 KiB hold something other than fpvOS's boot record; nothing was changed")
+
 static int preflight(int fd)
 {
-    if (layout() || record0_stock(fd)) return -1;
+    if (layout() || unit(fd)) return -1;
     if (!stock_intact(fd)) {
-        say("bank 0 does not hold an intact stock system");
+        say(stock_bank ? "bank 1 does not hold an intact stock system" : "bank 0 does not hold an intact stock system");
         return -1;
     }
-    unsigned char tail[TAIL_SIZE];
-    if (tail_state(fd, tail) < 0) {
-        say("the flash's last 20 KiB hold something other than fpvOS's boot record; nothing was changed");
+    unsigned char own[OWN_SIZE];
+    if (own_state(fd, own) < 0) {
+        say(SOMETHING_ELSE);
         return -1;
     }
     return 0;
@@ -594,8 +705,14 @@ static int install(int fd, const char *package)
     for (unsigned i = 0; i < 3; i++) {
         char path[512];
         snprintf(path, sizeof(path), "%s/%s", dir, fpvos_board.names[i]);
-        if (!(image[i] = slurp(path, &size[i])) || size[i] > BANK1[i].size) {
+        if (!(image[i] = slurp(path, &size[i])) || size[i] > own_bank[i].size) {
             say("a verified image is missing or too large");
+            goto out;
+        }
+        /* Stock on bank 1: nothing of fpvOS's is written at or above 16 MiB,
+         * which userapp0 crosses. Found here, before anything is erased. */
+        if (stock_bank == 1 && own_bank[i].offset + (size[i] + SECTOR - 1) / SECTOR * SECTOR > ABOVE) {
+            say("an image would reach past 16 MiB on bank 0, where nothing is written on this unit");
             goto out;
         }
         total += size[i];
@@ -610,38 +727,38 @@ static int install(int fd, const char *package)
     hold_signals();
     /* 0. This kernel erases and writes above 16 MiB where it should. */
     status(3, 3, "checking the flash driver");
-    if (addressing(fd)) goto out;
-    /* 1. Stock selected while bank 1 is rewritten. */
-    status(5, 3, "selecting stock while bank 1 is written");
+    if (!stock_bank && addressing(fd)) goto out;
+    /* 1. Stock selected while fpvOS's bank is rewritten. */
+    status(5, 3, stock_bank ? "selecting stock while bank 0 is written" : "selecting stock while bank 1 is written");
     record_unsure = 1;
-    if (erase_tail(fd)) {
-        say("erasing the bank-1 boot record failed: it may be partly erased");
+    if (erase_own(fd)) {
+        say("erasing fpvOS's boot record failed: it may be partly erased");
         goto out;
     }
     record_unsure = 0;
     selected_stock = 1;
-    /* 2. Bank 1, each part read back. */
+    /* 2. fpvOS's bank, each part read back. */
     for (unsigned i = 0; i < 3; i++) {
         char what[64];
-        snprintf(what, sizeof(what), "writing %s", BANK1[i].name);
+        snprintf(what, sizeof(what), "writing %s", own_bank[i].name);
         status((unsigned)(10 + 80 * done / total), 3, what);
-        if (program(fd, BANK1[i].offset, BANK1[i].size, image[i], size[i])) {
-            say("writing bank 1 failed");
+        if (program(fd, own_bank[i].offset, own_bank[i].size, image[i], size[i])) {
+            say("writing fpvOS's bank failed");
             goto out;
         }
         done += size[i];
     }
     /* 3. fpvOS selected, with what it is. */
     status(92, 3, "selecting fpvOS");
-    unsigned char tail[TAIL_SIZE];
-    memcpy(tail, unit_tail, TAIL_SIZE);
-    stamp(tail, sum);
+    unsigned char own[OWN_SIZE];
+    memcpy(own, unit_own, OWN_SIZE);
+    stamp(own + stamp_at, sum);
     /* From here the record may or may not be whole on the flash, whatever
-     * the read-back says: bank 1 is complete either way. */
+     * the read-back says: fpvOS's bank is complete either way. */
     selected_stock = 0;
     record_unsure = 1;
-    if (program(fd, TAIL, TAIL_SIZE, tail, TAIL_SIZE)) {
-        say("writing the bank-1 boot record failed: stock or the new fpvOS starts next");
+    if (write_own(fd, own)) {
+        say("writing fpvOS's boot record failed: stock or the new fpvOS starts next");
         goto out;
     }
     record_unsure = 0;
@@ -653,7 +770,7 @@ out:
                : selected_stock ? "install failed; stock selected: install again"
                                 : "install failed; nothing was changed");
     else
-        status(100, 4, "installed on bank 1; restart to run it");
+        status(100, 4, stock_bank == 1 ? "installed on bank 0; restart to run it" : "installed on bank 1; restart to run it");
     for (unsigned i = 0; i < 3; i++) {
         char path[512];
         snprintf(path, sizeof(path), "%s/%s", dir, fpvos_board.names[i]);
@@ -667,23 +784,25 @@ out:
 /* 0 stock selected (now or already), 4 no intact stock to return to, else 1. */
 static int stock(int fd)
 {
-    if (layout() || record0_stock(fd)) return 1;
+    if (layout() || unit(fd)) return 1;
     if (!stock_intact(fd)) {
-        say("bank 0 does not hold an intact stock system: no stock to return to");
+        say(stock_bank ? "bank 1 does not hold an intact stock system: no stock to return to"
+                       : "bank 0 does not hold an intact stock system: no stock to return to");
         return 4;
     }
-    unsigned char tail[TAIL_SIZE];
-    int t = tail_state(fd, tail);
+    unsigned char own[OWN_SIZE];
+    int t = own_state(fd, own);
     if (t == 0) return 0;
-    if (t == 2) say("the bank-1 boot record is there in part (an erase or a write of it was cut): erasing the rest");
+    if (t == 2) say("fpvOS's boot record is there in part (an erase or a write of it was cut): erasing the rest");
     if (t < 0) {
-        say("the flash's last 20 KiB hold something other than fpvOS's boot record; nothing was changed");
+        say(SOMETHING_ELSE);
         return 1;
     }
     hold_signals();
-    if (addressing(fd)) return 1;
-    if (erase_tail(fd)) {
-        say("erasing the bank-1 boot record failed: it may be partly erased, and stock may start next");
+    /* The tail is above 16 MiB; the head is not. */
+    if (!stock_bank && addressing(fd)) return 1;
+    if (erase_own(fd)) {
+        say("erasing fpvOS's boot record failed: it may be partly erased, and stock may start next");
         return 1;
     }
     return 0;
@@ -692,9 +811,9 @@ static int stock(int fd)
 /* Startup: what the receiver reports as installed. Never fails the boot. */
 static int boot(int fd)
 {
-    unsigned char tail[TAIL_SIZE];
+    unsigned char own[OWN_SIZE];
     char hex[65];
-    if (record0_stock(fd) || tail_state(fd, tail) != 1 || !stamped(tail, hex)) return 0;
+    if (unit(fd) || own_state(fd, own) != 1 || !stamped(own + stamp_at, hex)) return 0;
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "%s.new", AIO_IDENTITY);
     FILE *f = fopen(tmp, "we");
