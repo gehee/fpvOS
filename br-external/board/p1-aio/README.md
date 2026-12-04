@@ -228,10 +228,9 @@ nothing bank-specific in it.
   bundle for the unit, and its loader "Back to stock" erases only the record
   that is fpvOS's, made from a stock record that is whole.
 - `tests/install-sim-bank1.sh` and `test_p1_aio.py`'s `NorBank1` run all of it
-  on a simulated unit. **No such unit has started fpvOS yet.** It is a beta
-  unit: the board may differ from the released one, and its active U-Boot is
-  `uboot1`, which the Companion's loader check has never seen. So the
-  Companion writes bank 0 and stops: a start from RAM comes before the switch.
+  on a simulated unit. A tester's bank-1 unit has started fpvOS from bank 0
+  (2026-12-04). Its active U-Boot is `uboot1`, which the Companion's loader
+  check had not seen before.
 
 ## Updates from the web flasher
 
