@@ -30,8 +30,9 @@ implemented.
 ## Review revisions
 
 This draft pins the matching Open8030 revision and Kestrel review commits.
-Kestrel sources temporarily use their public forks until the companion changes
-are merged upstream. Restore the upstream source URLs and update pins when
+The radio pin combines upstream link-profile changes with spectator support.
+Radio and Kestrel sources temporarily use their public forks until the companion
+changes are merged upstream. Restore the upstream source URLs and update pins when
 merging; do not use moving branch names for release builds.
 
 Native receivers still consume `KESTREL_NATIVE_IMAGE`: build the pinned ground
@@ -44,3 +45,7 @@ The current implementation was hardware-tested on P1 Air, P1 goggles (pilot)
 and Ascent VRX (spectator). The latest-upstream review revisions require another
 combined hardware regression before release; HiSilicon air backends and the
 legacy ground frontend are not hardware-validated for this feature.
+
+Spectator queries use `0x0c5a0040` (capabilities) and `0x0c5a0041` (state),
+separate from upstream RF controls. Upgrade the radio and ground runtime
+together; the earlier experimental spectator request IDs are not probed.
