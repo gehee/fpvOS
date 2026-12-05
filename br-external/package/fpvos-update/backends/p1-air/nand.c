@@ -21,6 +21,12 @@
 #include <linux/magic.h>
 #include <unistd.h>
 
+/* Where boot leaves the verified images for the recovery init; a host test
+ * points it into its own directory. */
+#ifndef P1_ROOT_IMAGES
+#define P1_ROOT_IMAGES "/run/fpvos-root"
+#endif
+
 static int execute(const char *program, const char *a, const char *b)
 {
     pid_t pid = fork(); int status;
@@ -51,9 +57,12 @@ static int verify(const char *package, const char *directory)
     return execute("gzip","-t",path);
 }
 
+/* The clean request in stock's usr_data: ACTION 1 sets it, 0 consumes it (10
+ * when there was one). -2: usr_data cannot be mounted, so nothing was read or
+ * written; an install or a clean request refuses on it as on any failure. */
 static int clean_flag(int action)
 {
-    if (p1_state_mount()) return -1;
+    if (p1_state_mount()) return -2;
     const char *path = P1_STATE "/fpvos-update-clean";
     char value[16]; int rc = 0;
     if (action == 1) rc = p1_atomic(path,"1\n",2,0600);
@@ -168,11 +177,20 @@ static int transaction(const char *source)
 static int boot(void)
 {
     int rc = clean_flag(0);
+    /* No usr_data (missing, or it will not mount): no clean request can be
+     * read, so the installed fpvOS boots rather than every boot stopping in
+     * USB recovery. Boot never touches stock's boot hook (P1_FLAG) either
+     * way: only an install or "stock" removes it, and both still refuse
+     * without usr_data. */
+    if (rc == -2) {
+        fprintf(stderr,"P1: stock's usr_data cannot be mounted; no clean request read, booting fpvOS\n");
+        rc = 0;
+    }
     if (rc) return rc;
     /* The root comes from the bank SPL booted, and must match its kernel and DTB. */
     unsigned bank;
     if (p1_active_bank(&bank)) return -1;
-    const char *package = P1_WORK "/boot.fwu", *images = "/run/fpvos-root";
+    const char *package = P1_WORK "/boot.fwu", *images = P1_ROOT_IMAGES;
     if (p1_bundle_read(bank,package) || verify(package,images)) return -1;
     for (unsigned i = 0; i < 2; i++) {
         char path[512]; snprintf(path,sizeof(path),"%s/%s",images,fpvos_board.names[i]);

@@ -26,6 +26,9 @@ const size_t fpvos_bootstrap_file_count = 2;
  *   'u' fpvOS's kernel, its volume unusable (the running root, or broken)
  *   'd' fpvOS's kernel, its volume not an fpvOS bundle (damaged)
  *   'e' erased: no kernel, a readable volume without a bundle
+ *   'x' stock's kernel, its volume writable but its header unreadable
+ *   'y' fpvOS's kernel, its volume writable but its header unreadable (an
+ *       install interrupted while writing the volume)
  * Each bank's volume is the file volume<N>. */
 static const char *fault, *scenario;
 static int wrote;
@@ -84,12 +87,12 @@ int p1_active_bank(unsigned *bank) {
 int p1_bundle_present(unsigned bank) {
     event("bundle-present"); eventf("bundle-present",bank);
     char held = scenario[2+bank];
-    return strchr("bu",held) ? -1 : held == 'f';
+    return strchr("bu",held) ? -1 : strchr("xy",held) ? -2 : held == 'f';
 }
 int p1_kernel_kind(unsigned bank) {
     event("kernel-kind"); eventf("kernel-kind",bank);
     char held = scenario[2+bank];
-    return held == 'e' ? -1 : strchr("fud",held) != NULL;
+    return held == 'e' ? -1 : strchr("fudy",held) != NULL;
 }
 int p1_stock(void) { return scenario[0] == 's'; }
 int p1_select_bank(unsigned bank) {

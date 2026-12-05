@@ -348,15 +348,18 @@ int p1_root_attach(int volume_fd, const char *node, uint64_t offset, uint64_t si
 }
 
 /* What bank BANK's bundle volume holds, asked before anything is selected or
- * written: 1 an fpvOS bundle, 0 anything else (stock's own userapp), -1 the
- * volume is not the expected one or cannot be written. */
+ * written: 1 an fpvOS bundle, 0 a readable header that is not one (stock's own
+ * userapp), -1 the volume is not the expected one or cannot be written, -2 the
+ * volume can be written but its header cannot be read (an interrupted volume
+ * update, or an uncorrectable read): never taken for stock, whose root is read
+ * from it, but still a bank an install may write (ar9311-banks.h). */
 int p1_bundle_present(unsigned bank)
 {
     char node[64];
     int fd = volume(0,bank,1,node);
     if (fd < 0) return -1;
     unsigned char header[512];
-    int present = !p1_exact(fd,header,sizeof(header),0) && !memcmp(header,"FPVOSUP1",8);
+    int present = p1_exact(fd,header,sizeof(header),0) ? -2 : !memcmp(header,"FPVOSUP1",8);
     close(fd);
     return present;
 }

@@ -130,9 +130,11 @@ done:
     return rc ? -1 : 0;
 }
 
-/* What BANK's kernel partition holds, from its first good block: 1 the fpvOS
- * kernel (P1_KERNEL_NAME in its uImage header), 0 another OTRA/uImage kernel
- * (stock's: SPL boots nothing else), -1 none, or a header ECC cannot read. */
+/* What BANK's kernel partition holds, from its first good block: 1 an fpvOS
+ * kernel (a uImage name starting "fpvOS ": this image's P1_KERNEL_NAME or any
+ * other fpvOS image's, such as an older build for another unit - none is
+ * stock), 0 another OTRA/uImage kernel (stock's: SPL boots nothing else), -1
+ * none, or a header ECC cannot read. */
 int p1_kernel_kind(unsigned bank)
 {
     unsigned number; unsigned char header[128];
@@ -146,7 +148,7 @@ int p1_kernel_kind(unsigned bank)
         if (bad) continue;
         if (!p1_read_checked(fd,header,sizeof(header),off) && !memcmp(header,"OTRA",4) &&
             fpvos_get_be32(header+64) == 0x27051956)
-            kind = !memcmp(header+96,P1_KERNEL_NAME,sizeof(P1_KERNEL_NAME));
+            kind = !memcmp(header+96,"fpvOS ",6);
         break;
     }
     close(fd);

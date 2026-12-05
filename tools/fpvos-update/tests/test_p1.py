@@ -38,7 +38,8 @@ def record(slot=1,generation=1,parts=PARTS,last=0x3f7ff):
 # Scenarios (p1_transaction_sim.c): what runs ('s' stock, 'r' fpvOS), the
 # booted bank, then what each bank holds: 'f' fpvOS, 's' stock, 'b' stock with
 # its volume unusable, 'u' fpvOS's kernel with its volume unusable, 'd' fpvOS's
-# kernel with a damaged bundle, 'e' erased.
+# kernel with a damaged bundle, 'e' erased, 'x' stock's kernel and 'y' fpvOS's
+# kernel with a writable volume whose header cannot be read.
 # Scenario -> the bank an install writes.
 TARGETS = {'s0ss':1,'s1ss':0,          # a first install from stock: the bank not booted
            's0sf':1,'s1fs':0,          # fpvOS installed, stock booted
@@ -49,23 +50,31 @@ TARGETS = {'s0ss':1,'s1ss':0,          # a first install from stock: the bank no
            'r0fb':0,'r1bf':1,          # an update beside an unusable bank
            'r0ds':0,'r1sd':1,          # a repair: the booted fpvOS's bundle damaged
            'r0ss':1,'r1ss':0,          # RAM recovery over a booted stock
-           'r0sf':1,'r1fs':0,'r0sd':1,'r0se':1}
+           'r0sf':1,'r1fs':0,'r0sd':1,'r0se':1,
+           # an install interrupted while writing its volume, retried
+           's0sy':1,'s1ys':0,'r0sy':1,'r1ys':0,
+           'r0ys':0,'r1sy':1,          # an update interrupted the same way
+           'r0sx':1,'s0sx':1}          # beside a stock bank that cannot boot
 # (fault, scenario) -> what the refusal says.
 REFUSALS = {('ok','s0sb'):b'cannot be used',('ok','s1bs'):b'cannot be used',('ok','s0bb'):b'cannot be used',
             ('ok','r0us'):b'boot into update mode',('ok','r1su'):b'boot into update mode',
-            ('ok','r0es'):b'cannot be told',('ok','r0bs'):b'cannot be told',('ok','r1ee'):b'cannot be told'}
+            ('ok','r0es'):b'cannot be told',('ok','r0bs'):b'cannot be told',('ok','r1ee'):b'cannot be told',
+            # stock's kernel over a root that cannot be read is not stock:
+            # the other bank (stock here) is never taken for the target
+            ('ok','r0xs'):b'cannot be told',('ok','r1sx'):b'cannot be told'}
 # Scenario -> the bank "stock" selects (None: refused).
 STOCK_BANKS = {'r0fs':1,'r1sf':0,'r0us':1,'r1su':0,'r0ds':1,   # from fpvOS, booted or in its recovery
                'r0ss':0,'r1ss':1,'r0sf':0,                     # RAM recovery over a booted stock
                's0bs':0,'s1sb':1,'s0bf':0,                     # stock itself
-               'r0ff':None,'r0fe':None,'r0fb':None,'r0fd':None,'r0uu':None,'r0fu':None,'r0es':1}
+               'r0ff':None,'r0fe':None,'r0fb':None,'r0fd':None,'r0uu':None,'r0fu':None,'r0es':1,
+               'r0fx':None,'r0xx':None,'r0fy':None,'r0xs':1,'r0ys':1,'s0bx':0}
 
 
 def every_scenario():
     for runtime in 'sr':
         for active in '01':
-            for a in 'fsbude':
-                for b in 'fsbude':
+            for a in 'fsbudexy':
+                for b in 'fsbudexy':
                     yield runtime+active+a+b
 
 
@@ -89,7 +98,7 @@ class P1Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();cls.build=Path(cls.temp.name)
-        common=['cc','-O2','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections','-I'+str(SRC),'-DP1_WORK="work"']+getattr(cls,'config_flags',[])
+        common=['cc','-O2','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections','-I'+str(SRC),'-DP1_WORK="work"','-DP1_ROOT_IMAGES="root"']+getattr(cls,'config_flags',[])
         renames=['p1_preflight','p1_stock','p1_state_mount','p1_state_unmount','p1_bundle_read','p1_bundle_write','p1_bundle_present','p1_active_bank','p1_mtd','p1_gpt_read']
         subprocess.run(common+['-D'+s+'=unused_'+s for s in renames]+['-c',str(BACKEND/'storage.c'),'-o',str(cls.build/'storage.o')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_transaction_sim.c')),str(cls.build/'storage.o'),str(SRC/'bootstrap-common.c'),'-Wl,--gc-sections','-Wl,--wrap=execlp','-Wl,--wrap=lstat','-o',str(cls.build/'transaction')],check=True)
@@ -207,6 +216,38 @@ class P1Tests(unittest.TestCase):
             r=subprocess.run([str(self.build/'volume'),kind],cwd=d,capture_output=True,text=True)
             return r.stdout.strip() if r.returncode==0 else None
 
+    def present(self,content=None,app='userapp'):
+        """p1_bundle_present for the bundle volume laid out by volume(), its
+        node holding CONTENT."""
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t)
+            bank=getattr(self,'app_partition',('userapp0',))[0][-1]
+            for n,(mtd,offset,size,name,ebs) in enumerate((('usr_data',0x7100000,0x600000,'usrdata',40),(*getattr(self,'app_partition',('userapp0',0x1700000)),0x2d00000,app,353))):
+                for path,text in {f'sys/class/mtd/mtd{n}/name':mtd,f'sys/class/mtd/mtd{n}/offset':str(offset),
+                                  f'sys/class/ubi/ubi{n}/mtd_num':str(n),f'sys/class/ubi/ubi{n}/ro_mode':'0',
+                                  f'sys/class/ubi/ubi{n}_0/name':name,f'sys/class/ubi/ubi{n}_0/type':'dynamic',
+                                  f'sys/class/ubi/ubi{n}_0/reserved_ebs':str(ebs),
+                                  f'sys/class/ubi/ubi{n}_0/usable_eb_size':'126976'}.items():
+                    (d/path).parent.mkdir(parents=True,exist_ok=True);(d/path).write_text(text+'\n')
+                (d/'dev').mkdir(exist_ok=True)
+                (d/f'dev/ubi{n}_0').write_bytes(content if n==1 and content is not None else b'')
+                with open(d/f'dev/mtd{n}','wb') as f: f.truncate(size)
+            r=subprocess.run([str(self.build/'volume'),'present'+bank],cwd=d,capture_output=True,text=True)
+            self.assertEqual(r.returncode,0,r.stderr)
+            return int(r.stdout)
+
+    def test_the_bundle_volume_says_what_it_holds(self):
+        self.assertEqual(self.present(b'FPVOSUP1'+bytes(504)),1)
+        # stock's root (a squashfs), or an empty volume: readable, not a bundle
+        self.assertEqual(self.present(b'hsqs'+bytes(508)),0)
+        self.assertEqual(self.present(b'\xff'*512),0)
+        # a header that cannot be read (here short; on the unit an interrupted
+        # volume update or an ECC failure) is never "something else", i.e. stock
+        self.assertEqual(self.present(b''),-2)
+        self.assertEqual(self.present(b'FPVOSUP1'),-2)
+        # not the expected volume: unusable
+        self.assertEqual(self.present(b'FPVOSUP1'+bytes(504),app='rootfs'),-1)
+
     def test_stock_volume_names(self):
         # As on a stock 1.0.44 unit: MTD usr_data holds volume usrdata, userapp0 holds userapp.
         self.assertEqual(self.volume('data'),'/dev/ubi0_0')
@@ -296,9 +337,15 @@ class P1Tests(unittest.TestCase):
         ours=getattr(self,'kernel_name',b'fpvOS P1 recovery')
         self.assertEqual(self.kernel_kind(self.kernel_header(ours)),1)
         self.assertEqual(self.kernel_kind(self.kernel_header(ours),bank=1),1)
-        # Another kernel - stock's - and one whose name only starts like ours.
+        # Another kernel - stock's - or one whose name does not start "fpvOS ".
         self.assertEqual(self.kernel_kind(self.kernel_header(b'Linux-4.9.38')),0)
-        self.assertEqual(self.kernel_kind(self.kernel_header(ours+b' 2')),0)
+        self.assertEqual(self.kernel_kind(self.kernel_header(b'fpvOS')),0)
+        self.assertEqual(self.kernel_kind(self.kernel_header(b'fpvOSX recovery')),0)
+        # Any fpvOS image's kernel is never stock's: another P1 unit's (an older
+        # goggles-only build on a ground unit), or another build of ours.
+        for other in (b'fpvOS P1 recovery',b'fpvOS P1 goggles recovery',b'fpvOS P1 ground recovery',
+                      b'fpvOS SteadyDigital recovery',ours+b' 2'):
+            self.assertEqual(self.kernel_kind(self.kernel_header(other)),1,other)
         # Erased, not an OTRA/uImage kernel, or unreadable: nobody's.
         self.assertEqual(self.kernel_kind(None,bank=1),-1)
         self.assertEqual(self.kernel_kind(b'OTRA'+bytes(124)),-1)
@@ -444,6 +491,63 @@ class P1Tests(unittest.TestCase):
                         self.assertEqual((d/f'volume{target}').read_bytes(),b'torn update')
                     if fault in ('write','readback','corrupt'):
                         self.assertFalse((d/'work/state/sirius-clean-system-flag').exists())
+
+    def nand(self,mode,banks='r0fs',flag=None):
+        """nand boot or nand clean (MODE "boot"/"clean", "...:nomount" when
+        stock's usr_data cannot be mounted), the booted bank holding fpvOS."""
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);d=Path(temp.name)
+        (d/'work/state').mkdir(parents=True,mode=0o700)
+        (d/'work/state/sirius-clean-system-flag').write_text('web:/usrdata/fpvos-boot/boot.sh\n')
+        if flag is not None: (d/'work/state/fpvos-update-clean').write_text(flag)
+        for bank in (0,1): (d/f'volume{bank}').write_bytes(b'previous volume %d' % bank)
+        r=subprocess.run([str(self.build/'transaction'),mode,banks],cwd=d,capture_output=True)
+        events=(d/'events').read_text().splitlines() if (d/'events').exists() else []
+        return d,r,events
+
+    def test_a_boot_reads_and_checks_the_booted_bank(self):
+        d,r,events=self.nand('boot')
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('readback@0',events)
+        self.assertIn('compare-kernel@0',events)
+        self.assertIn('compare-dtb@0',events)
+        self.assertEqual((d/'work/boot.fwu').read_bytes(),b'previous volume 0')
+
+    def test_a_clean_request_stops_the_boot_once(self):
+        d,r,events=self.nand('boot',flag='1\n')
+        self.assertEqual(r.returncode,10,r.stderr)
+        self.assertNotIn('readback',events)
+        self.assertFalse((d/'work/state/fpvos-update-clean').exists())
+
+    def test_a_boot_without_usr_data_boots_fpvos(self):
+        # Stock's usr_data missing or not mountable: no clean request can be
+        # read, and the installed fpvOS boots instead of USB recovery.
+        d,r,events=self.nand('boot:nomount')
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn(b'usr_data cannot be mounted',r.stderr)
+        self.assertIn('readback@0',events)
+        self.assertNotIn('unmount',events)
+        # nothing selected or written, stock's hook left as it is
+        for touched in ('select-stock','activate','kernel','dtb','write'): self.assertNotIn(touched,events)
+        self.assertTrue((d/'work/state/sirius-clean-system-flag').exists())
+
+    def test_a_boot_still_refuses_a_bad_bundle_without_usr_data(self):
+        d,r,events=self.nand('boot:nomount:readback')
+        self.assertNotEqual(r.returncode,0)
+
+    def test_clean_and_install_still_refuse_without_usr_data(self):
+        d,r,events=self.nand('clean:nomount')
+        self.assertNotEqual(r.returncode,0)
+        self.assertNotEqual(r.returncode,10)
+        d,r,events=self.nand('clean')
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual((d/'work/state/fpvos-update-clean').read_text(),'1\n')
+        for banks in ('r0fs','s0ss','r0ss'):
+            with self.subTest(banks=banks):
+                d,r,events=self.transaction('nomount',banks)
+                self.assertNotEqual(r.returncode,0)
+                for touched in ('select-stock','kernel','dtb','write','activate'): self.assertNotIn(touched,events)
+                for bank in (0,1): self.assertEqual((d/f'volume{bank}').read_bytes(),b'previous volume %d' % bank)
+                self.assertTrue((d/'work/state/sirius-clean-system-flag').exists())
 
     def test_changed_upload_cannot_replace_verified_snapshot(self):
         d,r,events=self.transaction('mutate')

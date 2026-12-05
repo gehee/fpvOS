@@ -421,10 +421,13 @@ class SteadyDigitalFlashTests(unittest.TestCase):
         ours = self.KERNEL_NAME
         self.assertEqual(self.kernel_kind(self.kernel_header(ours)), 1)
         self.assertEqual(self.kernel_kind(self.kernel_header(ours), bank=1), 1)
-        # Another kernel - stock's, or the P1's - and one whose name only starts like ours.
+        # Stock's kernel, or any other whose name does not start "fpvOS ".
         self.assertEqual(self.kernel_kind(self.kernel_header(b'Linux-4.9.38')), 0)
-        self.assertEqual(self.kernel_kind(self.kernel_header(b'fpvOS P1 recovery')), 0)
-        self.assertEqual(self.kernel_kind(self.kernel_header(ours + b' 2')), 0)
+        self.assertEqual(self.kernel_kind(self.kernel_header(b'fpvOS')), 0)
+        self.assertEqual(self.kernel_kind(self.kernel_header(b'fpvOSX recovery')), 0)
+        # Any fpvOS image's kernel (the P1's, another build of ours) is never stock's.
+        for other in (b'fpvOS P1 recovery', b'fpvOS P1 goggles recovery', b'fpvOS P1 ground recovery', ours + b' 2'):
+            self.assertEqual(self.kernel_kind(self.kernel_header(other)), 1, other)
         # Erased, not an OTRA/uImage kernel, or unreadable: nobody's.
         self.assertEqual(self.kernel_kind(None, bank=1), -1)
         self.assertEqual(self.kernel_kind(b'OTRA' + bytes(124)), -1)

@@ -23,6 +23,9 @@ const size_t fpvos_bootstrap_file_count = 2;
  *   'u' fpvOS's kernel, its volume unusable (the running root, or broken)
  *   'd' fpvOS's kernel, its volume not an fpvOS bundle (damaged)
  *   'e' erased: no kernel, a readable volume without a bundle
+ *   'x' stock's kernel, its volume writable but its header unreadable
+ *   'y' fpvOS's kernel, its volume writable but its header unreadable (an
+ *       install interrupted while writing the volume)
  * Each bank's volume is the file volume<N>. */
 static const char *fault, *scenario;
 static int wrote;
@@ -31,7 +34,8 @@ static void eventf(const char *name,unsigned bank) { char line[64]; snprintf(lin
 /* The bank selected while the target is written; nothing may be written to it. */
 static int selected(void) { FILE *f=fopen("selected-stock","r"); if (!f) return -1; int b=fgetc(f)-'0'; fclose(f); return b; }
 static void volume_name(unsigned bank,char path[16]) { snprintf(path,16,"volume%u",bank); }
-int p1_state_mount(void) { event("mount"); return 0; }
+/* "...nomount": stock's usr_data cannot be mounted. */
+int p1_state_mount(void) { event("mount"); return strstr(fault,"nomount") ? -1 : 0; }
 int p1_state_unmount(void) { event("unmount"); return 0; }
 int p1_bundle_write(unsigned bank,const char *source) {
     event("write"); eventf("write",bank);
@@ -47,7 +51,7 @@ int p1_bundle_write(unsigned bank,const char *source) {
 }
 int p1_bundle_read(unsigned bank,const char *destination) {
     event("readback"); eventf("readback",bank);
-    if (!strcmp(fault,"readback")) return -1;
+    if (strstr(fault,"readback")) return -1;
     char path[16]; volume_name(bank,path);
     int rc=fpvos_bootstrap_copy(path,destination,0600);
     if (!rc && !strcmp(fault,"corrupt")) { int fd=open(destination,O_WRONLY); assert(fd>=0); assert(write(fd,"!",1)==1); close(fd); }
@@ -62,12 +66,12 @@ int p1_active_bank(unsigned *bank) {
 int p1_bundle_present(unsigned bank) {
     event("bundle-present"); eventf("bundle-present",bank);
     char held = scenario[2+bank];
-    return strchr("bu",held) ? -1 : held == 'f';
+    return strchr("bu",held) ? -1 : strchr("xy",held) ? -2 : held == 'f';
 }
 int p1_kernel_kind(unsigned bank) {
     event("kernel-kind"); eventf("kernel-kind",bank);
     char held = scenario[2+bank];
-    return held == 'e' ? -1 : strchr("fud",held) != NULL;
+    return held == 'e' ? -1 : strchr("fudy",held) != NULL;
 }
 int p1_stock(void) { return scenario[0] == 's'; }
 int p1_select_bank(unsigned bank) {
@@ -85,7 +89,9 @@ int p1_select_bank(unsigned bank) {
     return 0;
 }
 int p1_flash_image(unsigned bank,unsigned index,const char *path,int writing) {
-    (void)path;assert(writing);
+    (void)path;
+    /* A boot only compares the booted bank's kernel and DTB with its bundle's. */
+    if (!writing) { eventf(index ? "compare-dtb" : "compare-kernel",bank); return 0; }
     assert(selected() >= 0 && (unsigned)selected() != bank);
     event(index ? "dtb" : "kernel"); eventf(index ? "dtb" : "kernel",bank);
     wrote = 1;
@@ -106,10 +112,14 @@ int __wrap_execlp(const char *program,const char *arg,...) {
     if (!strcmp(program,"gzip")) _exit(!strcmp(fault,"gzip"));
     execl("/usr/bin/sha256sum","sha256sum",a,(char *)NULL);_exit(127);
 }
-/* FAULT [BANKS]: an install; "stock" as FAULT runs the stock command instead. */
+/* FAULT [BANKS]: an install; "stock" as FAULT runs the stock command instead,
+ * "boot..." a boot and "clean..." a clean request (nand boot, nand clean). */
 int main(int argc,char **argv) {
     assert(argc==2 || argc==3);fault=argv[1];scenario=argc==3 ? argv[2] : "r0fs";
     assert(strlen(scenario)==4 && strchr("sr",scenario[0]) && (scenario[1]=='0' || scenario[1]=='1'));
+    if (!strncmp(fault,"boot",4) || !strncmp(fault,"clean",5)) {
+        int rc=fault[0]=='b' ? boot() : clean_flag(1); return rc==10 ? 10 : rc ? 1 : 0;
+    }
     if (!strcmp(fault,"stock")) {
         unsigned bank;
         if (stock_bank(&bank)) return 1;

@@ -6,9 +6,13 @@
  * or stock's for good, so each is judged by what it holds:
  *
  *   bundle  its bundle volume: 1 an fpvOS bundle, 0 readable and something
- *           else (stock's root), -1 unusable (in use, not attachable, wrong)
- *   kernel  its kernel partition: 1 fpvOS's kernel, 0 another OTRA/uImage
- *           kernel (stock's: SPL boots nothing else), -1 none or unreadable
+ *           else (stock's root), -1 unusable (in use, not attachable, wrong),
+ *           -2 writable but its header unreadable (an interrupted update of
+ *           the volume, or an uncorrectable read): stock cannot boot from it,
+ *           so it is never stock, but an install may rewrite it
+ *   kernel  its kernel partition: 1 an fpvOS kernel (any fpvOS image's), 0
+ *           another OTRA/uImage kernel (stock's: SPL boots nothing else), -1
+ *           none or unreadable
  *
  * A bank is fpvOS's when either says so: a booted fpvOS whose bundle cannot be
  * read (damaged, or held as the running root) still has its kernel. It is
@@ -37,7 +41,9 @@ static inline int ar9311_booted_is_stock(int stock_runtime, unsigned active, con
 /* An update rewrites the booted fpvOS bank in place (or, with fpvOS on both,
  * the other one, so the booted one stays the fallback); a first install from
  * stock writes the bank stock does not boot from. The booted stock is never the
- * target, and neither is a bank this cannot tell is not stock. */
+ * target, and neither is a bank this cannot tell is not stock. A target whose
+ * bundle header cannot be read (-2) is still written: it is not stock, and an
+ * install interrupted while writing that volume is retried this way. */
 static inline enum ar9311_choice ar9311_install_bank(int stock_runtime, unsigned active,
                                                      const struct ar9311_bank b[2], unsigned *target)
 {
@@ -48,7 +54,7 @@ static inline enum ar9311_choice ar9311_install_bank(int stock_runtime, unsigned
         *target = other;
     else
         return AR9311_UNKNOWN;
-    return b[*target].bundle < 0 ? AR9311_UNUSABLE : AR9311_CHOSEN;
+    return b[*target].bundle == -1 ? AR9311_UNUSABLE : AR9311_CHOSEN;
 }
 
 /* The bank that holds stock: the booted one when it is stock, else the other
