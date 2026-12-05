@@ -9,3 +9,10 @@ if [ -w /sys/class/backlight/backlight/brightness ]; then
     KESTREL_NATIVE_BACKLIGHT=/sys/class/backlight/backlight/brightness
     KESTREL_NATIVE_BRIGHTNESS=5
 fi
+# The runtime is static glibc. Its per-thread arenas and its self-raising
+# mmap and trim thresholds keep the decoder's and the DVR's freed buffers
+# instead of handing them back: on the 256 MiB units, resolution switches and
+# recordings alone run MemAvailable down until the root's pages thrash (#33).
+# Two arenas, and every block from 128 KiB up mapped and returned on its own.
+# kestrel-hud inherits it from kestrel-gnd.
+export GLIBC_TUNABLES=glibc.malloc.arena_max=2:glibc.malloc.mmap_threshold=131072:glibc.malloc.trim_threshold=131072
