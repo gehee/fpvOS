@@ -62,6 +62,20 @@ class Device(unittest.TestCase):
         self.assertNotIn('open8030.img', str(u))
         self.assertNotIn('open8030-nano-vrx.img', str(u))
 
+    def test_runtime_malloc_returns_freed_memory(self):
+        # Exported: the runtime and the HUD it starts read it from their environment.
+        env = dict(os.environ, P1_GND_COMPATIBLE=str(self.tree('betafpv,p1-goggle-pro')),
+                   P1_GND_DEVICE=str(DEVICE))
+        env.pop('GLIBC_TUNABLES', None)
+        r = subprocess.run(['sh', '-c', f'. "{OVERLAY}/etc/default/kestrel-native"; env'],
+                           env=env, capture_output=True, text=True, check=True)
+        tunables = dict(t.split('=') for line in r.stdout.splitlines()
+                        if line.startswith('GLIBC_TUNABLES=')
+                        for t in line.partition('=')[2].split(':'))
+        self.assertEqual(tunables, {'glibc.malloc.arena_max': '2',
+                                    'glibc.malloc.mmap_threshold': '131072',
+                                    'glibc.malloc.trim_threshold': '131072'})
+
     def test_usb_name_per_unit(self):
         self.assertIn('P1 VRX - fpvOS', str(self.sourced('ar9311-usb', 'betafpv,p1-nano-vrx')))
         self.assertIn('goggles', str(self.sourced('ar9311-usb', 'betafpv,p1-goggle')))
