@@ -2,6 +2,15 @@
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
+# A refused "stock" or "clean" request leaves this system the one that
+# boots: start again, in reverse order, what was stopped for it, so the unit
+# does not stay dark until a power cycle. Quiet: the receiver reports the first line said
+# here as the reason, which is the refusal's.
+restart_services() {
+    for s in S43factory S45settings S60kestrel-air; do
+        [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" start >/dev/null 2>&1 || :
+    done
+}
 check_mounts() {
     mounts=/proc/mounts
     [ ! -e /etc/fpvos-stock-bootstrap ] || mounts=/proc/1/mounts
@@ -16,7 +25,7 @@ case "${1:-}" in
             /etc/init.d/S60kestrel-air stop
             /etc/init.d/S45settings stop
             /etc/init.d/S43factory stop
-            /usr/sbin/fpvos-update nand clean
+            /usr/sbin/fpvos-update nand clean || { rc=$?; restart_services; exit "$rc"; }
             exit 10
         fi
         [ ! -x /etc/init.d/S60kestrel-air ] || /etc/init.d/S60kestrel-air stop
@@ -40,7 +49,7 @@ case "${1:-}" in
         [ ! -x /etc/init.d/S60kestrel-air ] || /etc/init.d/S60kestrel-air stop
         [ ! -x /etc/init.d/S45settings ] || /etc/init.d/S45settings stop
         [ ! -x /etc/init.d/S43factory ] || /etc/init.d/S43factory stop
-        /usr/sbin/fpvos-update nand stock
+        /usr/sbin/fpvos-update nand stock || { rc=$?; restart_services; exit "$rc"; }
         ;;
     bridge|normal)
         # fpvOS_usb's USB modes; normal exits 10 when only a reboot gets there.

@@ -23,6 +23,15 @@ check_mounts() {
       stock && ($1 == "/dev/root" || $1 == "/dev/ubiblock0_0") && $2 == "/" && $3 == "squashfs" && $4 ~ /(^|,)ro(,|$)/ { root=1; next }
       { print "flash in use: " $1 " on " $2; bad=1 } END { exit bad || (stock && !root) }' "$mounts" >&2
 }
+# A refused "clean" request leaves this system the one that
+# boots: start again, in reverse order, what was stopped for it, so the unit
+# does not stay dark until a power cycle. Quiet: the receiver reports the first line said
+# here as the reason, which is the refusal's.
+restart_services() {
+    for s in S45ar9311-sd S46kestrel-state S60kestrel-gnd; do
+        [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" start >/dev/null 2>&1 || :
+    done
+}
 if [ "$stock" = 0 ]; then
     awk '$2 == "/" && $3 ~ /^(rootfs|tmpfs)$/ { found=1 } END { exit !found }' /proc/mounts
 fi
@@ -32,7 +41,7 @@ case "${1:-}" in
             [ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd stop
             [ ! -x /etc/init.d/S46kestrel-state ] || /etc/init.d/S46kestrel-state stop
             [ ! -x /etc/init.d/S45ar9311-sd ] || /etc/init.d/S45ar9311-sd stop
-            /usr/sbin/ar9311-nandctl clean
+            /usr/sbin/ar9311-nandctl clean || { rc=$?; restart_services; exit "$rc"; }
             exit 10
         fi
         rm -f /run/fpvos-update/clean

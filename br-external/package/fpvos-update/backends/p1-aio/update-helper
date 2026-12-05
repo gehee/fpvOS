@@ -13,6 +13,14 @@ stop_services() {
         [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" stop >/dev/null 2>&1 || :
     done
 }
+# A refused "stock" or "loader" leaves this system running: start again, in
+# reverse order, what was stopped for it, so the air unit does not stay off
+# the air until a power cycle. Quiet, as stop_services is.
+restart_services() {
+    for s in S43factory S45settings S60kestrel-air; do
+        [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" start >/dev/null 2>&1 || :
+    done
+}
 # No filesystem from the NOR may be mounted while it is written.
 check_mounts() {
     awk '
@@ -37,7 +45,7 @@ case "${1:-}" in
         ;;
     stock)
         stop_services
-        exec /usr/sbin/fpvos-update nand stock
+        /usr/sbin/fpvos-update nand stock || { rc=$?; restart_services; exit "$rc"; }
         ;;
     reboot)
         sync
@@ -48,7 +56,7 @@ case "${1:-}" in
     loader-ready) : ;;
     loader)
         stop_services
-        exec /usr/sbin/fpvos-update nand loader
+        /usr/sbin/fpvos-update nand loader || { rc=$?; restart_services; exit "$rc"; }
         ;;
     *) exit 2 ;;
 esac

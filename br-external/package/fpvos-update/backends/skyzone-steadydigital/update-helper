@@ -14,6 +14,15 @@ check_mounts() {
       ($1 == "/dev/root" || $1 == "/dev/ubiblock0_0") && $2 == "/" && $3 == "squashfs" && $4 ~ /(^|,)ro(,|$)/ { next }
       { print "flash in use: " $1 " on " $2; bad=1 } END { exit bad }' "$mounts" >&2
 }
+# A refused "stock" or "clean" request leaves this system the one that
+# boots: start again, in reverse order, what was stopped for it, so the unit
+# does not stay dark until a power cycle. Quiet: the receiver reports the first line said
+# here as the reason, which is the refusal's.
+restart_services() {
+    for s in S45ar9311-sd S46kestrel-state S60kestrel-gnd; do
+        [ ! -x "/etc/init.d/$s" ] || "/etc/init.d/$s" start >/dev/null 2>&1 || :
+    done
+}
 quiesce() {
     # The receiver (kestrel-native's S60kestrel-gnd) first, its runtime squashfs
     # unmounted; then SD, so nothing holds persistent storage.
@@ -33,7 +42,7 @@ case "${1:-}" in
     clean)
         if [ -f /etc/fpvos-installed-sha256 ] && [ ! -f /run/fpvos-clean-boot ]; then
             quiesce
-            /usr/sbin/fpvos-update nand clean
+            /usr/sbin/fpvos-update nand clean || { rc=$?; restart_services; exit "$rc"; }
             exit 10
         fi
         quiesce
@@ -54,7 +63,7 @@ case "${1:-}" in
         ;;
     stock)
         quiesce
-        /usr/sbin/fpvos-update nand stock
+        /usr/sbin/fpvos-update nand stock || { rc=$?; restart_services; exit "$rc"; }
         ;;
     bridge|normal)
         # fpvOS_usb's USB modes; bridge is kept across reboots (S61fpvos-usb),
