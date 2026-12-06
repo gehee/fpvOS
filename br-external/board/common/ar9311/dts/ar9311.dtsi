@@ -227,6 +227,14 @@
 			status = "disabled";
 		};
 
+		pwm1: pwm@1002000 {
+			compatible = "artosyn,ar9301-pwm";
+			reg = <0 0x01002000 0 0x2000>;
+			clocks = <&clk150m>;
+			#pwm-cells = <2>;
+			status = "disabled";
+		};
+
 		spi1: spi@1102000 {
 			compatible = "snps,dw-apb-ssi";
 			reg = <0 0x01102000 0 0x2000>;
