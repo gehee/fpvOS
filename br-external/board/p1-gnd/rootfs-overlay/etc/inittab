@@ -16,7 +16,8 @@
 ::sysinit:/etc/init.d/S46kestrel-state start
 ::sysinit:/etc/init.d/S50dropbear start
 ::sysinit:/etc/init.d/S43factory start
-::sysinit:/etc/init.d/S44ar9311-radio start
+::sysinit:/bin/touch /run/ar9311-radio.loading
+::sysinit:/bin/sh -c '(/etc/init.d/S44ar9311-radio start; rc=$?; rm -f /run/ar9311-radio.loading; [ "$rc" -eq 0 ] || /etc/init.d/S60kestrel-gnd restart) &'
 ::sysinit:/etc/init.d/S45ar9311-sd start
 ::sysinit:/usr/sbin/ar9311-media-start
 ::sysinit:/etc/init.d/S60kestrel-gnd start

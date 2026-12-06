@@ -22,9 +22,9 @@ host=1b00000.mmc
 pwrseq=/sys/bus/platform/drivers/ar9311-radio-pwrseq
 wait_ready() {
 	i=0
-	while [ "$i" -lt 20 ]; do
+	while [ "$i" -lt 200 ]; do
 		[ -c /dev/arlink0 ] && return 0
-		sleep 1
+		sleep 0.1
 		i=$((i + 1))
 	done
 	return 1

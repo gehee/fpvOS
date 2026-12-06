@@ -1,6 +1,8 @@
 # Keep menus available when radio provisioning or decoder firmware is absent.
 KESTREL_NATIVE_NO_RADIO=1
-if [ -c /dev/arlink0 ] && [ -c /dev/video0 ]; then
+# The radio may still be loading in the background from sysinit;
+# kestrel-gnd retries /dev/arlink0 until it is ready.
+if { [ -c /dev/arlink0 ] || [ -e /run/ar9311-radio.loading ]; } && [ -c /dev/video0 ]; then
     KESTREL_NATIVE_NO_RADIO=0
 fi
 # The goggles' panel has a backlight; the Nano VRX's HDMI output and the
