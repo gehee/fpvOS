@@ -1,5 +1,5 @@
 # The release's source tarball (an asset of the release, made by git archive of the tag)
-sha256  cacabbacf93a780ea25a0f608214bafaecb2af5bdbe8043eb70eccaea994bcbe  analogascention-0.1.0-beta3.tar.gz
+sha256  813ff399687cbddb50c2ee94148441798bcca148b624f0ccbdd095018f7b047d  analogascention-0.1.0-beta4.tar.gz
 # Licence files
 sha256  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  LICENSE
 sha256  13831d02389d917d22fcfa6c79f98f8acbf61d230add0e73a4d4dc5f3bfb9e56  ui/font/OFL-ChakraPetch.txt

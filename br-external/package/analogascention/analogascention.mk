@@ -15,7 +15,7 @@
 # To build a local checkout instead, without any download:
 # ANALOGASCENTION_OVERRIDE_SRCDIR=/path/to/AnalogAscention (in local.mk or on the
 # make command line); its firmware/open8030-analog.patch is the one built.
-ANALOGASCENTION_VERSION ?= 0.1.0-beta3
+ANALOGASCENTION_VERSION ?= 0.1.0-beta4
 ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention/releases/download/v$(ANALOGASCENTION_VERSION)
 ANALOGASCENTION_LICENSE = GPL-3.0-or-later, GPL-2.0-or-later (radio link client), OFL-1.1 (font), MIT or Public Domain (stb_truetype)
 ANALOGASCENTION_LICENSE_FILES = LICENSE ui/font/OFL-ChakraPetch.txt ui/third_party/LICENSE-stb.txt
