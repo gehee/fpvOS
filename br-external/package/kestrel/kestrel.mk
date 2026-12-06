@@ -28,13 +28,13 @@
 #                              opt-in only. Releases are tags, not a branch
 #   KESTREL_SITE=<url>         a fork or a mirror
 #   KESTREL_OVERRIDE_SRCDIR=   a local checkout; the download is skipped
-KESTREL_SITE ?= https://github.com/gehee/kestrel-gnd.git
+KESTREL_SITE ?= https://github.com/mh1412/kestrel-gnd.git
 KESTREL_SITE_METHOD = git
 KESTREL_LICENSE = GPL-3.0
 KESTREL_LICENSE_FILES = LICENSE
 
 # The pin. Written by scripts/release.sh at release time - a tag from then on.
-KESTREL_PIN = 73df1622f8c342943a08a982b2f457bd351aca3a
+KESTREL_PIN = e84aa743a3627b2083af4c63e4570eb7b85994d6
 
 # Precedence: an explicit KESTREL_VERSION, then a requested branch, then the pin.
 ifeq ($(origin KESTREL_VERSION),undefined)
