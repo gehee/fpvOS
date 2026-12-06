@@ -275,6 +275,9 @@
 
 &watchdog { status = "okay"; };
 
+/* Beeper: second PWM controller, channel 0 (260 us period, 50% duty). */
+&pwm1 { status = "okay"; };
+
 /* The supply (RX SUPPLY): SAR ADC channel 1 through a 100k/5.1k divider, as
  * stock reads it (arlink_fpv 2.0.8 hamingVrxGndGetVoltage: in_voltage1_input
  * / 0.048525). Through the ADC's own driver, which the keypad's channel 0
