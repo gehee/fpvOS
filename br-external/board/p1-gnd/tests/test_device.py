@@ -162,6 +162,19 @@ class Trees(unittest.TestCase):
         for line in ('CONFIG_RESET_CONTROLLER=y', 'CONFIG_RESET_ARTOSYN_PERIPH=y'):
             self.assertIn(line + '\n', config)
 
+    def test_every_unit_has_its_beeper_and_supply_the_recovery_neither(self):
+        # Stock sets up the beeper (pwm1, channel 0) and reads the supply
+        # (SAR ADC channel 1, vin_hwmon) on every P1 ground unit; the RAM
+        # recovery tree, for any of them, drives neither.
+        for tree in self.TREES:
+            text = (self.BOARDS / tree).read_text()
+            unit = tree in self.UNITS
+            self.assertEqual('&pwm1 { status = "okay"; };' in text, unit, tree)
+            self.assertEqual('vin_hwmon' in text, unit, tree)
+        shared = (self.BOARDS / 'common/ar9311/dts/ar9311.dtsi').read_text()
+        pwm1 = shared.split('pwm1: pwm@1002000 {', 1)[1].split('};', 1)[0]
+        self.assertIn('status = "disabled";', pwm1)
+
     def test_the_goggles_pro_tree_drives_its_bridge_not_the_goggles_panel(self):
         text = (self.BOARDS / 'p1-gnd/dts/betafpv-p1-goggle-pro.dts').read_text()
         self.assertIn('compatible = "betafpv,vr04-pro-display";\n\t\treg = <0x57>;', text)
