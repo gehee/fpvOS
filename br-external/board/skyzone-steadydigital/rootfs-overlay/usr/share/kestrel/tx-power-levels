@@ -2,5 +2,7 @@
 # kestrel-gnd at start (system/gnd/uplink_power.hpp): "mW:dBm", one per fixed
 # level. AUTO takes its level's; a level left out takes the highest listed
 # under it. Held armed or not, as stock holds it.
-# SteadyDigital: the Ascent VRX's levels; its own stock levels not checked.
-25:11,100:17,150:19,200:20,316:22,400:23,500:24
+# SteadyDigital: the P1 ground units' levels, never above 23 dBm - its own
+# stock levels are not known, and its radio runs on the VRX Pro's
+# calibration, not one of its own.
+25:14,100:20,150:22,200:23,316:23,400:23,500:23
