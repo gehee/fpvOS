@@ -142,6 +142,26 @@ class Trees(unittest.TestCase):
         spi = shared.split('spi1: spi@1102000 {', 1)[1].split('};', 1)[0]
         self.assertIn('status = "disabled";', spi)
 
+    def test_every_i2c_controller_is_reset_as_it_is_probed(self):
+        """Stock resets each I2C controller at probe; a VR04 HD Pro's I2C0 timed out without (issue #29)."""
+        common = self.BOARDS / 'common/ar9311'
+        found = {}
+        for tree in sorted(self.BOARDS.glob('*/dts/*.dts')) + [common / 'dts/ar9311.dtsi']:
+            for base, body in re.findall(r'i2c@([0-9a-f]+) \{\n(.*?)\n\t+\};', tree.read_text(), re.S):
+                if 'snps,designware-i2c' in body:
+                    found[int(base, 16)] = re.search(r'resets = <&periph_reset (\d+)>;', body)
+        self.assertIn(0x1200000, found)
+        for base, reset in found.items():
+            # the vendor trees' numbers: 0x10 for the controller at 0x01200000, one more each 0x2000
+            self.assertIsNotNone(reset, hex(base))
+            self.assertEqual(int(reset.group(1)), 16 + (base - 0x1200000) // 0x2000, hex(base))
+        shared = (common / 'dts/ar9311.dtsi').read_text()
+        self.assertIn('compatible = "artosyn,ar9311-periph-reset";\n\t\t\treg = <0 0x01a00000 0 4>;', shared)
+        # every AR9311 kernel has the driver, or its I2C controllers would wait for it
+        config = (common / 'linux.defconfig').read_text()
+        for line in ('CONFIG_RESET_CONTROLLER=y', 'CONFIG_RESET_ARTOSYN_PERIPH=y'):
+            self.assertIn(line + '\n', config)
+
     def test_the_goggles_pro_tree_drives_its_bridge_not_the_goggles_panel(self):
         text = (self.BOARDS / 'p1-gnd/dts/betafpv-p1-goggle-pro.dts').read_text()
         self.assertIn('compatible = "betafpv,vr04-pro-display";\n\t\treg = <0x57>;', text)
