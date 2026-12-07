@@ -1,0 +1,8 @@
+# The receiver's own TX power for each TX Power level, read-only, by
+# kestrel-gnd at start (system/gnd/uplink_power.hpp): "mW:dBm", one per fixed
+# level. AUTO takes its level's; a level left out takes the highest listed
+# under it. Held armed or not, as stock holds it.
+# BETAFPV P1 ground units: the label's dBm, never above 23 - stock's P1 app
+# sends its radio the dBm it asks the air unit (14 / 20 / 22, 23 in 1.0.44),
+# inside its pwr_range [5, 23].
+25:14,100:20,150:22,200:23,316:23,400:23,500:23
