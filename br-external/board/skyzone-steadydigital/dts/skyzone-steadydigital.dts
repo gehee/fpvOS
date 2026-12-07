@@ -290,6 +290,7 @@
 		reg = <0 0x01208000 0 0x2000>;
 		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&clk150m>;
+		resets = <&periph_reset 20>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		clock-frequency = <400000>;

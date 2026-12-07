@@ -1,0 +1,148 @@
+From: fpvOS contributors
+Subject: [PATCH] reset: add the Artosyn AR9301/AR9311 peripheral reset
+
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -22,6 +22,15 @@
+ 	  This option enables support for the external reset functions for
+ 	  peripheral PHYs on the Altera Arria10 System Resource Chip.
+ 
++config RESET_ARTOSYN_PERIPH
++	bool "Artosyn AR9301/AR9311 peripheral reset"
++	depends on OF && (ARM64 || COMPILE_TEST)
++	help
++	  This enables the peripheral soft reset of the Artosyn AR9301 and
++	  AR9311 SoCs: one register with a bit per controller, used for
++	  the I2C controllers, which the vendor's kernel resets as it
++	  probes them.
++
+ config RESET_ASPEED
+ 	tristate "ASPEED Reset Driver"
+ 	depends on ARCH_ASPEED || COMPILE_TEST
+--- a/drivers/reset/Makefile
++++ b/drivers/reset/Makefile
+@@ -6,6 +6,7 @@
+ obj-y += sti/
+ obj-y += tegra/
+ obj-$(CONFIG_RESET_A10SR) += reset-a10sr.o
++obj-$(CONFIG_RESET_ARTOSYN_PERIPH) += reset-artosyn-periph.o
+ obj-$(CONFIG_RESET_ASPEED) += reset-aspeed.o
+ obj-$(CONFIG_RESET_ATH79) += reset-ath79.o
+ obj-$(CONFIG_RESET_AXS10X) += reset-axs10x.o
+--- /dev/null
++++ b/drivers/reset/reset-artosyn-periph.c
+@@ -0,0 +1,114 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Artosyn AR9301/AR9311 peripheral soft reset: one register, a bit per
++ * controller (the I2C controllers 0 to 4 are bits 16 to 20, as the vendor's
++ * device trees number them). Writing a bit to 0 resets its controller, and
++ * the hardware sets the bit again when the reset is over.
++ *
++ * The vendor's kernel resets each I2C controller as it probes it. Without
++ * that, I2C0 on one BETAFPV VR04 HD Pro timed out on every message, and
++ * this sequence brought it back (fpvOS issue #29).
++ */
++#include <linux/bits.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/mod_devicetable.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/reset-controller.h>
++
++#define AR_PERIPH_RESET_LINES		32
++#define AR_PERIPH_RESET_TIMEOUT_US	1000
++
++struct ar_periph_reset {
++	struct reset_controller_dev rcdev;
++	void __iomem *reg;
++	struct mutex lock;	/* one reset at a time: the register is shared */
++};
++
++/*
++ * Never an error: a line that does not come back by itself is released here
++ * with a warning, so its controller is probed out of reset either way.
++ */
++static int ar_periph_reset_pulse(struct reset_controller_dev *rcdev,
++				 unsigned long id)
++{
++	struct ar_periph_reset *priv =
++		container_of(rcdev, struct ar_periph_reset, rcdev);
++	u32 val;
++
++	mutex_lock(&priv->lock);
++	writel(readl(priv->reg) & ~BIT(id), priv->reg);
++	if (readl_poll_timeout(priv->reg, val, val & BIT(id), 10,
++			       AR_PERIPH_RESET_TIMEOUT_US)) {
++		writel(readl(priv->reg) | BIT(id), priv->reg);
++		dev_warn(rcdev->dev, "reset %lu did not release itself\n", id);
++	}
++	mutex_unlock(&priv->lock);
++
++	return 0;
++}
++
++static int ar_periph_reset_status(struct reset_controller_dev *rcdev,
++				  unsigned long id)
++{
++	struct ar_periph_reset *priv =
++		container_of(rcdev, struct ar_periph_reset, rcdev);
++
++	return !(readl(priv->reg) & BIT(id));
++}
++
++/*
++ * A line releases itself, so there is nothing to hold: "deassert" is the
++ * whole reset, which is what a driver that deasserts at probe (the
++ * DesignWare I2C one) is after. No assert.
++ */
++static const struct reset_control_ops ar_periph_reset_ops = {
++	.reset = ar_periph_reset_pulse,
++	.deassert = ar_periph_reset_pulse,
++	.status = ar_periph_reset_status,
++};
++
++static int ar_periph_reset_probe(struct platform_device *pdev)
++{
++	struct ar_periph_reset *priv;
++
++	priv = devm_kzalloc(&pdev->dev, sizeof(*priv), GFP_KERNEL);
++	if (!priv)
++		return -ENOMEM;
++
++	priv->reg = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(priv->reg))
++		return PTR_ERR(priv->reg);
++
++	mutex_init(&priv->lock);
++	priv->rcdev.owner = THIS_MODULE;
++	priv->rcdev.dev = &pdev->dev;
++	priv->rcdev.of_node = pdev->dev.of_node;
++	priv->rcdev.ops = &ar_periph_reset_ops;
++	priv->rcdev.nr_resets = AR_PERIPH_RESET_LINES;
++
++	return devm_reset_controller_register(&pdev->dev, &priv->rcdev);
++}
++
++static const struct of_device_id ar_periph_reset_of_match[] = {
++	{ .compatible = "artosyn,ar9311-periph-reset" },
++	{ }
++};
++
++static struct platform_driver ar_periph_reset_driver = {
++	.probe = ar_periph_reset_probe,
++	.driver = {
++		.name = "artosyn-periph-reset",
++		.of_match_table = ar_periph_reset_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++
++/* Before the I2C controllers (subsys_initcall), which wait for it. */
++static int __init ar_periph_reset_init(void)
++{
++	return platform_driver_register(&ar_periph_reset_driver);
++}
++postcore_initcall(ar_periph_reset_init);
