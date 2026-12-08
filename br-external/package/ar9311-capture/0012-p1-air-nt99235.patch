@@ -1,0 +1,203 @@
+From: fpvOS developers
+Subject: [PATCH] media: NT99235 on the P1 Air shared camera node
+
+The P1 Air carries an SC231AI at 0x30 or an NT99235 at 0x1a behind one
+camera node. nt99235 addresses its sensor at 0x1a through a secondary
+client when the node is elsewhere, reports the 148.5 MHz 1080p60 pixel
+rate with read-only HBLANK/VBLANK so line and frame timing can be read
+from the subdevice, and ar-csi2 can leave the board's measured IPI timing
+(the SC231AI's) for its defaults (the NT99235's).
+
+--- a/overlay/drivers/media/artosyn/ar-csi2.c
++++ b/overlay/drivers/media/artosyn/ar-csi2.c
+@@ -876,6 +876,14 @@
+ 	return 0;
+ }
+ 
++/* fpvOS: the board's measured IPI timing is its usual sensor's (P1 Air:
++ * SC231AI). Loaded with dt_ipi_timing=0 for its other sensor (NT99235), the
++ * receiver keeps the defaults above, which are the NT99235's.
++ */
++static bool dt_ipi_timing = true;
++module_param(dt_ipi_timing, bool, 0444);
++MODULE_PARM_DESC(dt_ipi_timing, "use the device tree's artosyn,ipi-timing (default 1)");
++
+ static int ar_csi2_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -889,7 +897,7 @@
+ 	csi2->ipi_timing[0] = AR_CSI_IPI_HSA_TIME;
+ 	csi2->ipi_timing[1] = AR_CSI_IPI_HBP_TIME;
+ 	csi2->ipi_timing[2] = AR_CSI_IPI_HSD_TIME;
+-	if (of_find_property(dev->of_node, "artosyn,ipi-timing", NULL)) {
++	if (dt_ipi_timing && of_find_property(dev->of_node, "artosyn,ipi-timing", NULL)) {
+ 		if (of_property_read_u32_array(dev->of_node, "artosyn,ipi-timing",
+ 					      csi2->ipi_timing, 3))
+ 			return -EINVAL;
+--- a/overlay/drivers/media/artosyn/nt99235.c
++++ b/overlay/drivers/media/artosyn/nt99235.c
+@@ -43,6 +43,7 @@
+ #define NT99235_REG_MODEL_ID_HI		0x0000
+ #define NT99235_REG_MODEL_ID_LO		0x0001
+ #define NT99235_MODEL_ID		0x9235
++#define NT99235_I2C_ADDR		0x1a
+ 
+ /* SMIA-standard controls used outside the opaque mode tables. */
+ #define NT99235_REG_MODE_SELECT		0x0100
+@@ -540,7 +541,15 @@
+  * 1100 with the frame length tracking the frame rate (1125 at 60 fps, 562 at
+  * 120, 752 at 90), giving 74.25 Mpixel/s.
+  */
+-#define NT99235_PIXEL_RATE		74250000ULL
++/*
++ * fpvOS: reported as the full 148.5 MHz of 1080p60 timing (2200 pixels a line,
++ * the 1100 above counting pixel pairs), so that HBLANK is a line's pixels past
++ * the active width and (width + HBLANK) / PIXEL_RATE is the line time, 14.8 us,
++ * as readers of the subdevice compute it. Nothing in the capture chain sizes
++ * itself from this rate (the receiver uses LINK_FREQ).
++ */
++#define NT99235_PIXEL_RATE		148500000ULL
++#define NT99235_LINE_PIXELS		2200
+ 
+ /* Per-lane DDR clock, half the serial bit rate. The vendor sensor library
+  * libsns_nt99235.so carries the per-lane serial rate as a literal in each mode
+@@ -580,7 +589,15 @@
+ 	struct v4l2_ctrl *link_freq;
+ 	struct v4l2_ctrl *exposure;
+ 	struct v4l2_ctrl *again;
++	struct v4l2_ctrl *hblank;
++	struct v4l2_ctrl *vblank;
+ 
++	/* fpvOS: the sensor's own address when the device tree node is shared
++	 * with another sensor at another address (P1 Air: one camera node at
++	 * 0x30, SC231AI or NT99235 behind it). NULL when the node is at 0x1a.
++	 */
++	struct i2c_client *io;
++
+ 	const struct nt99235_mode *mode;
+ };
+ 
+@@ -594,9 +611,14 @@
+  * The sensor uses 16-bit register addressing, which the SMBus helpers cannot
+  * express, so every access is a raw 3-byte i2c message.
+  */
++static struct i2c_client *nt99235_client(struct nt99235 *nt99235)
++{
++	return nt99235->io ? nt99235->io : v4l2_get_subdevdata(&nt99235->sd);
++}
++
+ static int nt99235_write(struct nt99235 *nt99235, u16 address, u8 value)
+ {
+-	struct i2c_client *client = v4l2_get_subdevdata(&nt99235->sd);
++	struct i2c_client *client = nt99235_client(nt99235);
+ 	u8 buf[3] = { address >> 8, address & 0xff, value };
+ 
+ 	int ret = i2c_master_send(client, buf, sizeof(buf));
+@@ -613,7 +635,7 @@
+ /* nt99235_read - read one 8-bit value from a 16-bit register address. */
+ static int nt99235_read(struct nt99235 *nt99235, u16 address, u8 *value)
+ {
+-	struct i2c_client *client = v4l2_get_subdevdata(&nt99235->sd);
++	struct i2c_client *client = nt99235_client(nt99235);
+ 	u8 addr_buf[2] = { address >> 8, address & 0xff };
+ 	struct i2c_msg msgs[2] = {
+ 		{
+@@ -1187,6 +1209,19 @@
+ 		if (nt99235->link_freq)
+ 			__v4l2_ctrl_s_ctrl(nt99235->link_freq,
+ 					   NT99235_LINK_FREQ_INDEX(mode->lanes));
++		if (nt99235->hblank)
++			__v4l2_ctrl_modify_range(nt99235->hblank,
++				NT99235_LINE_PIXELS - mode->width,
++				NT99235_LINE_PIXELS - mode->width, 1,
++				NT99235_LINE_PIXELS - mode->width);
++		if (nt99235->vblank)
++			__v4l2_ctrl_modify_range(nt99235->vblank,
++				mode->vts - mode->height, mode->vts - mode->height,
++				1, mode->vts - mode->height);
++		if (nt99235->exposure)
++			__v4l2_ctrl_modify_range(nt99235->exposure,
++				NT99235_EXPOSURE_MIN, mode->vts - 2, 1,
++				min_t(u32, nt99235->exposure->val, mode->vts - 2));
+ 	}
+ 
+ 	return 0;
+@@ -1333,7 +1368,7 @@
+ 	struct v4l2_ctrl_handler *handler = &nt99235->ctrl_handler;
+ 	struct v4l2_ctrl *pixel_rate;
+ 
+-	int ret = v4l2_ctrl_handler_init(handler, 4);
++	int ret = v4l2_ctrl_handler_init(handler, 6);
+ 
+ 	if (ret)
+ 		return ret;
+@@ -1353,6 +1388,20 @@
+ 	if (pixel_rate)
+ 		pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
++	/* fpvOS: the mode's blanking, read-only, for line and frame timing. */
++	nt99235->hblank = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_HBLANK,
++		NT99235_LINE_PIXELS - nt99235->mode->width,
++		NT99235_LINE_PIXELS - nt99235->mode->width, 1,
++		NT99235_LINE_PIXELS - nt99235->mode->width);
++	if (nt99235->hblank)
++		nt99235->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	nt99235->vblank = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_VBLANK,
++		nt99235->mode->vts - nt99235->mode->height,
++		nt99235->mode->vts - nt99235->mode->height, 1,
++		nt99235->mode->vts - nt99235->mode->height);
++	if (nt99235->vblank)
++		nt99235->vblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++
+ 	/*
+ 	 * Writable, unlike the two above. Nothing else sets exposure or gain on
+ 	 * this stack: the vendor drives them from its 3A layer, which does not
+@@ -1418,6 +1467,17 @@
+ 				nt99235->num_data_lanes);
+ 			return -EINVAL;
+ 		}
++	}
++
++	/* fpvOS: a node shared with a sensor at another address. */
++	if (client->addr != NT99235_I2C_ADDR) {
++		nt99235->io = devm_i2c_new_dummy_device(dev, client->adapter,
++							NT99235_I2C_ADDR);
++		if (IS_ERR(nt99235->io))
++			return dev_err_probe(dev, PTR_ERR(nt99235->io),
++					     "no i2c client at 0x%02x\n",
++					     NT99235_I2C_ADDR);
++		dev_info(dev, "sensor addressed at 0x%02x\n", NT99235_I2C_ADDR);
+ 	}
+ 
+ 	nt99235->mclk = devm_clk_get(dev, "mclk");
+--- a/overlay/drivers/media/artosyn/ar-isp-main.c
++++ b/overlay/drivers/media/artosyn/ar-isp-main.c
+@@ -843,15 +843,19 @@
+ 		       isp->base + 0x082c);
+ 		val = readl(isp->base + 0x0858);
+ 		writel((val & ~3U) | 2, isp->base + 0x0858);
+-		/* Both DRC table lengths are required on a cold ISP. */
+-		writel(0x100, isp->base + 0x0064);
+-		writel(0x100, isp->base + 0x0068);
+-		writel(0x1001e, isp->base + AR_ISP_TABLE_COMMIT);
+-		/* This is a command register, not a documented completion flag.
+-		 * Some cold starts retain the written value while frames continue.
+-		 */
+-		readl(isp->base + AR_ISP_TABLE_COMMIT);
+-	}
++	}
++	/* Both DRC table lengths are required on a cold ISP, whatever the
++	 * sensor: the replay's reference (an NT99235) only ever ran on an ISP
++	 * its vendor firmware had already set, and on a cold P1 Air its picture
++	 * came out white without them.
++	 */
++	writel(0x100, isp->base + 0x0064);
++	writel(0x100, isp->base + 0x0068);
++	writel(0x1001e, isp->base + AR_ISP_TABLE_COMMIT);
++	/* This is a command register, not a documented completion flag.
++	 * Some cold starts retain the written value while frames continue.
++	 */
++	readl(isp->base + AR_ISP_TABLE_COMMIT);
+ 
+ 
+ 	return 0;

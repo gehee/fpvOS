@@ -1,0 +1,82 @@
+From: fpvOS developers
+Subject: [PATCH] ml-aed: the NT99235 again, beside the SC231AI
+
+The P1 Air has either sensor. Tell them apart by their controls when the
+sensor mode is read: without a digital gain (ml-kernel nt99235), drive
+exposure and the analogue gain code (ae_sensor_gain_code, as upstream
+did), with the gain ceiling of that code.
+
+--- a/ml-aed/ml-aed.c
++++ b/ml-aed/ml-aed.c
+@@ -151,10 +151,20 @@
+ }
+ 
+ /*
++ * fpvOS: which of the P1 Air's sensors this is, from its controls (ae_sensor_mode):
++ * the SC231AI has a digital gain, the NT99235 (ml-kernel's nt99235) an analogue
++ * gain code alone, ae_sensor_gain_code's, as upstream ml-aed drove it.
++ */
++static int sensor_gain_code;
++
++/*
+  * fpvOS: the most gain the sensor has, analog times digital, in Q8.
+  */
+ static uint32_t ae_gain_q8_max(void)
+ {
++    if (sensor_gain_code) {
++        return (256u << (0x5f >> 4)) * (16 + (0x5f & 0xf)) / 16;
++    }
+     return (uint32_t)((uint64_t)analog[sizeof(analog) / sizeof(analog[0]) - 1] *
+                       digital[sizeof(digital) / sizeof(digital[0]) - 1] / 1024 / 4);
+ }
+@@ -214,10 +224,14 @@
+     struct v4l2_ext_control c[2] = { { .id = V4L2_CID_PIXEL_RATE }, { .id = V4L2_CID_HBLANK } };
+     struct v4l2_ext_controls cs = { .which = V4L2_CTRL_WHICH_CUR_VAL, .count = 2, .controls = c };
+     struct v4l2_queryctrl q = { .id = V4L2_CID_EXPOSURE };
++    struct v4l2_queryctrl dq = { .id = V4L2_CID_DIGITAL_GAIN };
+     int ok = !ioctl(fd, VIDIOC_SUBDEV_G_FMT, &f) && !ioctl(fd, VIDIOC_G_EXT_CTRLS, &cs) &&
+              !ioctl(fd, VIDIOC_QUERYCTRL, &q) && c[0].value64 > 0 && c[1].value >= 0 &&
+              q.maximum > 0;
+     int e = errno;
++    if (ok) {
++        sensor_gain_code = ioctl(fd, VIDIOC_QUERYCTRL, &dq) != 0;
++    }
+     close(fd);
+     if (!ok) {
+         return -e;
+@@ -228,8 +242,9 @@
+                                         (uint64_t)c[0].value64 / 2) / (uint64_t)c[0].value64);
+     }
+     opts->exp_max = (unsigned int)q.maximum;
+-    printf("ml-aed: sensor %ux%u, line %u ns, exposure up to %u lines\n",
+-           f.format.width, f.format.height, opts->line_ns, opts->exp_max);
++    printf("ml-aed: sensor %ux%u, line %u ns, exposure up to %u lines, %s\n",
++           f.format.width, f.format.height, opts->line_ns, opts->exp_max,
++           sensor_gain_code ? "analogue gain code (NT99235)" : "analogue and digital gain (SC231AI)");
+     fflush(stdout);
+     return 0;
+ }
+@@ -333,15 +348,19 @@
+     }
+ 
+     unsigned int ai=0, di=0;
+-    while(ai+1<sizeof(analog)/sizeof(analog[0]) && analog[ai+1]<=gain_q8*4U) ai++;
+-    unsigned int residual = (unsigned long long)gain_q8 * 4096 / analog[ai];
+-    while(di+1<sizeof(digital)/sizeof(digital[0]) && digital[di+1]<=residual) di++;
++    if (sensor_gain_code) {
++        ai = ae_sensor_gain_code(gain_q8);
++    } else {
++        while(ai+1<sizeof(analog)/sizeof(analog[0]) && analog[ai+1]<=gain_q8*4U) ai++;
++        unsigned int residual = (unsigned long long)gain_q8 * 4096 / analog[ai];
++        while(di+1<sizeof(digital)/sizeof(digital[0]) && digital[di+1]<=residual) di++;
++    }
+     if (opts->exp_max ? lines > opts->exp_max : lines > 1114) lines = opts->exp_max ? opts->exp_max : 1114;
+     int sensor=open(opts->sensor_device,O_RDWR|O_CLOEXEC);
+     if(sensor<0) return -errno;
+     struct v4l2_ext_control controls[3]={{.id=V4L2_CID_EXPOSURE,.value=lines},
+       {.id=V4L2_CID_ANALOGUE_GAIN,.value=ai},{.id=V4L2_CID_DIGITAL_GAIN,.value=di}};
+-    struct v4l2_ext_controls cs={.count=3,.controls=controls};
++    struct v4l2_ext_controls cs={.count=sensor_gain_code ? 2 : 3,.controls=controls};
+     ret=ioctl(sensor,VIDIOC_S_EXT_CTRLS,&cs) ? -errno : 0;
+     close(sensor);
+     if(ret) return ret;

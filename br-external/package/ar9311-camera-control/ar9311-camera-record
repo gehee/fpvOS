@@ -10,7 +10,7 @@ output=$1
 frames=${2:-600}
 case "$frames" in ''|*[!0-9]*) exit 2;; esac
 [ "$frames" -ge 1 ] && [ "$frames" -le 36000 ] || exit 2
-. /etc/default/ar9311-camera
+if [ -r /usr/lib/ar9311-camera-env ]; then . /usr/lib/ar9311-camera-env; else . /etc/default/ar9311-camera; fi
 : "${SENSOR_MODULE:?}" "${SENSOR_NAME:?}" "${TUNING:?}" "${WB_RED:?}" "${WB_BLUE:?}"
 for gain in "$WB_RED" "$WB_BLUE"; do
     case "$gain" in ''|*[!0-9]*) exit 2;; esac

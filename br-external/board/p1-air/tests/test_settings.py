@@ -153,7 +153,7 @@ fi
         (self.root/'proc').mkdir(exist_ok=True)
         (self.root/'proc/mounts').write_text(mounts)
         text = text.replace('/etc/default/kestrel-air', str(config))
-        text = text.replace('/etc/default/ar9311-camera', str(camera))
+        text = text.replace('/usr/lib/ar9311-camera-env', str(camera))
         text = text.replace('/proc/mounts', str(self.root/'proc/mounts'))
         text = text.replace('/dev/kmsg', str(self.root/'kmsg'))
         launcher = self.root/'launcher'

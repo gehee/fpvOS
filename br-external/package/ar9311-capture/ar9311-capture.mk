@@ -14,10 +14,11 @@ define AR9311_CAPTURE_PREPARE_MODULE
 	mkdir -p $(@D)/fpvos-capture
 	cp -a $(@D)/overlay/drivers/media/artosyn/*.h \
 		$(@D)/overlay/drivers/media/artosyn/ar-*.c \
+		$(@D)/overlay/drivers/media/artosyn/nt99235.c \
 		$(@D)/overlay/drivers/media/artosyn/vendor-tables $(@D)/fpvos-capture/
 	cp $(@D)/overlay/drivers/clk/clk-ar9311-cgu.c $(@D)/fpvos-capture/
 	printf '%s\n' \
-		'obj-m += ar-csi2.o ar-vif.o ar-isp.o ar-cvisp.o clk-ar9311-cgu.o' \
+		'obj-m += ar-csi2.o ar-vif.o ar-isp.o ar-cvisp.o clk-ar9311-cgu.o nt99235.o' \
 		'ar-isp-y := ar-isp-main.o ar-isp-tables.o' > $(@D)/fpvos-capture/Kbuild
 endef
 AR9311_CAPTURE_POST_PATCH_HOOKS += AR9311_CAPTURE_PREPARE_MODULE
