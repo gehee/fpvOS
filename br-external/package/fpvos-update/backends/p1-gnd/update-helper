@@ -38,7 +38,6 @@ case "${1:-}" in
         work=$(mktemp -d /run/fpvos-update/verify.XXXXXX)
         trap 'rm -rf "$work"' EXIT
         /usr/libexec/fpvos-update-verify "$2" "$work"
-        gzip -t "$work/rootfs.cpio.gz"
         ;;
     stock)
         [ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd stop

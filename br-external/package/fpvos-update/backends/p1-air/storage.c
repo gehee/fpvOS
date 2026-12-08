@@ -8,10 +8,12 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/loop.h>
 #include <mtd/mtd-user.h>
 #include <mtd/ubi-user.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -310,6 +312,121 @@ int p1_bundle_read(unsigned bank, const char *destination)
     int rc = out < 0 ? -1 : p1_copy_n(in,out,bytes);
     close(in);
     if (out >= 0) close(out);
+    return rc;
+}
+
+/* The bundle volume, read-only, for a boot that mounts the root where it lies
+ * (*bytes: the volume's size; a dynamic volume does not record how much its
+ * last update wrote). */
+int p1_bundle_open(unsigned bank, uint64_t *bytes, char node[64])
+{
+    int fd = volume(0,bank,0,node);
+    if (fd < 0) return -1;
+    char path[128],text[64];
+    snprintf(path,sizeof(path),"/sys/class/ubi/%s/data_bytes",node+5);
+    if (p1_read(path,text,sizeof(text))) { close(fd); return -1; }
+    *bytes = strtoull(text,NULL,10);
+    return fd;
+}
+
+static int wait_open(const char *path, int flags)
+{
+    for (unsigned attempt = 0; attempt < 50; attempt++) {
+        int fd = open(path,flags|O_CLOEXEC|O_NOFOLLOW);
+        if (fd >= 0 || errno != ENOENT) return fd;
+        usleep(20000);
+    }
+    return -1;
+}
+
+/* A read-only block device over size bytes at offset in the bundle volume
+ * (opened by p1_bundle_open as node): UBI's own block layer (ubiblock) for
+ * the volume, a loop device for the root inside it. The volume cannot be
+ * updated while ubiblock holds it: a boot that fails after this releases it
+ * (p1_root_release), and a clean boot never gets here. As the SteadyDigital. */
+int p1_root_attach(int volume_fd, const char *node, uint64_t offset, uint64_t size, char device[64])
+{
+    struct ubi_blkcreate_req request = {0};
+    char block[64];
+    if (strncmp(node,"/dev/ubi",8) || ioctl(volume_fd,UBI_IOCVOLCRBLK,&request)) return -1;
+    snprintf(block,sizeof(block),"/dev/ubiblock%s",node+8);
+    int in = wait_open(block,O_RDONLY), rc = -1;
+    if (in < 0) return -1;
+    int control = open("/dev/loop-control",O_RDWR|O_CLOEXEC);
+    int number = control < 0 ? -1 : ioctl(control,LOOP_CTL_GET_FREE);
+    if (control >= 0) close(control);
+    if (number >= 0) {
+        snprintf(device,64,"/dev/loop%d",number);
+        int loop = wait_open(device,O_RDONLY);
+        /* No autoclear: it would detach the device when this closes it,
+         * before the recovery mounts it. */
+        struct loop_config config = {.fd=(unsigned)in,
+            .info={.lo_offset=offset,.lo_sizelimit=size,.lo_flags=LO_FLAGS_READ_ONLY}};
+        if (loop >= 0) {
+            rc = ioctl(loop,LOOP_CONFIGURE,&config);
+            close(loop);
+        }
+    }
+    close(in);
+    return rc ? -1 : 0;
+}
+
+/* Whether anything is mounted from a loop or ubiblock device: 1 yes (the
+ * running fpvOS's root, or stock's), 0 no, -1 unknown. */
+static int flash_root_mounted(void)
+{
+    FILE *f = fopen("/proc/mounts","r");
+    if (!f) return -1;
+    char line[2048], device[512];
+    int mounted = 0;
+    while (fgets(line,sizeof(line),f))
+        if (sscanf(line,"%511s",device) == 1 &&
+            (!strncmp(device,"/dev/loop",9) || !strncmp(device,"/dev/ubiblock",13))) mounted = 1;
+    fclose(f);
+    return mounted;
+}
+
+/* Undo p1_root_attach for a root that is not mounted: every loop device over
+ * a ubiblock device, then every ubiblock device. A boot that failed after
+ * attaching must not leave its bundle volume held, or the recovery it falls
+ * to refuses to install on that bank (volume()). Refused while anything is
+ * mounted from either kind of device: never the running root. */
+int p1_root_release(void)
+{
+    if (flash_root_mounted()) {
+        fprintf(stderr,"P1: a root from flash is mounted (or /proc/mounts unreadable); nothing released\n");
+        return -1;
+    }
+    DIR *d = opendir("/sys/block");
+    if (!d) return -1;
+    int rc = 0;
+    struct dirent *e;
+    unsigned a, b;
+    char extra, path[256], text[256];
+    while ((e = readdir(d))) {
+        if (sscanf(e->d_name,"loop%u%c",&a,&extra) != 1) continue;
+        snprintf(path,sizeof(path),"/sys/block/loop%u/loop/backing_file",a);
+        if (p1_read(path,text,sizeof(text)) || strncmp(text,"/dev/ubiblock",13)) continue;
+        snprintf(path,sizeof(path),"/dev/loop%u",a);
+        int fd = open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+        if (fd < 0 || ioctl(fd,LOOP_CLR_FD,0)) rc = -1;
+        if (fd >= 0) close(fd);
+    }
+    rewinddir(d);
+    while ((e = readdir(d))) {
+        if (sscanf(e->d_name,"ubiblock%u_%u%c",&a,&b,&extra) != 2) continue;
+        snprintf(path,sizeof(path),"/dev/ubi%u_%u",a,b);
+        int fd = open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW), removed = 0;
+        /* The loop device lets go of it as its last opener closes. */
+        for (unsigned attempt = 0; fd >= 0 && attempt < 50 && !removed; attempt++) {
+            if (!ioctl(fd,UBI_IOCVOLRMBLK)) removed = 1;
+            else if (errno == EBUSY) usleep(20000);
+            else break;
+        }
+        if (!removed) { fprintf(stderr,"P1: ubiblock%u_%u stays held\n",a,b); rc = -1; }
+        if (fd >= 0) close(fd);
+    }
+    closedir(d);
     return rc;
 }
 

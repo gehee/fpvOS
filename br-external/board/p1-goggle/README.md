@@ -11,8 +11,10 @@ KESTREL_NATIVE_IMAGE="$P1_RUNTIME_SQUASHFS" ./build.sh p1-goggle all
 ```
 
 Artifacts are in `output/p1-goggle/images/`: `Image`,
-`betafpv-p1-goggle.dtb`, `rootfs.cpio.gz`, the guarded `kernel.img`, and
-`fpvos-p1-goggle.fwu`. The bundle uses the board-specific updater backend;
+`betafpv-p1-goggle.dtb`, `rootfs.squashfs` (and `rootfs.cpio.gz` for RAM
+boot), the guarded `kernel.img`, `fpvos-p1-goggle.fwu` and its bridge
+`fpvos-p1-goggle-bridge.fwu`; the root is mounted from flash
+([docs/P1-ROOT-FROM-FLASH.md](../../../docs/P1-ROOT-FROM-FLASH.md)). The bundle uses the board-specific updater backend;
 a graphical flasher target is not registered yet.
 
 The board has 256 MiB DRAM. The initial configuration preserves stock's

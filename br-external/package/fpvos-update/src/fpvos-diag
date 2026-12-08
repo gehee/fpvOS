@@ -47,6 +47,16 @@ for u in /sys/class/ubi/ubi[0-9]*; do
                  *) echo "$(basename "$u") mtd=$(cat "$u/mtd_num" 2>/dev/null) ro=$(cat "$u/ro_mode" 2>/dev/null)";; esac
 done
 
+section "root from flash"
+[ -e /etc/fpvos-nand-boot ] && echo "booted from NAND: yes"
+for b in /sys/block/ubiblock* /sys/block/loop*; do
+    [ -d "$b" ] || continue
+    backing=$(cat "$b/loop/backing_file" 2>/dev/null)
+    case "$b" in */loop*) [ -n "$backing" ] || continue
+        echo "$(basename "$b") over $backing offset=$(cat "$b/loop/offset" 2>/dev/null) size=$(cat "$b/loop/sizelimit" 2>/dev/null)" ;;
+    *) echo "$(basename "$b") size=$(cat "$b/size" 2>/dev/null) sectors" ;; esac
+done
+
 section "mounts"
 cat /proc/mounts
 [ -r /proc/1/mounts ] && ! cmp -s /proc/mounts /proc/1/mounts 2>/dev/null && { echo "--- /proc/1/mounts"; cat /proc/1/mounts; }

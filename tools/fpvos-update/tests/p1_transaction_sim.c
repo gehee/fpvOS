@@ -7,7 +7,8 @@
 #include <stdarg.h>
 
 const struct fpvos_update_board fpvos_board = {
-    .names={"kernel.img","betafpv-p1-air.dtb","rootfs.cpio.gz"},.counts={3,0},.bundle_limits={P1_ROOT_LIMIT+0x800000,512}
+    .names={"kernel.img","betafpv-p1-air.dtb","rootfs.squashfs"},.limits={6291456,61440,P1_ROOT_LIMIT},
+    .counts={3,0},.bundle_limits={P1_ROOT_LIMIT+0x800000,512}
 };
 const struct fpvos_bootstrap_file fpvos_bootstrap_files[] = {
     {"root/usr/share/fpvos-update/boot.sh",(const unsigned char *)"boot",4,0600},
@@ -23,7 +24,10 @@ const size_t fpvos_bootstrap_file_count = 2;
  *   'u' fpvOS's kernel, its volume unusable (the running root, or broken)
  *   'd' fpvOS's kernel, its volume not an fpvOS bundle (damaged)
  *   'e' erased: no kernel, a readable volume without a bundle
- * Each bank's volume is the file volume<N>. */
+ * Each bank's volume is the file volume<N>. FAULT "boot..." runs a boot
+ * instead of an install: the booted bank's volume holds what the test put
+ * there, and the kernel/DTB comparison against the bank fails for
+ * "boot-kernel"/"boot-dtb". */
 static const char *fault, *scenario;
 static int wrote;
 static void event(const char *name) { FILE *f=fopen("events","a"); assert(f); fprintf(f,"%s\n",name); fclose(f); }
@@ -59,6 +63,26 @@ int p1_active_bank(unsigned *bank) {
     *bank = scenario[1]-'0';
     return 0;
 }
+/* A boot reads the volume where it lies: the test puts a real bundle there. */
+int p1_bundle_open(unsigned bank,uint64_t *bytes,char node[64]) {
+    event("open"); eventf("open",bank);
+    char path[16]; volume_name(bank,path);
+    /* Like UBI: the volume's whole size, not what the last update wrote. */
+    struct stat st; int fd=open(path,O_RDONLY);
+    assert(fd>=0 && !fstat(fd,&st)); *bytes=(uint64_t)st.st_size+(!strcmp(fault,"boot-small") ? 0 : 1000000);
+    snprintf(node,64,"/dev/ubi%u_0",bank+1); return fd;
+}
+int p1_root_attach(int fd,const char *node,uint64_t offset,uint64_t size,char device[64]) {
+    (void)fd;
+    FILE *f=fopen("attached","w"); assert(f); fprintf(f,"%s %llu %llu\n",node,(unsigned long long)offset,(unsigned long long)size); fclose(f);
+    event("attach");
+    if (!strcmp(fault,"boot-attach")) return -1;
+    snprintf(device,64,"/dev/loop7"); return 0;
+}
+int p1_root_release(void) { event("release"); unlink("attached"); return 0; }
+int fpvos_board_image_valid(unsigned index,const unsigned char *data,size_t size,unsigned kind) {
+    (void)data;(void)size;(void)kind; event(index==1 ? "dtb-valid" : "image-valid"); return 1;
+}
 int p1_bundle_present(unsigned bank) {
     event("bundle-present"); eventf("bundle-present",bank);
     char held = scenario[2+bank];
@@ -85,7 +109,11 @@ int p1_select_bank(unsigned bank) {
     return 0;
 }
 int p1_flash_image(unsigned bank,unsigned index,const char *path,int writing) {
-    (void)path;assert(writing);
+    (void)path;
+    if (!writing) {
+        eventf(index ? "compare-dtb" : "compare-kernel",bank);
+        return !strcmp(fault,index ? "boot-dtb" : "boot-kernel") ? -1 : 0;
+    }
     assert(selected() >= 0 && (unsigned)selected() != bank);
     event(index ? "dtb" : "kernel"); eventf(index ? "dtb" : "kernel",bank);
     wrote = 1;
@@ -103,13 +131,16 @@ int __wrap_execlp(const char *program,const char *arg,...) {
         for (int i=0;i<3;i++) { char path[1024];snprintf(path,sizeof(path),"%s/%s",b,fpvos_board.names[i]);int fd=open(path,O_CREAT|O_WRONLY,0600);assert(fd>=0);close(fd); }
         _exit(0);
     }
-    if (!strcmp(program,"gzip")) _exit(!strcmp(fault,"gzip"));
+    if (!strcmp(program,"gzip")) { event("gzip"); _exit(1); }
     execl("/usr/bin/sha256sum","sha256sum",a,(char *)NULL);_exit(127);
 }
 /* FAULT [BANKS]: an install; "stock" as FAULT runs the stock command instead. */
 int main(int argc,char **argv) {
     assert(argc==2 || argc==3);fault=argv[1];scenario=argc==3 ? argv[2] : "r0fs";
     assert(strlen(scenario)==4 && strchr("sr",scenario[0]) && (scenario[1]=='0' || scenario[1]=='1'));
+    if (!strncmp(fault,"boot",4)) {
+        int rc=boot(); return rc==10 ? 10 : rc ? 1 : 0;
+    }
     if (!strcmp(fault,"stock")) {
         unsigned bank;
         if (stock_bank(&bank)) return 1;

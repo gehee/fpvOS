@@ -27,9 +27,16 @@ for unit in vr04-hd:betafpv-p1-goggle p1-hd-vrx:betafpv-p1-nano-vrx vr04-hd-pro:
     work="$BINARIES_DIR/p1-gnd-$name"
     rm -rf "$work"
     mkdir -p "$work"
-    cp "$BINARIES_DIR/kernel.img" "$BINARIES_DIR/rootfs.cpio.gz" "$work/"
+    cp "$BINARIES_DIR/kernel.img" "$BINARIES_DIR/rootfs.squashfs" "$BINARIES_DIR/rootfs.cpio.gz" "$work/"
     cp "$BINARIES_DIR/$dtb" "$work/p1-gnd.dtb"
     python3 "$BR2_EXTERNAL_FPVOS_PATH/../tools/fpvos-update/package.py" --board p1-gnd --release "$version" \
         "$work" "$BINARIES_DIR/fpvos-$name.fwu" --replace
     "$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-$name.fwu" "$version"
+    # The bridge: the same kernel and DTB with the root as the RAM cpio, the only
+    # format the recovery of a unit installed before the root moved to flash
+    # takes. That recovery installs it; the new kernel's recovery then finds no
+    # install record, stays in the update service, and installs the bundle above.
+    python3 "$BR2_EXTERNAL_FPVOS_PATH/../tools/fpvos-update/package.py" --board p1-gnd --release "$version" \
+        --root-name rootfs.cpio.gz "$work" "$BINARIES_DIR/fpvos-$name-bridge.fwu" --replace
+    "$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-$name-bridge.fwu" "$version"
 done

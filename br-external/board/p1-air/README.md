@@ -507,10 +507,12 @@ of the partition, as the installer writes them. That holds for the compressed
 kernel the installer requires; an uncompressed uImage would be read from
 another offset.
 
-At boot, embedded recovery validates the stored bundle and checks that its
-kernel/DTB match NAND before unpacking the rootfs into RAM. A clean-mode request
-is consumed once. Missing, damaged or mismatched bundles remain in USB recovery
-instead of starting Kestrel. Clean mode therefore uses the same source-built
+At boot, embedded recovery checks the stored bundle against what its install
+recorded and that its kernel/DTB match NAND, then mounts the squashfs root
+where it lies in the bank, with a RAM overlay on top
+([docs/P1-ROOT-FROM-FLASH.md](../../../docs/P1-ROOT-FROM-FLASH.md)). A
+clean-mode request is consumed once. Missing, damaged or mismatched bundles
+remain in USB recovery instead of starting Kestrel. Clean mode therefore uses the same source-built
 kernel and requires no stock services.
 
 The kernel entry guard arms the hardware watchdog and counts its boots in the
@@ -529,7 +531,10 @@ during installation leaves stock selected until activation completes.
 
 - `kernel.img`: OTRA/uImage with LZ4-compressed guarded kernel and recovery.
 - `betafpv-p1-air.dtb`: source device tree.
-- `fpvos-p1-air.fwu`: kernel, board DTB and compressed root filesystem.
+- `fpvos-p1-air.fwu`: kernel, board DTB and squashfs root filesystem.
+- `fpvos-p1-air-bridge.fwu`: the same with the root as the RAM cpio, for a unit
+  whose installed recovery predates the root from flash (two steps: the bridge,
+  then `fpvos-p1-air.fwu`).
 - `fpvos-update-p1-air`: standalone initial installer for stock clean mode.
 - `fpvos-p1-air-bootstrap.sh`: one-time stock clean-mode launcher.
 

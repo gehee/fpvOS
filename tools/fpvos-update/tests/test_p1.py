@@ -1,17 +1,51 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """P1 recovery selection and activation ordering, with file-backed UBI faults."""
+import hashlib
 import os
 import runpy
 import shutil
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 import zlib
 from test_update import ROOT, SRC
 
+sys.path.insert(0, str(ROOT / 'tools/fpvos-update'))
+import package  # noqa: E402
+
 BACKEND = ROOT / 'br-external/package/fpvos-update/backends/p1-air'
+# What the simulated install uploads: a bundle-sized file (its first 512 bytes
+# are read as the header whose CRC the install record keeps).
+UPLOAD = b'valid verified snapshot'.ljust(600, b'.')
+# The simulator's board (p1_transaction_sim.c): the real names, board id 0.
+BOARD = {'board_id': 0, 'names': ['kernel.img', 'betafpv-p1-air.dtb', 'rootfs.squashfs'],
+         'limits': [6291456, 61440, 0x800000], 'counts': [3, 0], 'bundle_limits': [0x1000000, 512]}
+
+
+def squashfs(size=8192):
+    """A squashfs 4.0 superblock (gzip, 128 KiB blocks) over SIZE bytes."""
+    root = bytearray(size)
+    root[:4] = b'hsqs'
+    struct.pack_into('<IIHHHHHH', root, 12, 131072, 0, 1, 17, 0, 1, 4, 0)
+    struct.pack_into('<Q', root, 40, size - 100)
+    return bytes(root)
+
+
+def bundle(dtb=b'D' * 300, root=None):
+    with tempfile.TemporaryDirectory() as t:
+        images = Path(t)
+        (images / 'kernel.img').write_bytes(bytes(range(256)) * 40)
+        (images / 'betafpv-p1-air.dtb').write_bytes(dtb)
+        (images / 'rootfs.squashfs').write_bytes(root or squashfs())
+        return package.build(images, BOARD)
+
+
+def installed_record(data, crc_delta=0):
+    crc = (struct.unpack_from('<I', data, 508)[0] + crc_delta) & 0xffffffff
+    return f'{hashlib.sha256(data).hexdigest()} {crc:08x}\n'
 PARTS = [('vendor',0x180000,0x80000,1),('factory',0x200000,0x600000,1),
          ('env0',0x800000,0x60000,0),('env1',0x860000,0x60000,1),
          ('uboot0',0x8c0000,0xc0000,0),('uboot1',0x980000,0xc0000,1),
@@ -89,12 +123,14 @@ class P1Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();cls.build=Path(cls.temp.name)
-        common=['cc','-O2','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections','-I'+str(SRC),'-DP1_WORK="work"']+getattr(cls,'config_flags',[])
-        renames=['p1_preflight','p1_stock','p1_state_mount','p1_state_unmount','p1_bundle_read','p1_bundle_write','p1_bundle_present','p1_active_bank','p1_mtd','p1_gpt_read']
+        common=['cc','-O2','-Wall','-Wextra','-Werror','-ffunction-sections','-fdata-sections','-I'+str(SRC),'-DP1_WORK="work"','-DP1_ROOT="work/root"']+getattr(cls,'config_flags',[])
+        renames=['p1_preflight','p1_stock','p1_state_mount','p1_state_unmount','p1_bundle_read','p1_bundle_write','p1_bundle_present','p1_active_bank','p1_mtd','p1_gpt_read',
+                 'p1_bundle_open','p1_root_attach','p1_root_release']
         subprocess.run(common+['-D'+s+'=unused_'+s for s in renames]+['-c',str(BACKEND/'storage.c'),'-o',str(cls.build/'storage.o')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_transaction_sim.c')),str(cls.build/'storage.o'),str(SRC/'bootstrap-common.c'),'-Wl,--gc-sections','-Wl,--wrap=execlp','-Wl,--wrap=lstat','-o',str(cls.build/'transaction')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_flash_sim.c')),str(cls.build/'storage.o'),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=ioctl','-Wl,--wrap=pwrite','-Wl,--wrap=pread','-Wl,--wrap=fsync','-o',str(cls.build/'flash')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_volume_sim.c')),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=__open_2','-Wl,--wrap=opendir','-Wl,--wrap=access','-Wl,--wrap=ioctl','-o',str(cls.build/'volume')],check=True)
+        subprocess.run(common+[str(Path(__file__).with_name('p1_release_sim.c')),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=__open_2','-Wl,--wrap=opendir','-Wl,--wrap=fopen','-Wl,--wrap=ioctl','-Wl,--wrap=usleep','-o',str(cls.build/'release')],check=True)
         (cls.build/'layout.c').write_text('#include <stdio.h>\n#include "'+str(BACKEND/'layout.h')+'"\nint main(void) { unsigned char g[2][AR9311_GPT_BYTES]; if (fread(g,1,sizeof(g),stdin)!=sizeof(g)) return 2; return !p1_layout_valid(g); }\n')
         subprocess.run(common+[str(cls.build/'layout.c'),'-o',str(cls.build/'layout')],check=True)
         (cls.build/'why.c').write_text('#include <stdio.h>\n#include "'+str(BACKEND/'layout.h')+'"\nint main(void) { unsigned char g[2][AR9311_GPT_BYTES]; char why[160]; unsigned r=9,b=9; if (fread(g,1,sizeof(g),stdin)!=sizeof(g)) return 2; if (p1_layout_why(g,&r,&b,why,sizeof(why))) printf("ok %u %u\\n",r,b); else puts(why); return 0; }\n')
@@ -320,16 +356,18 @@ class P1Tests(unittest.TestCase):
                 self.assertEqual((d/f'kernel{1-bank}').read_bytes(),b'\x55'*0x600000)
                 self.assertEqual(self.flash(d,'compare','image',0,bank=bank),0)
 
-    def transaction(self,mode,banks='r0fs'):
-        """An install. BANKS: what runs, the booted bank, then what bank 0
-        and bank 1 hold (p1_transaction_sim.c)."""
+    def transaction(self,mode,banks='r0fs',prepare=None):
+        """An install (or a boot, for a MODE "boot..."). BANKS: what runs,
+        the booted bank, then what bank 0 and bank 1 hold
+        (p1_transaction_sim.c). PREPARE(d) sets the directory up further."""
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);d=Path(temp.name)
         (d/'work/state/fpvos-boot').mkdir(parents=True,mode=0o700)
         (d/'work/state/fpvos-boot/owner').write_text('fpvOS P1 boot agent 1\n')
         (d/'work/state/fpvos-boot/fpvos-update').write_bytes(b'old agent')
         (d/'work/state/sirius-clean-system-flag').write_text('web:/usrdata/fpvos-boot/boot.sh\n' if mode!='foreign' else 'usb:vendor\n')
         for bank in (0,1): (d/f'volume{bank}').write_bytes(b'previous volume %d' % bank)
-        (d/'upload').write_bytes(b'valid verified snapshot')
+        (d/'upload').write_bytes(UPLOAD)
+        if prepare: prepare(d)
         # Production requires root-owned files; simulate that one metadata bit
         # for this filesystem harness using a separately compiled shim below.
         r=subprocess.run([str(self.build/'transaction'),mode,banks],cwd=d,capture_output=True)
@@ -344,7 +382,7 @@ class P1Tests(unittest.TestCase):
         self.assertLess(events.index('dtb'),events.index('write'))
         self.assertLess(events.index('write'),events.index('readback'))
         self.assertLess(events.index('readback'),events.index('activate'))
-        self.assertEqual((d/'volume0').read_bytes(),b'valid verified snapshot')
+        self.assertEqual((d/'volume0').read_bytes(),UPLOAD)
         self.assertFalse((d/'work/state/fpvos-boot/disabled').exists())
 
     def test_bank_and_volume_are_checked_before_anything_changes(self):
@@ -362,7 +400,7 @@ class P1Tests(unittest.TestCase):
                 for written in ('kernel','dtb','write','readback','activate'):
                     self.assertIn(f'{written}@{target}',events)
                 self.assertIn(f'select-stock@{1-target}',events)
-                self.assertEqual((d/f'volume{target}').read_bytes(),b'valid verified snapshot')
+                self.assertEqual((d/f'volume{target}').read_bytes(),UPLOAD)
                 self.assertEqual((d/f'volume{1-target}').read_bytes(),b'previous volume %d' % (1-target))
                 self.assertIn(b'installing on bank %d' % target,r.stderr)
 
@@ -429,7 +467,7 @@ class P1Tests(unittest.TestCase):
                     self.assertIn(int(r.stdout.split()[-1]),stock_banks(banks))
 
     def test_faults_never_arm_or_overwrite_stock_selection(self):
-        for fault in ('verify','gzip','select-stock','kernel','dtb','write','readback','corrupt','foreign'):
+        for fault in ('verify','select-stock','kernel','dtb','write','readback','corrupt','foreign'):
             for banks in ('r0fs','s0ss'):
                 target=self.TARGETS[banks]
                 with self.subTest(fault=fault,banks=banks):
@@ -437,7 +475,7 @@ class P1Tests(unittest.TestCase):
                     self.assertNotEqual(r.returncode,0)
                     self.assertNotIn('activate',events)
                     self.assertEqual((d/f'volume{1-target}').read_bytes(),b'previous volume %d' % (1-target))
-                    if fault in ('verify','gzip','select-stock','kernel','dtb','foreign'):
+                    if fault in ('verify','select-stock','kernel','dtb','foreign'):
                         self.assertNotIn('write',events)
                         self.assertEqual((d/f'volume{target}').read_bytes(),b'previous volume %d' % target)
                     if fault=='write':
@@ -449,7 +487,171 @@ class P1Tests(unittest.TestCase):
         d,r,events=self.transaction('mutate')
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertEqual((d/'upload').read_bytes(),b'changed')
-        self.assertEqual((d/'volume0').read_bytes(),b'valid verified snapshot')
+        self.assertEqual((d/'volume0').read_bytes(),UPLOAD)
+
+    # --- The root mounted from flash (the recovery's boot) ---
+
+    def test_an_install_records_the_bundle_it_wrote_for_its_bank(self):
+        for banks,target in (('r0fs',0),('s0ss',1),('r1sf',1)):
+            with self.subTest(banks=banks):
+                d,r,events=self.transaction('ok',banks)
+                self.assertEqual(r.returncode,0,r.stderr)
+                self.assertEqual((d/f'work/state/fpvos-installed-{target}').read_text(),installed_record(UPLOAD))
+                self.assertFalse((d/f'work/state/fpvos-installed-{1-target}').exists())
+                self.assertNotIn('gzip',events)
+
+    def test_an_install_drops_its_bank_record_before_writing_and_never_the_other(self):
+        def records(d):
+            for bank in (0,1): (d/f'work/state/fpvos-installed-{bank}').write_text(f'old {bank}\n')
+        for fault in ('ok','verify','select-stock','kernel','dtb','write','readback','corrupt'):
+            with self.subTest(fault=fault):
+                d,r,events=self.transaction(fault,'r0fs',records)
+                self.assertEqual((d/'work/state/fpvos-installed-1').read_text(),'old 1\n')
+                record=d/'work/state/fpvos-installed-0'
+                if fault=='ok':
+                    self.assertEqual(record.read_text(),installed_record(UPLOAD))
+                elif fault in ('verify','select-stock'):
+                    # Refused before the bank is touched: nothing changes.
+                    self.assertEqual(record.read_text(),'old 0\n')
+                else:
+                    # A half-written bank can never pass a boot's check.
+                    self.assertFalse(record.exists())
+
+    def installed(self,data,bank=0,record=True,crc_delta=0,record_bank=None):
+        def prepare(d):
+            (d/f'volume{bank}').write_bytes(data)
+            if record:
+                rb=bank if record_bank is None else record_bank
+                (d/f'work/state/fpvos-installed-{rb}').write_text(installed_record(data,crc_delta))
+        return prepare
+
+    def test_a_boot_mounts_the_installed_root_where_it_lies(self):
+        data=bundle()
+        for banks,bank in (('r0fs',0),('r1sf',1)):
+            with self.subTest(banks=banks):
+                d,r,events=self.transaction('boot',banks,self.installed(data,bank))
+                self.assertEqual(r.returncode,0,r.stderr)
+                self.assertIn(f'open@{bank}',events)
+                self.assertEqual([e for e in events if e.startswith('compare')],[f'compare-kernel@{bank}',f'compare-dtb@{bank}'])
+                for never in ('readback','verify','gzip','release','write','select-stock','activate'):
+                    self.assertNotIn(never,events)
+                offset=512+10240+300
+                self.assertEqual((d/'attached').read_text(),f'/dev/ubi{bank+1}_0 {offset} 8192\n')
+                self.assertEqual(os.readlink(d/'work/root/rootfs.squashfs'),'/dev/loop7')
+                self.assertEqual((d/'work/root/installed-sha256').read_text(),hashlib.sha256(data).hexdigest()+'\n')
+                self.assertFalse((d/'work/root/kernel-head').exists())
+
+    def test_a_boot_refuses_anything_but_the_bundle_installed_on_its_bank(self):
+        good=bundle()
+        torn_dtb=bytearray(good);torn_dtb[512+10240]^=1
+        torn_header=bytearray(good);torn_header[100]^=1
+        # The old format: the RAM cpio root, as a bridge bundle carries it.
+        cpio=bytearray(good);cpio[96+104*2:96+104*2+32]=b'rootfs.cpio.gz'.ljust(32,b'\0')
+        struct.pack_into('<I',cpio,508,zlib.crc32(bytes(cpio[:508])+bytes(4)))
+        cases={'no record':('boot',self.installed(good,record=False)),
+               'the other bank\'s record':('boot',self.installed(good,record_bank=1)),
+               'another bundle':('boot',self.installed(good,crc_delta=1)),
+               'torn header':('boot',self.installed(bytes(torn_header))),
+               'torn dtb':('boot',self.installed(bytes(torn_dtb))),
+               'not a squashfs':('boot',self.installed(bundle(root=b'x'*8192))),
+               'the old cpio root':('boot',self.installed(bytes(cpio))),
+               'volume too small':('boot-small',self.installed(good[:-1])),
+               'kernel differs':('boot-kernel',self.installed(good)),
+               'dtb differs':('boot-dtb',self.installed(good))}
+        for name,(mode,prepare) in cases.items():
+            with self.subTest(case=name):
+                d,r,events=self.transaction(mode,'r0fs',prepare)
+                self.assertEqual(r.returncode,1,r.stderr)
+                self.assertNotIn('attach',events)
+                self.assertFalse((d/'work/root/installed-sha256').exists())
+                self.assertFalse((d/'work/root/rootfs.squashfs').exists())
+
+    def test_a_boot_that_fails_after_attaching_releases_the_volume(self):
+        d,r,events=self.transaction('boot-attach','r0fs',self.installed(bundle()))
+        self.assertEqual(r.returncode,1)
+        self.assertLess(events.index('attach'),events.index('release'))
+        self.assertFalse((d/'attached').exists())
+        self.assertFalse((d/'work/root/rootfs.squashfs').exists())
+
+    def test_a_clean_request_wins_over_the_installed_root(self):
+        def prepare(d):
+            self.installed(bundle())(d)
+            (d/'work/state/fpvos-update-clean').write_text('1\n')
+        d,r,events=self.transaction('boot','r0fs',prepare)
+        self.assertEqual(r.returncode,10,r.stderr)
+        self.assertNotIn('open',events)
+        self.assertFalse((d/'work/state/fpvos-update-clean').exists())
+
+    # --- p1_root_release (p1_release_sim.c) ---
+
+    def release(self,mounts='',loops=None,blocks=('ubiblock1_0',),busy=0):
+        """LOOPS: loop number -> backing file. BUSY: how many removals of a
+        ubiblock fail with EBUSY first (-1: always)."""
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);d=Path(temp.name)
+        (d/'proc').mkdir();(d/'proc/mounts').write_text(mounts)
+        (d/'sys/block').mkdir(parents=True);(d/'dev').mkdir()
+        for n,backing in (loops if loops is not None else {3:'/dev/ubiblock1_0'}).items():
+            (d/f'sys/block/loop{n}/loop').mkdir(parents=True)
+            if backing: (d/f'sys/block/loop{n}/loop/backing_file').write_text(backing+'\n')
+            (d/f'dev/loop{n}').write_text('')
+        for b in blocks:
+            (d/f'sys/block/{b}').mkdir()
+            (d/'dev'/b.replace('block','')).write_text('')
+        r=subprocess.run([str(self.build/'release'),str(busy)],cwd=d,capture_output=True,text=True)
+        return r,(d/'ioctls').read_text().splitlines() if (d/'ioctls').exists() else []
+
+    def test_release_detaches_only_loops_over_ubiblock_then_the_ubiblock(self):
+        r,calls=self.release(loops={3:'/dev/ubiblock1_0',1:'/opt/kestrel.squashfs',2:None})
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(calls,['clear dev/loop3','remove dev/ubi1_0'])
+
+    def test_release_waits_for_the_loop_to_let_go(self):
+        r,calls=self.release(busy=3)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(calls,['clear dev/loop3']+['busy dev/ubi1_0']*3+['remove dev/ubi1_0'])
+        r,calls=self.release(busy=-1)
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn('stays held',r.stderr)
+
+    def test_release_touches_nothing_while_a_root_from_flash_is_mounted(self):
+        for mounts in ('/dev/loop3 /rom squashfs ro 0 0\n','/dev/ubiblock0_0 / squashfs ro 0 0\n'):
+            with self.subTest(mounts=mounts):
+                r,calls=self.release(mounts='rootfs / rootfs rw 0 0\n'+mounts)
+                self.assertNotEqual(r.returncode,0)
+                self.assertEqual(calls,[])
+        r,calls=self.release(mounts='rootfs / rootfs rw 0 0\ntmpfs /run tmpfs rw 0 0\n')
+        self.assertEqual(r.returncode,0,r.stderr)
+
+class BridgeTests(unittest.TestCase):
+    """The bridge bundle (package.py --root-name): the board's kernel and DTB
+    with the root under the name an older installed recovery takes."""
+    def images(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); d = Path(temp.name)
+        (d / 'kernel.img').write_bytes(b'K' * 1000)
+        (d / 'betafpv-p1-air.dtb').write_bytes(b'D' * 300)
+        (d / 'rootfs.squashfs').write_bytes(squashfs())
+        (d / 'rootfs.cpio.gz').write_bytes(b'\x1f\x8b\x08' + b'C' * 2000)
+        return d
+
+    def test_the_bridge_carries_the_same_kernel_and_dtb_and_the_cpio_root(self):
+        d = self.images()
+        new, bridge = package.build(d, BOARD), package.build(d, BOARD, root_name='rootfs.cpio.gz')
+        names = [bridge[96 + 104 * i:96 + 104 * i + 32].rstrip(b'\0') for i in range(3)]
+        self.assertEqual(names, [b'kernel.img', b'betafpv-p1-air.dtb', b'rootfs.cpio.gz'])
+        self.assertEqual(bridge[512:512 + 1300], new[512:512 + 1300])
+        self.assertEqual(bridge[512 + 1300:], (d / 'rootfs.cpio.gz').read_bytes())
+        self.assertEqual(struct.unpack_from('<I', bridge, 508)[0], zlib.crc32(bridge[:508] + bytes(4)))
+        self.assertEqual(BOARD['names'][2], 'rootfs.squashfs')   # the profile itself is left alone
+
+    def test_only_an_update_bundle_renames_its_root_and_only_to_a_valid_name(self):
+        d = self.images()
+        for bad in ('', '../rootfs', 'x' * 32):
+            with self.subTest(name=bad), self.assertRaises(ValueError):
+                package.build(d, BOARD, root_name=bad)
+        with self.assertRaises(ValueError):
+            package.build(d, dict(BOARD, counts=[3, 2], restore_sources=['a', 'b']), vendor_restore=True,
+                          root_name='rootfs.cpio.gz')
+
 
 class BootGuardTests(unittest.TestCase):
     def test_entry_preserves_header_and_returns_to_original_branch(self):
