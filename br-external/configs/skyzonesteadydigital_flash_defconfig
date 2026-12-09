@@ -1,8 +1,7 @@
 # Skyzone SteadyDigital flashable image (Artosyn Proxima AR9311, Cortex-A53).
 # The NAND kernel carries a small fpvOS recovery that loads the main root from
 # the booted bank's userapp; the updater writes the bank not holding stock
-# (either bank) and preserves the stock bank. Same board, drivers and receiver
-# as the RAM image.
+# (either bank) and preserves the stock bank.
 BR2_aarch64=y
 BR2_cortex_a53=y
 BR2_FPVOS_BOARD_SKYZONE_STEADYDIGITAL=y

@@ -3,18 +3,16 @@
 Experimental board on the shared AR9311 platform (`board/common/ar9311`, the
 Ascent VRX's kernel, codec and display drivers): Linux 6.18, Wave5 decoding,
 VO/DSI to the board's LT9611 HDMI bridge, the AR8030 radio over SDIO with
-Open8030, USB networking and the native Kestrel receiver. Two images: a RAM
-image, which writes nothing to flash, and a flashable one for either NAND bank
-(below), which always leaves stock on the other bank.
+Open8030, USB networking and the native Kestrel receiver. One image, for
+either NAND bank (below), which always leaves stock on the other bank.
 
-Both builds need the stock VRX Pro radio configuration,
+The build needs the stock VRX Pro radio configuration,
 `vendor/rootfs/lib/firmware/bb_config_gnd_pro.json` (Open8030's `gnd-config.py`
 makes this board's ground configuration from it), so extract it first:
 
 ```sh
 scripts/extract-ascent-vrx-pro-firmware.py   # downloads the stock firmware
-./build.sh skyzone-steadydigital config
-KESTREL_NATIVE_IMAGE=/abs/path/runtime.squashfs ./build.sh skyzone-steadydigital
+./build.sh skyzone-steadydigital-flash
 ```
 
 The board profile is Open8030's `profiles/skyzone-steadydigital.c` (recovered
@@ -24,26 +22,8 @@ this board. The ground configuration is made from the stock VRX Pro one as
 usual. The Kestrel runtime is kestrel-gnd's native `ar9311` build packaged by
 `tools/package_ascent.py`.
 
-## RAM boot
-
-The box keeps its vendor SPL and U-Boot. Enter U-Boot from a running system
-(stock: `devmem 0x0A106138 32 0x1` then a watchdog reset; the UART at
-1152000 8N1 needs Ctrl-C and Enter to stop autoboot), set temporary variables
-only (never `saveenv`), start `artosyn_hid_upgrade 0`, then:
-
-```sh
-T=scripts/ar9311-ram-transfer.py
-python3 $T --board skyzone-steadydigital write-verify 0x24400000 output/skyzone-steadydigital/images/kernel.img --report k.json
-python3 $T --board skyzone-steadydigital write-verify 0x22080000 output/skyzone-steadydigital/images/skyzone-steadydigital.dtb --report d.json
-python3 $T --board skyzone-steadydigital write-verify 0x26000000 output/skyzone-steadydigital/images/rootfs.cpio.uboot --report r.json
-```
-
-Ctrl-C on the UART, then `bootm 0x24400000 0x26000000 0x22080000`. The image
-with Kestrel exceeds the Gnd485's 8 MiB initramfs window; `--board skyzone-steadydigital`
-allows up to 0x29000000, below this board's ramoops and media pool.
-The host loader device is U-Boot's `1d6b:0100`; non-root access needs a udev
-rule. SSH is root:root at 192.168.3.1, as every fpvOS goggle; the computer gets
-an address from .200-.209.
+SSH is root:root at 192.168.3.1, as every fpvOS goggle; the computer gets an
+address from .200-.209.
 
 ## Wiring
 
@@ -69,10 +49,8 @@ updater's checks, not the device tree, keep the stock bank unwritten.
 
 ## Flashable image
 
-`./build.sh skyzone-steadydigital-flash` (with the same `KESTREL_NATIVE_IMAGE`
-as the RAM build) builds a NAND image instead
-of the RAM one: `kernel.img` is a recovery kernel (a small fpvOS recovery initramfs, from
-`package/fpvos-recovery`) and `fpvos-steadydigital.fwu` bundles it with the board
+`./build.sh skyzone-steadydigital-flash` builds it: `kernel.img` is a recovery
+kernel (a small fpvOS recovery initramfs, from `package/fpvos-recovery`) and `fpvos-steadydigital.fwu` bundles it with the board
 DTB and the main root (`rootfs.squashfs`). The updater backend
 (`package/fpvos-update/backends/skyzone-steadydigital`) writes one bank
 (kernelN/dtbN, and the bundle into the `userapp` UBI volume of userappN; which
@@ -170,7 +148,5 @@ Paused here on 2026-11-11; nothing below is solved.
   frame stays on the plane until the next commit.
 - **Wave5 warns `Execution of a job in state STOP illegal`** when a session
   ends with work queued (upstream warning, harmless here).
-- **The RAM image keeps pairing and settings in RAM**: every reboot loses
-  them. The flashable image keeps them in `usr_data`.
 - **A card put in after boot is not mounted**: the card is looked for at boot
   only (Format SD Card does mount the card it makes).
