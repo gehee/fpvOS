@@ -1,0 +1,134 @@
+From: fpvOS contributors
+Subject: [PATCH] media: wave5: the decoder's output scaler (Picture Size)
+
+The AR9311's Wave521C has a scaler on its display (linear) output
+(VPU_CONFIG0 bit 7, conf_scaler_en, reads 0x000d0980 on the SteadyDigital);
+the vendor library uses it through DEC_SET_SCALER_INFO. Two private
+controls, "Display Scaled Width" and "Display Scaled Height"
+(V4L2_CID_CODEC_BASE | 0x1f04, 0x1f05; 0 for the picture's own size), set
+before the capture stream starts: the linear frame buffers are registered
+with the scaled size in W5_PIC_SIZE and bit 29 of W5_COMMON_PIC_INFO set,
+as the vendor's Wave5VpuDecRegisterFramebuffer does, so the firmware writes
+each picture that size at the buffer's stride.
+
+With the display offsets (patch 0037) the scaled picture goes anywhere in
+the caller's buffer: a receiver shrinks the whole picture, centred in a
+black full-screen buffer, at no cost to the CPU or the latency (Picture
+Size, for optics that clip the edges). The offsets' bounds check takes the
+scaled height.
+
+--- a/drivers/media/platform/chips-media/wave5/wave5-hw.c
++++ b/drivers/media/platform/chips-media/wave5/wave5-hw.c
+@@ -776,7 +776,7 @@
+ 	struct dec_initial_info *init_info = &p_dec_info->initial_info;
+ 	size_t remain, idx, j, i, cnt_8_chunk, size;
+ 	u32 start_no, end_no;
+-	u32 reg_val, cbcr_interleave, nv21, pic_size;
++	u32 reg_val, cbcr_interleave, nv21, pic_size, scaler_en = 0;
+ 	u32 addr_y, addr_cb, addr_cr;
+ 	u32 mv_col_size, frame_width, frame_height, fbc_y_tbl_size, fbc_c_tbl_size;
+ 	struct vpu_buf vb_buf;
+@@ -859,10 +859,20 @@
+ 
+ 		if (inst->output_format == FORMAT_422)
+ 			color_format = 1;
++
++		/* The decoder's output scaler (Wave521C, VPU_CONFIG0 bit 7):
++		 * the linear picture at the scaled size, enabled by bit 29 of
++		 * the picture info, as the vendor library does.
++		 */
++		if (inst->disp_scale[0] && inst->disp_scale[1]) {
++			pic_size = (inst->disp_scale[0] << 16) | inst->disp_scale[1];
++			scaler_en = 1;
++		}
+ 	}
+ 	vpu_write_reg(inst->dev, W5_PIC_SIZE, pic_size);
+ 
+-	reg_val = (bwb_flag << 28) |
++	reg_val = (scaler_en << 29) |
++		  (bwb_flag << 28) |
+ 		  (pixel_order << 23) |
+ 		  (justified << 22) |
+ 		  (format_no << 20) |
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpu-dec.c
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpu-dec.c
+@@ -901,6 +901,9 @@
+ #define V4L2_CID_WAVE5_DISP_OFFSET_Y	(V4L2_CID_CODEC_BASE | 0x1f01)
+ #define V4L2_CID_WAVE5_DISP_OFFSET_CB	(V4L2_CID_CODEC_BASE | 0x1f02)
+ #define V4L2_CID_WAVE5_DISP_OFFSET_CR	(V4L2_CID_CODEC_BASE | 0x1f03)
++/* The display picture's size after the decoder's scaler (see disp_scale). */
++#define V4L2_CID_WAVE5_DISP_SCALE_W	(V4L2_CID_CODEC_BASE | 0x1f04)
++#define V4L2_CID_WAVE5_DISP_SCALE_H	(V4L2_CID_CODEC_BASE | 0x1f05)
+ 
+ static int wave5_vpu_dec_s_ctrl(struct v4l2_ctrl *ctrl)
+ {
+@@ -916,6 +919,12 @@
+ 	case V4L2_CID_WAVE5_DISP_OFFSET_CR:
+ 		inst->disp_off[2] = ctrl->val;
+ 		return 0;
++	case V4L2_CID_WAVE5_DISP_SCALE_W:
++		inst->disp_scale[0] = ctrl->val;
++		return 0;
++	case V4L2_CID_WAVE5_DISP_SCALE_H:
++		inst->disp_scale[1] = ctrl->val;
++		return 0;
+ 	}
+ 	return -EINVAL;
+ }
+@@ -1081,11 +1090,17 @@
+ 
+ 		if (inst->dst_fmt.num_planes == 1 && inst->disp_off[1]) {
+ 			/* Each plane where the caller put it in the buffer: its
+-			 * rows of a larger picture of the same stride (strips).
++			 * rows of a larger picture of the same stride (strips),
++			 * or the scaled picture inside a larger one.
+ 			 */
+ 			const dma_addr_t base = vb2_dma_contig_plane_dma_addr(vb, 0);
+ 			const u64 size = vb2_plane_size(vb, 0);
+ 
++			if (inst->disp_scale[0] && inst->disp_scale[1]) {
++				luma_size = fb_stride * inst->disp_scale[1];
++				chroma_size = luma_size / 4;
++			}
++
+ 			if ((u64)inst->disp_off[0] + luma_size > size ||
+ 			    (u64)inst->disp_off[1] + chroma_size > size ||
+ 			    (u64)inst->disp_off[2] + chroma_size > size) {
+@@ -1894,6 +1909,22 @@
+ 
+ 			v4l2_ctrl_new_custom(&inst->v4l2_ctrl_hdl, &c, NULL);
+ 		}
++
++		/* The decoder's own scaler (Picture Size): the display
++		 * picture shrunk to this size, 0 for its own. Set before the
++		 * capture stream starts, like the offsets.
++		 */
++		for (i = 0; i < 2; i++) {
++			struct v4l2_ctrl_config c = {
++				.ops = &wave5_vpu_dec_ctrl_ops,
++				.id = i ? V4L2_CID_WAVE5_DISP_SCALE_H : V4L2_CID_WAVE5_DISP_SCALE_W,
++				.name = i ? "Display Scaled Height" : "Display Scaled Width",
++				.type = V4L2_CTRL_TYPE_INTEGER,
++				.min = 0, .max = 8192, .step = 2, .def = 0,
++			};
++
++			v4l2_ctrl_new_custom(&inst->v4l2_ctrl_hdl, &c, NULL);
++		}
+ 	}
+ 
+ 	if (inst->v4l2_ctrl_hdl.error) {
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpuapi.h
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpuapi.h
+@@ -834,6 +834,12 @@
+ 	 * 0 in disp_off[1]: the planes packed from the start, as usual.
+ 	 */
+ 	u32 disp_off[3];
++	/*
++	 * The display (linear) picture scaled by the decoder's own scaler to this
++	 * width and height (Picture Size), written from disp_off at the capture
++	 * buffer's stride; 0 for either: the picture at its own size.
++	 */
++	u32 disp_scale[2];
+ 	s32 active_enc_src_idx;
+ 	u32 enc_rate_change_pending;
+ 	bool enc_force_idr; /* FORCE_KEY_FRAME seen; armed on the next start_encode */
