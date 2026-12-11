@@ -104,6 +104,12 @@
 };
 &watchdog { status = "okay"; };
 
+/* Beeper: second PWM controller, channel 0 (260 us period, 50% duty), as
+ * every stock P1 ground unit sets it up (arlink_fpv hamingVrxGndInit:
+ * boardCommBuzzerInit(8, 260000, 10), the same in VR04 2.0.6 and VRX 2.0.8;
+ * stock beeps on it for a card format and, on the VRX, a low supply). */
+&pwm1 { status = "okay"; };
+
 /* The SoC temperature, for the receiver's canopy (fpvOS ar9311_temp). Its
  * window overlaps the SAR ADC's (the keypad's channel 0): no supply channel
  * is given here, so it never samples the ADC behind the keypad driver. */
@@ -274,6 +280,10 @@
 		compatible = "spi-nand";
 		reg = <0>;
 		spi-max-frequency = <25000000>;
+		/* Reads on four lines (the chip's x4 cache read), checked against
+		 * 1-line reads before they are used (patch 0036); writes on one. */
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
 		partitions {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;

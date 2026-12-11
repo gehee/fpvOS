@@ -32,6 +32,9 @@ define P1_AIR_CAMERA_FIRMWARE_BUILD_CMDS
 		$(P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT) \
 		usr/usrdata/tunning/sc231_tuning_preview_fpv.bin > $(@D)/sc231-tuning-preview-fpv.bin
 	$(HOST_DIR)/bin/unsquashfs -cat \
+		$(P1_AIR_CAMERA_FIRMWARE_TUNING_ROOT) \
+		usr/usrdata/tunning/nt99235_tuning_preview_fpv.bin > $(@D)/nt99235-tuning-preview-fpv.bin
+	$(HOST_DIR)/bin/unsquashfs -cat \
 		$(P1_AIR_VENDOR_DIR)/stock/root.squashfs \
 		usr/bin/chagall_lowmem.bin.gz > $(@D)/chagall-lowmem.bin.gz
 	$(ZCAT) $(@D)/chagall-lowmem.bin.gz > $(@D)/chagall-lowmem.bin
@@ -42,6 +45,12 @@ define P1_AIR_CAMERA_FIRMWARE_INSTALL_TARGET_CMDS
 	cd $(@D) && sha256sum -c $(P1_AIR_CAMERA_FIRMWARE_PKGDIR)/$(P1_AIR_CAMERA_FIRMWARE_SUMS)
 	$(INSTALL) -D -m 0644 $(@D)/sc231-tuning-preview-fpv.bin \
 		$(TARGET_DIR)/lib/firmware/artosyn/sc231-tuning-preview-fpv.bin
+	$(INSTALL) -D -m 0644 $(@D)/nt99235-tuning-preview-fpv.bin \
+		$(TARGET_DIR)/lib/firmware/artosyn/nt99235-tuning-preview-fpv.bin
+	# The ISP and CVISP load this name (device tree); ar9311-camera-load
+	# points it at the probed sensor's tuning, the SC231AI's until then.
+	ln -sf sc231-tuning-preview-fpv.bin \
+		$(TARGET_DIR)/lib/firmware/artosyn/p1-air-camera-tuning.bin
 	$(INSTALL) -D -m 0644 $(@D)/chagall-lowmem.bin \
 		$(TARGET_DIR)/lib/firmware/artosyn/p1-chagall-lowmem.bin
 endef

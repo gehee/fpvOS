@@ -23,7 +23,7 @@
 ::sysinit:/bin/cat /etc/issue
 
 # The NAND image's update service (USB serial): the web flasher and
-# tools/fpvos-update reach a running unit through it. The RAM image has none.
+# tools/fpvos-update reach a running unit through it.
 ::respawn:/bin/sh -c '[ ! -x /usr/sbin/fpvos-update-service ] || exec /usr/sbin/fpvos-update-service; exec sleep 2147483647'
 
 # Local development shell: press Enter; no password. Keep the kernel's baud.

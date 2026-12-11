@@ -347,6 +347,11 @@ class Nor(Base):
         self.assertEqual(self.nor('stock'), 1)
         self.assertEqual(self.flash(), bytes(flash))
 
+    def test_the_loader_restart_needs_no_flash(self):
+        self.assertEqual(self.nor('loader'), 0)
+        self.assertTrue((self.work / 'restarted-into-loader').exists())
+        self.assertEqual(self.flash(), self.stock)
+
     def test_refusals_change_nothing(self):
         good, _ = bundle(self.d / 'good')
         cases = {
@@ -413,6 +418,22 @@ class FlasherExchange(Base):
             self.assertLess(time.monotonic(), deadline, 'no reboot requested')
             time.sleep(0.1)
 
+    def test_the_next_update_goes_to_the_same_bank(self):
+        """An update over an installed fpvOS: written to bank 1 again, its
+        own hash reported, stock's bank 0 and record 0 untouched throughout."""
+        if isinstance(self, Bank1Unit):
+            self.skipTest('the bank-1 unit has its own')
+        for seed, release in ((b'one', '2026.12.test'), (b'two', '2026.12.test2'), (b'three', '2027.01.test')):
+            with self.subTest(release):
+                path, data = bundle(self.d / release, seed=seed, release=release)
+                result = self.client.verify(path, install=True)
+                self.assertEqual((result['state'], result['progress']), (4, 100))
+                self.assertEqual(self.client.info()['detail'], 'installed on bank 1; restart to run it')
+                self.assert_installed(self.flash(), data, self.images(self.d / release))
+                self.assert_stock_untouched(self.flash())
+                self.assertEqual(self.nor('boot'), 0)
+                self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+
     def test_an_update_from_the_web_flasher(self):
         info = self.client.info()
         self.assertEqual((info['device'], info['hardware']), ('fpvOS updater', 'P1_AIO'))
@@ -441,6 +462,26 @@ class FlasherExchange(Base):
         self.assertEqual(flash[TAIL:], b'\xff' * TAIL_SIZE)
         self.assertEqual(flash[:TAIL], installed[:TAIL])
 
+    def test_the_usb_loader_restart_writes_nothing(self):
+        """The flasher's loader request: acknowledged, then the board's
+        helper restarts into the USB loader (here a mark), with the flash
+        as it was."""
+        path, data = bundle(self.d / 'b1')
+        self.client.verify(path, install=True)
+        installed = self.flash()
+        mark = self.work / 'restarted-into-loader'
+        mark.unlink(missing_ok=True)
+        reply = self.client.ack(3, b'loader'.ljust(32, b'\0'))
+        self.assertEqual(reply[4:].split(b'\0')[0], b'rebooting into the USB loader')
+        deadline = time.monotonic() + 10
+        while not mark.exists():
+            self.assertLess(time.monotonic(), deadline, 'no restart into the loader')
+            time.sleep(0.1)
+        self.assertEqual(self.flash(), installed)
+        # a request with anything after its name is refused
+        with self.assertRaisesRegex(ValueError, 'rejected'):
+            self.client.ack(3, b'loader\0x'.ljust(32, b'\0'))
+
     def test_a_flash_filesystem_mounted_refuses_clean_mode(self):
         (self.d / 'mounts').write_text('/dev/root / squashfs ro 0 0\n')
         try:
@@ -449,6 +490,335 @@ class FlasherExchange(Base):
         finally:
             (self.d / 'mounts').write_text('fpvos-ram / tmpfs rw 0 0\nproc /proc proc rw 0 0\ntmpfs /run tmpfs rw 0 0\n')
         self.assertEqual(self.flash(), self.stock)
+
+
+# ---- a unit whose stock runs from bank 1 ---------------------------------------
+HEAD, HEAD_SIZE, RECORD0_SIZE = 0x90000, 0x5000, 0x4400
+ABOVE = 0x1000000
+BANK0 = [PARTS[12], PARTS[14], PARTS[16]]
+STOCK1 = (BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1.bin').read_bytes()
+HEAD_RECORD = (BOARD_DIR / 'tests/gpt-head-bank1.bin').read_bytes()
+
+
+def spl_choice(flash):
+    """What stock 2.1.2's SPL boots from (read from it): each record valid by
+    its signature, header CRC, own LBA (1; the backup's last usable + 0x21)
+    and entries CRC; of two, the higher generation, record 0 on a tie.
+    (record number, the active entries' names), or None."""
+    r0 = flash[HEAD:HEAD + RECORD0_SIZE]
+    r1 = bytes(512) + flash[-512:] + flash[-0x4200:-512]
+
+    def valid(r, backup):
+        h = r[512:604]
+        check = bytearray(h)
+        check[16:20] = bytes(4)
+        my, last = struct.unpack_from('<Q', h, 24)[0], struct.unpack_from('<Q', h, 48)[0]
+        n, size = struct.unpack_from('<II', h, 80)
+        return (h[:8] == b'EFI PART' and zlib.crc32(check) == struct.unpack_from('<I', h, 16)[0] and
+                my == (last + 0x21 if backup else 1) and n * size == 0x4000 and
+                zlib.crc32(r[1024:1024 + 0x4000]) == struct.unpack_from('<I', h, 88)[0])
+
+    def gen(r):
+        return struct.unpack_from('<I', r, 532)[0]
+
+    v0, v1 = valid(r0, False), valid(r1, True)
+    if not v0 and not v1:
+        return None
+    n = 0 if v0 and (not v1 or gen(r0) >= gen(r1)) else 1
+    r = (r0, r1)[n]
+    names = set()
+    for i in range(128):
+        e = r[1024 + i * 128:][:128]
+        if any(e[:16]) and struct.unpack_from('<Q', e, 48)[0] >> 47 & 1:
+            names.add(e[56:].decode('utf-16-le', 'replace').split('\0')[0])
+    return n, names
+
+
+STOCK_ON_1 = {'vendor', 'factory', 'usr_data', 'env1', 'uboot1', 'kernel1', 'dtb1', 'userapp1'}
+FPVOS_ON_0 = {'vendor', 'factory', 'usr_data', 'env1', 'uboot1', 'kernel0', 'dtb0', 'userapp0'}
+
+
+class Bank1Unit:
+    """Stock 2.1.2 on bank 1, selected by the tail's record 1 (a tester's
+    unit); record 0 erased; an older stock on bank 0, its root reaching past
+    16 MiB. fpvOS must take bank 0 and record 0, and write nothing else:
+    not stock's bank 1, not the tail, and nothing at or above 16 MiB."""
+
+    def setUp(self):
+        super().setUp()
+        flash = bytearray(b'\xff' * FLASH)
+        for i, (offset, size) in enumerate([(0, 0x90000), (0xa0000, 0x160000), (0x200000, 0x1c0000)]):
+            flash[offset:offset + size] = bytes([0x11 * (i + 1)]) * size
+        flash[TAIL:] = STOCK1
+        for (_, offset, size), magic, fill in zip(BANK1, (b'OTRA', b'\xd0\x0d\xfe\xed', b'hsqs'), (0x21, 0x22, 0x23)):
+            flash[offset:offset + size // 2] = bytes([fill]) * (size // 2)
+            flash[offset:offset + 4] = magic
+        for (_, offset, size), magic, fill in zip(BANK0, (b'OTRA', b'\xd0\x0d\xfe\xed', b'hsqs'), (0x31, 0x32, 0x33)):
+            n = size - 0x100000 if size > 0x100000 else size // 2      # the root: 7 MiB, past 16 MiB
+            flash[offset:offset + n] = bytes([fill]) * n
+            flash[offset:offset + 4] = magic
+        assert BANK0[2][1] + BANK0[2][2] - 0x100000 > ABOVE
+        (self.d / 'flash').write_bytes(flash)
+        self.stock = bytes(flash)
+        self.assertEqual(spl_choice(self.stock), (1, STOCK_ON_1))
+
+    def assert_stock_untouched(self, flash):
+        """Everything but bank 0 below 16 MiB and the head is as it was."""
+        keep = bytearray(flash)
+        for _, offset, size in BANK0:
+            end = min(offset + size, ABOVE)
+            keep[offset:end] = self.stock[offset:end]
+        keep[HEAD:HEAD + HEAD_SIZE] = self.stock[HEAD:HEAD + HEAD_SIZE]
+        self.assertTrue(keep == self.stock, 'something outside bank 0 below 16 MiB and the head was written')
+
+    def assert_installed(self, flash, data, images, record=HEAD_RECORD):
+        for (name, offset, size), image in zip(BANK0, images):
+            self.assertEqual(flash[offset:offset + len(image)], image, name)
+            pad = -len(image) % SECTOR
+            self.assertEqual(flash[offset + len(image):offset + len(image) + pad], b'\xff' * pad)
+        head = flash[HEAD:HEAD + HEAD_SIZE]
+        self.assertEqual(head[:RECORD0_SIZE], record[:RECORD0_SIZE], 'record 0 selecting bank 0')
+        stamp = b'FPVOSHA1' + hashlib.sha256(data).hexdigest().encode()
+        self.assertEqual(head[RECORD0_SIZE:RECORD0_SIZE + 72], stamp)
+        self.assertEqual(struct.unpack_from('<I', head, RECORD0_SIZE + 72)[0], zlib.crc32(stamp))
+        self.assertEqual(head[RECORD0_SIZE + 76:], b'\xff' * (HEAD_SIZE - RECORD0_SIZE - 76))
+        self.assertEqual(spl_choice(flash), (0, FPVOS_ON_0), 'the SPL boots bank 0 by record 0')
+
+    def assert_stock_selected(self, flash):
+        self.assertEqual(flash[HEAD:HEAD + HEAD_SIZE], b'\xff' * HEAD_SIZE)
+        self.assertEqual(spl_choice(flash), (1, STOCK_ON_1))
+
+
+class NorBank1(Bank1Unit, Base):
+    """The NOR tool alone, on such a unit."""
+
+    def test_the_fixture_is_what_mkgptbank_makes(self):
+        subprocess.run([sys.executable, str(BOARD_DIR / 'mkgptbank.py'), '--from-backup',
+                        str(BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1.bin'), str(self.d / 'head.bin')], check=True)
+        self.assertEqual((self.d / 'head.bin').read_bytes(), HEAD_RECORD)
+
+    def test_preflight_knows_the_unit_and_its_stock_bank(self):
+        self.assertEqual(self.nor('preflight'), 0)
+        for name, offset in (('the tail', TAIL + 0xe00 + 40), ('kernel1', 0x760000), ('userapp1', 0x13b0000),
+                             ('something in the head', HEAD + 0x2000)):
+            with self.subTest(name):
+                f = bytearray(self.stock)
+                f[offset] ^= 1
+                (self.d / 'flash').write_bytes(f)
+                self.assertEqual(self.nor('preflight'), 1)
+
+    def test_install_writes_bank_zero_then_selects_it_with_its_hash(self):
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        flash = self.flash()
+        self.assert_installed(flash, data, self.images(self.d / 'b1'))
+        self.assert_stock_untouched(flash)
+        self.assertEqual(self.status(), '100 4 installed on bank 0; restart to run it')
+        self.assertEqual(self.nor('preflight'), 0)
+        self.assertEqual(self.nor('boot'), 0)
+        self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+        path2, data2 = bundle(self.d / 'b2', seed=b'two', release='2026.12.test2')
+        self.assertEqual(self.nor('install', path2), 0)
+        flash = self.flash()
+        self.assert_installed(flash, data2, self.images(self.d / 'b2'))
+        self.assert_stock_untouched(flash)
+
+    def test_a_driver_that_cuts_addresses_has_nothing_to_cut(self):
+        """Nothing is erased or written at or above 16 MiB on such a unit, so
+        a driver that dropped an address's top byte changes nothing."""
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path, env={'AIO_WRAP': '1'}), 0)
+        flash = self.flash()
+        self.assert_installed(flash, data, self.images(self.d / 'b1'))
+        self.assert_stock_untouched(flash)
+        self.assertEqual(self.nor('stock', env={'AIO_WRAP': '1'}), 0)
+        self.assert_stock_selected(self.flash())
+
+    def test_a_root_that_would_reach_past_16_mib_is_refused_before_anything(self):
+        big = b'hsqs' + bytes(ABOVE - 0xb80000)        # one sector past 16 MiB in userapp0
+        path, _ = bundle(self.d / 'big', root=big)
+        self.assertEqual(self.nor('install', path), 1)
+        self.assertEqual(self.flash(), self.stock)
+        self.assertEqual(self.status(), '0 -1 install failed; nothing was changed')
+        fits = b'hsqs' + bytes(ABOVE - 0xb80000 - 4)   # ends exactly at 16 MiB
+        path, data = bundle(self.d / 'fits', root=fits)
+        self.assertEqual(self.nor('install', path), 0)
+        self.assert_stock_untouched(self.flash())
+
+    def test_another_units_record_gets_its_own_head(self):
+        """Another such unit: its own GUIDs and entry leftovers. Its record 0
+        is byte for byte what mkgptbank.py --from-backup makes from its tail."""
+        tail = bytearray(STOCK1)
+        tail[0x4e00 + 56:0x4e00 + 72] = hashlib.md5(b'disk').digest()
+        for i in range(13):
+            tail[0xe00 + i * 128 + 16:0xe00 + i * 128 + 32] = hashlib.md5(b'part%d' % i).digest()
+            tail[0xe00 + i * 128 + 124:0xe00 + i * 128 + 128] = hashlib.md5(b'left%d' % i).digest()[:4]
+        struct.pack_into('<I', tail, 0x4e00 + 88, zlib.crc32(bytes(tail[0xe00:0x4e00])))
+        tail[0x4e10:0x4e14] = bytes(4)
+        struct.pack_into('<I', tail, 0x4e10, zlib.crc32(bytes(tail[0x4e00:0x4e5c])))
+        (self.d / 'tail2.bin').write_bytes(tail)
+        subprocess.run([sys.executable, str(BOARD_DIR / 'mkgptbank.py'), '--from-backup', str(self.d / 'tail2.bin'),
+                        str(self.d / 'head2.bin')], check=True)
+        head2 = (self.d / 'head2.bin').read_bytes()
+        self.assertNotEqual(head2, HEAD_RECORD)
+        f = bytearray(self.stock)
+        f[TAIL:] = tail
+        (self.d / 'flash').write_bytes(f)
+        self.stock = bytes(f)
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        flash = self.flash()
+        self.assert_installed(flash, data, self.images(self.d / 'b1'), record=head2)
+        self.assert_stock_untouched(flash)
+        self.assertEqual(self.nor('boot'), 0)
+        self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+        self.assertEqual(self.nor('stock'), 0)
+        self.assert_stock_selected(self.flash())
+
+    def test_a_tail_its_crcs_do_not_cover_or_of_another_layout_is_refused(self):
+        def crcs(t):
+            struct.pack_into('<I', t, 0x4e00 + 88, zlib.crc32(bytes(t[0xe00:0x4e00])))
+            t[0x4e10:0x4e14] = bytes(4)
+            struct.pack_into('<I', t, 0x4e10, zlib.crc32(bytes(t[0x4e00:0x4e5c])))
+        cases = {}
+        for name, offset in (('a GUID alone', 0xe00 + 16), ('the header CRC', 0x4e00 + 16), ('the entries CRC', 0x4e00 + 88)):
+            t = bytearray(STOCK1)
+            t[offset] ^= 0x55
+            cases[name] = t
+        for name, offset, value in (('uboot0 active', 0xe00 + 5 * 128 + 53, 0x80), ('generation 2', 0x4e00 + 20, 2),
+                                    ('kernel1 elsewhere', 0xe00 + 8 * 128 + 32, 0x81), ('a flag', 0xe00 + 120, 0),
+                                    ('something before the record', 0x100, 0)):
+            t = bytearray(STOCK1)
+            t[offset] = value
+            crcs(t)
+            cases[name] = t
+        path, _ = bundle(self.d / 'b1')
+        for name, t in cases.items():
+            with self.subTest(name):
+                f = bytearray(self.stock)
+                f[TAIL:] = t
+                (self.d / 'flash').write_bytes(f)
+                self.assertEqual(self.nor('preflight'), 1)
+                self.assertEqual(self.nor('install', path), 1)
+                self.assertEqual(self.nor('stock'), 1)
+                self.assertEqual(self.flash(), bytes(f))
+
+    def test_stock_erases_the_head_and_nothing_else(self):
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        installed = self.flash()
+        self.assertEqual(self.nor('stock'), 0)
+        flash = self.flash()
+        self.assert_stock_selected(flash)
+        self.assertEqual(flash[:HEAD] + flash[HEAD + HEAD_SIZE:], installed[:HEAD] + installed[HEAD + HEAD_SIZE:],
+                         'bank 0 is kept, unselected')
+        self.assertEqual(self.nor('stock'), 0, 'already stock: nothing to do')
+        self.assertEqual(self.nor('boot'), 0)
+        self.assertFalse((self.d / 'identity').exists())
+
+    def test_a_power_cut_while_bank_zero_is_written_leaves_stock_selected(self):
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        for cut in (0x3c0000 + 0x1000, 0xb00000, 0xb80000 + 0x1000):
+            with self.subTest(cut=hex(cut)):
+                path2, _ = bundle(self.d / 'b2', seed=b'two')
+                self.assertEqual(self.nor('install', path2, env={'AIO_FAIL_AT': str(cut)}), 1)
+                flash = self.flash()
+                self.assert_stock_selected(flash)
+                self.assert_stock_untouched(flash)
+                self.assertEqual(self.status(), '0 -1 install failed; stock selected: install again')
+                self.assertEqual(self.nor('install', path2), 0)
+
+    def test_a_power_cut_as_the_record_is_written_leaves_it_erased(self):
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path, env={'AIO_FAIL_TAIL': '1'}), 1)
+        flash = self.flash()
+        self.assert_stock_selected(flash)
+        self.assert_stock_untouched(flash)
+        self.assertEqual(self.status(), '0 -1 install failed at the boot record: install again')
+
+    def test_a_record_without_its_header_is_no_record(self):
+        """Record 0's header is in the head's first sector, erased first and
+        written last. Without it, whatever else is there, the SPL boots
+        stock, and what is left is known for fpvOS's own and cleared."""
+        path, data = bundle(self.d / 'b1')
+        self.assertEqual(self.nor('install', path), 0)
+        installed = self.flash()
+        self.assertEqual(self.nor('stock', env={'AIO_TAIL_CUT': '1'}), 1)
+        flash = self.flash()
+        self.assertEqual(flash[HEAD:HEAD + SECTOR], b'\xff' * SECTOR, 'no header')
+        self.assertEqual(flash[HEAD + SECTOR:], installed[HEAD + SECTOR:], 'the rest as it was')
+        self.assertEqual(spl_choice(flash), (1, STOCK_ON_1))
+        self.assertEqual(self.nor('preflight'), 0)
+        self.assertEqual(self.nor('boot'), 0)
+        self.assertFalse((self.d / 'identity').exists())
+        self.assertEqual(self.nor('stock'), 0)
+        self.assert_stock_selected(self.flash())
+        # as a cut write leaves it: everything but the first 1024 bytes
+        flash = bytearray(installed)
+        flash[HEAD:HEAD + 1024] = b'\xff' * 1024
+        (self.d / 'flash').write_bytes(flash)
+        self.assertEqual(spl_choice(bytes(flash)), (1, STOCK_ON_1))
+        self.assertEqual(self.nor('preflight'), 0)
+        self.assertEqual(self.nor('install', path), 0)
+        self.assert_installed(self.flash(), data, self.images(self.d / 'b1'))
+        # anything else there is not ours, and is left alone
+        flash = bytearray(installed)
+        flash[HEAD + 0x2000] ^= 0x01
+        (self.d / 'flash').write_bytes(flash)
+        self.assertEqual(self.nor('stock'), 1)
+        self.assertEqual(self.flash(), bytes(flash))
+
+    def test_both_records_stock_is_no_unit_to_write(self):
+        """Record 0 a bank-0 unit's and the tail a bank-1 unit's: the tail is
+        then not fpvOS's, and nothing is written."""
+        f = bytearray(self.stock)
+        f[HEAD:HEAD + len(RECORD0)] = RECORD0
+        f[0x3c0000:0x3c0004] = b'OTRA'
+        (self.d / 'flash').write_bytes(f)
+        path, _ = bundle(self.d / 'b1')
+        for cmd in (('preflight',), ('install', path), ('stock',)):
+            self.assertEqual(self.nor(*cmd), 1)
+        self.assertEqual(self.flash(), bytes(f))
+
+
+class FlasherExchangeBank1(Bank1Unit, FlasherExchange):
+    """The web flasher's exchange with such a unit."""
+
+    def test_the_next_update_goes_to_the_same_bank(self):
+        """An update over an installed fpvOS: written to bank 0 again, its
+        own hash reported, stock's bank 1 and record untouched throughout."""
+        for seed, release in ((b'one', '2026.12.test'), (b'two', '2026.12.test2'), (b'three', '2027.01.test')):
+            with self.subTest(release):
+                path, data = bundle(self.d / release, seed=seed, release=release)
+                result = self.client.verify(path, install=True)
+                self.assertEqual((result['state'], result['progress']), (4, 100))
+                self.assertEqual(self.client.info()['detail'], 'installed on bank 0; restart to run it')
+                self.assert_installed(self.flash(), data, self.images(self.d / release))
+                self.assert_stock_untouched(self.flash())
+                self.assertEqual(self.nor('boot'), 0)
+                self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+
+    def test_an_update_from_the_web_flasher(self):
+        path, data = bundle(self.d / 'b1')
+        result = self.client.verify(path, install=True)
+        self.assertEqual((result['state'], result['progress']), (4, 100))
+        self.assertEqual(self.client.info()['detail'], 'installed on bank 0; restart to run it')
+        self.assert_installed(self.flash(), data, self.images(self.d / 'b1'))
+        self.assert_stock_untouched(self.flash())
+        self.client.ack(3, b'reboot'.ljust(32, b'\0'))
+        self.wait_reboot()
+
+    def test_the_return_to_stock_from_the_web_flasher(self):
+        path, data = bundle(self.d / 'b1')
+        self.client.verify(path, install=True)
+        installed = self.flash()
+        reply = self.client.ack(3, b'stock'.ljust(32, b'\0'))
+        self.assertEqual(reply[4:].split(b'\0')[0], b'rebooting into stock firmware')
+        self.wait_reboot()
+        flash = self.flash()
+        self.assert_stock_selected(flash)
+        self.assertEqual(flash[:HEAD] + flash[HEAD + HEAD_SIZE:], installed[:HEAD] + installed[HEAD + HEAD_SIZE:])
 
 
 if __name__ == '__main__':

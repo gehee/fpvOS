@@ -9,7 +9,7 @@
   "names": [
     "kernel.img",
     "betafpv-p1-air.dtb",
-    "rootfs.cpio.gz"
+    "rootfs.squashfs"
   ],
   "limits": [
     6291456,

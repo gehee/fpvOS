@@ -28,10 +28,21 @@ CONFIG_DMA_CMA=y
 # Three 8192-stride 1080p UI buffers plus the YUV background need ~28.3 MiB.
 # Leave headroom for allocation alignment and other DMA users at cold boot.
 CONFIG_CMA_SIZE_MBYTES=48
-# Firmware-owned static Kestrel runtime.
+# Firmware-owned static Kestrel runtime (xz), and the main root (gzip).
 CONFIG_BLK_DEV_LOOP=y
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_ZLIB=y
+# The main root is a squashfs inside the bank's bundle volume, mounted where
+# it lies: UBI's block layer under a loop device, with a RAM overlay on top
+# (as the SteadyDigital). The overlay's RAM layer needs xattrs (without them
+# replacing anything from the root, as dropbear's start does with
+# /etc/dropbear, fails with EIO) and POSIX ACLs (without them overlayfs
+# creates over a whiteout with the umask ignored).
+CONFIG_MTD_UBI_BLOCK=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
 
 # On-chip ADC supplies the board resistor-ladder keypad through evdev.
 CONFIG_IIO=y

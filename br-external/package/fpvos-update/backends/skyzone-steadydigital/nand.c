@@ -5,7 +5,7 @@
 #include "bootstrap.h"
 #include "ar9311-banks.h"
 #include "fpvos-bundle.h"
-#include "root.h"
+#include "ar9311-root.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -270,7 +270,7 @@ static int boot(void)
     if (rc) return rc;
 
     uint64_t capacity;
-    unsigned char header[512], head[4096], superblock[SD_ROOT_SUPERBLOCK], *dtb = NULL;
+    unsigned char header[512], head[4096], superblock[AR9311_ROOT_SUPERBLOCK], *dtb = NULL;
     /* The root comes from the bank SPL booted, and must match its kernel and DTB. */
     unsigned bank;
     if (p1_active_bank(&bank)) return -1;
@@ -299,7 +299,7 @@ static int boot(void)
         p1_flash_image(bank,1,path,0)) goto done;
     unlink(path);
     off_t offset = 512+(off_t)kernel+tree;
-    if (p1_exact(fd,superblock,sizeof(superblock),offset) || !sd_root_valid(superblock,sizeof(superblock),root) ||
+    if (p1_exact(fd,superblock,sizeof(superblock),offset) || !ar9311_root_valid(superblock,sizeof(superblock),root) ||
         p1_root_attach(fd,node,(uint64_t)offset,root,device)) goto done;
     snprintf(path,sizeof(path),"%s/%s",P1_ROOT,fpvos_board.names[2]);
     if (symlink(device,path)) goto done;

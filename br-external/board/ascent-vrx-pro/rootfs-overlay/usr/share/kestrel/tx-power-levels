@@ -1,0 +1,7 @@
+# The receiver's own TX power for each TX Power level, read-only, by
+# kestrel-gnd at start (system/gnd/uplink_power.hpp): "mW:dBm", one per fixed
+# level. AUTO takes its level's; a level left out takes the highest listed
+# under it. Held armed or not, as stock holds it.
+# VRX Pro: stock's Ascent table (map_pwr_dbm_485 in ar_ldy_gnd 18.21.10), 3 dB
+# under each label, as the VRX Pro has always run it.
+25:11,100:17,150:19,200:20,316:22,400:23,500:24

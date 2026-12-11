@@ -157,15 +157,24 @@
 	i2c-sda-falling-time-ns = <300>;
 	i2c-scl-falling-time-ns = <300>;
 
+	/* The P1 Air ships with one of two camera modules on this connector:
+	 * SmartSens SC231AI at 0x30 (board SMX-231-V5) or Novatek NT99235 at
+	 * 0x1a (board M25007). One node for both, in each driver's terms (the
+	 * same reset line, line 104 as the SC231AI's powerdown or the NT99235's
+	 * active-low enable, the same 24 MHz clock): ar9311-camera-load loads
+	 * sc231ai, then nt99235 if nothing answered, so only one ever holds
+	 * them. The NT99235 is reached at 0x1a through a second client.
+	 */
 	sensor: camera@30 {
-		compatible = "smartsens,sc231ai";
+		compatible = "smartsens,sc231ai", "novatek,nt99235";
 		reg = <0x30>;
-		clocks = <&camera_clocks 35>;
-		clock-names = "xclk";
+		clocks = <&camera_clocks 35>, <&camera_clocks 35>;
+		clock-names = "xclk", "mclk";
 		assigned-clocks = <&camera_clocks 35>;
 		assigned-clock-rates = <24000000>;
 		reset-gpios = <&gpio 107 GPIO_ACTIVE_LOW>;
 		powerdown-gpios = <&gpio 104 GPIO_ACTIVE_HIGH>;
+		enable-gpios = <&gpio 104 GPIO_ACTIVE_LOW>;
 		port {
 			sensor_out: endpoint {
 				remote-endpoint = <&csi_in>;
@@ -179,7 +188,9 @@
 
 &csi {
 	status = "okay";
-	/* Measured SC231AI 1920x1080@60 IPI HSA/HBP/HSD clocks. */
+	/* Measured SC231AI 1920x1080@60 IPI HSA/HBP/HSD clocks; the NT99235
+	 * uses the receiver's defaults (ar-csi2 dt_ipi_timing=0).
+	 */
 	artosyn,ipi-timing = <16 16 33>;
 	ports {
 		#address-cells = <1>;
@@ -207,13 +218,14 @@
 &isp {
 	status = "okay";
 	memory-region = <&isp_pool>;
-	artosyn,tuning-firmware = "artosyn/sc231-tuning-preview-fpv.bin";
+	/* A link to the probed sensor's tuning (ar9311-camera-load). */
+	artosyn,tuning-firmware = "artosyn/p1-air-camera-tuning.bin";
 };
 
 &cvisp {
 	status = "okay";
 	memory-region = <&cvisp_pool>;
-	artosyn,tuning-firmware = "artosyn/sc231-tuning-preview-fpv.bin";
+	artosyn,tuning-firmware = "artosyn/p1-air-camera-tuning.bin";
 };
 
 &vpu {

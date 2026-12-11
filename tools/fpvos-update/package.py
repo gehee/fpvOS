@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import os
+import re
 import tempfile
 from pathlib import Path
 import struct
@@ -12,7 +13,16 @@ import zlib
 from boards import get_profile
 
 
-def build(images, board, release='development', vendor_restore=False):
+def build(images, board, release='development', vendor_restore=False, root_name=None):
+    """root_name packages the last image under another name, e.g. a bridge
+    bundle in the format a unit's installed recovery still takes (its root
+    as rootfs.cpio.gz) while the board's own format moved on."""
+    if root_name is not None:
+        if vendor_restore or board['counts'][0] != 3:
+            raise ValueError('only an update bundle of three images can rename its root')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,30}', root_name):
+            raise ValueError('invalid root name')
+        board = dict(board, names=board['names'][:2] + [root_name])
     kind = int(vendor_restore)
     count = board['counts'][kind]
     if not count:
@@ -53,8 +63,9 @@ def main():
     parser.add_argument('--release', default='development', help='informational; no ordering policy')
     parser.add_argument('--replace', action='store_true', help='atomically replace an existing output')
     parser.add_argument('--vendor-restore', action='store_true', help='package original kernel/DTB backups; preserve the active vendor rootfs')
+    parser.add_argument('--root-name', help='package the root under this name (a bridge bundle for an older installed recovery)')
     args = parser.parse_args()
-    payload = build(args.images, get_profile(args.board), args.release, args.vendor_restore)
+    payload = build(args.images, get_profile(args.board), args.release, args.vendor_restore, args.root_name)
     if args.replace:
         with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as output:
             temporary = Path(output.name)

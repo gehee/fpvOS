@@ -20,6 +20,19 @@ CONFIG_UBIFS_FS_ADVANCED_COMPR=y
 CONFIG_UBIFS_FS_LZO=y
 CONFIG_UBIFS_FS_ZLIB=y
 # CONFIG_UBIFS_FS_ZSTD is not set
+# The main root is a squashfs inside the bank's bundle volume, mounted where
+# it lies: UBI's block layer under a loop device, with a RAM overlay on top
+# (as the SteadyDigital). The overlay's RAM layer needs xattrs (without them
+# replacing anything from the root, as dropbear's start does with
+# /etc/dropbear, fails with EIO) and POSIX ACLs (without them overlayfs
+# creates over a whiteout with the umask ignored).
+CONFIG_MTD_UBI_BLOCK=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_ZLIB=y
 CONFIG_VIDEO_WAVE_VPU=m
 # CONFIG_DRM is not set
 CONFIG_VIDEO_ARTOSYN_CAPTURE_SUPPORT=y

@@ -3,6 +3,7 @@
 #include "config.h"
 #include "fpvos-bytes.h"
 #include "ar9311-image.h"
+#include "ar9311-root.h"
 #include <libfdt.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,5 +60,6 @@ int fpvos_board_image_valid(unsigned index, const unsigned char *data, size_t si
                (size_t)fdt_totalsize(data) == size &&
                board_tree(data);
     }
-    return size >= 18 && size <= P1_ROOT_LIMIT && data[0] == 0x1f && data[1] == 0x8b && data[2] == 8;
+    /* The root: a squashfs the recovery mounts where it lies (ar9311-root.h). */
+    return size <= P1_ROOT_LIMIT && ar9311_root_valid(data,size,size);
 }

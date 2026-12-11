@@ -1,0 +1,8 @@
+# The receiver's own TX power for each TX Power level, read-only, by
+# kestrel-gnd at start (system/gnd/uplink_power.hpp): "mW:dBm", one per fixed
+# level. AUTO takes its level's; a level left out takes the highest listed
+# under it. Held armed or not, as stock holds it.
+# SteadyDigital: the P1 ground units' levels, never above 23 dBm - its own
+# stock levels are not known, and its radio runs on the VRX Pro's
+# calibration, not one of its own.
+25:14,100:20,150:22,200:23,316:23,400:23,500:23

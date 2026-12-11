@@ -1,0 +1,22 @@
+# The P1 Air's other camera module (board M25007): Novatek NT99235 RAW12
+# RGGB at 0x1a, 1920x1080@60 on two lanes, its only mode here (its 720p90 is
+# a four-lane table). Read over /etc/default/ar9311-camera when
+# ar9311-camera-load found this sensor (/run/ar9311-camera.sensor).
+SENSOR_MODULE=nt99235
+SENSOR_NAME='nt99235*'
+# bringup=3: probe reads the chip id, so without an NT99235 it fails.
+SENSOR_ARGS=bringup=3
+# The receiver's default IPI timing is the NT99235's (the device tree's is the
+# SC231AI's).
+CSI_ARGS=dt_ipi_timing=0
+TUNING=/lib/firmware/artosyn/nt99235-tuning-preview-fpv.bin
+# Q8 initial gains: x1. The P1 Air's NT99235 module comes out of the sensor
+# already balanced (a tester's unit, 2026-12-08: indoor statistics R/G 1.03,
+# B/G 1.01, and a natural picture at 256/256). The ISP's statistics are taken
+# before these gains, so the AWB starts from neutral and corrects from there.
+# (435/537, ml-kernel's VR04 replay, turned this module's picture green.)
+WB_RED=256
+WB_BLUE=256
+# Measured on the same unit: red objects in channel 0, blue in 3, the two
+# greens equal in 1 and 2.
+WB_STATS_ORDER=rggb

@@ -6,9 +6,15 @@
 # Without MODE: the mode loaded now, else 1080p60.
 # Nothing may hold the camera nodes open: stop the encoder and the AE/AWB
 # services first. kestrel-air does, through its camera pipeline.
+#
+# The first load finds which of the board's sensors answers (the P1 Air: an
+# SC231AI, else an NT99235, behind one device tree node): the default
+# SENSOR_MODULE, then each /etc/default/ar9311-camera.<module>, one at a time,
+# a driver that finds no sensor freeing the node for the next. The one found
+# is kept in /run/ar9311-camera.sensor for this boot (ar9311-camera-env).
 set -eu
-. /etc/default/ar9311-camera
-: "${SENSOR_MODULE:?}"
+. /usr/lib/ar9311-camera-env
+: "${SENSOR_MODULE:?}" "${TUNING:?}"
 param=/sys/module/$SENSOR_MODULE/parameters/mode
 mode=${1:-$(cat "$param" 2>/dev/null || echo 1080p60)}
 if [ -r "$param" ] && [ "$(cat "$param")" != "$mode" ]; then
@@ -18,8 +24,36 @@ fi
 grep -q ' /sys/kernel/debug debugfs ' /proc/mounts || mount -t debugfs debugfs /sys/kernel/debug
 modprobe artosyn_gpio
 modprobe clk-ar9311-cgu
-modprobe "$SENSOR_MODULE" mode="$mode"
-modprobe ar-csi2
+
+bound() { ls "/sys/bus/i2c/drivers/$1" 2>/dev/null | grep -q '^[0-9]*-[0-9a-f]*$'; }
+# A module without a mode parameter has one mode, 1080p60.
+load_sensor() {
+    if modinfo -F parm "$1" 2>/dev/null | grep -q '^mode:'; then
+        modprobe "$1" mode="$mode" $2
+    else
+        modprobe "$1" $2
+    fi
+}
+if [ ! -s /run/ar9311-camera.sensor ]; then
+    found=
+    for m in "$SENSOR_MODULE" $(cd /etc/default && ls ar9311-camera.* 2>/dev/null | sed 's/^ar9311-camera\.//'); do
+        args=$SENSOR_ARGS
+        [ "$m" = "$SENSOR_MODULE" ] || args=$(. "/etc/default/ar9311-camera.$m"; echo "${SENSOR_ARGS:-}")
+        load_sensor "$m" "$args" || :
+        if bound "$m"; then found=$m; break; fi
+        modprobe -r "$m" 2>/dev/null || :
+    done
+    [ -n "$found" ] || { echo 'No camera sensor answered' >&2; exit 1; }
+    echo "$found" > /run/ar9311-camera.sensor
+    echo "camera sensor: $found" >&2
+    . /usr/lib/ar9311-camera-env
+    param=/sys/module/$SENSOR_MODULE/parameters/mode
+else
+    load_sensor "$SENSOR_MODULE" "$SENSOR_ARGS"
+fi
+# The ISP and CVISP load the board's tuning name (device tree): this sensor's.
+ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/p1-air-camera-tuning.bin
+modprobe ar-csi2 $CSI_ARGS
 modprobe ar-vif
 modprobe ar-isp gates=1 seed=0
 # depth 2: each buffer reaches the encoder one frame (16.7 ms) sooner than at
@@ -30,4 +64,8 @@ modprobe ar-cvisp assert_clk=1 depth=2
 # streams, 5.5 ms sooner again (0008-depth-per-stream.patch; read at stream start).
 echo 1 > /sys/module/ar_cvisp/parameters/depth
 modprobe wave5
-[ "$(cat "$param")" = "$mode" ] || { echo "$SENSOR_MODULE is not in $mode" >&2; exit 1; }
+if [ -r "$param" ]; then
+    [ "$(cat "$param")" = "$mode" ] || { echo "$SENSOR_MODULE is not in $mode" >&2; exit 1; }
+else
+    [ "$mode" = 1080p60 ] || { echo "$SENSOR_MODULE has only 1080p60" >&2; exit 1; }
+fi

@@ -1,0 +1,15 @@
+# Sourced: the camera settings for the sensor this unit has. The board's
+# defaults (/etc/default/ar9311-camera), then, once ar9311-camera-load has
+# found another of the board's sensors (/run/ar9311-camera.sensor), that
+# sensor's (/etc/default/ar9311-camera.<module>), then a unit's own overrides
+# for trying settings without a new image (/persist/fpvos/camera.env).
+. /etc/default/ar9311-camera
+SENSOR_ARGS=${SENSOR_ARGS:-}
+CSI_ARGS=${CSI_ARGS:-}
+ar9311_sensor=$(cat /run/ar9311-camera.sensor 2>/dev/null || :)
+if [ -n "$ar9311_sensor" ] && [ "$ar9311_sensor" != "$SENSOR_MODULE" ] &&
+    [ -r "/etc/default/ar9311-camera.$ar9311_sensor" ]; then
+    . "/etc/default/ar9311-camera.$ar9311_sensor"
+fi
+[ ! -r /persist/fpvos/camera.env ] || . /persist/fpvos/camera.env
+unset ar9311_sensor

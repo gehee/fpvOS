@@ -14,3 +14,10 @@ version=$(cat "$TARGET_DIR/etc/fpvos-version")
 python3 "$BR2_EXTERNAL_FPVOS_PATH/../tools/fpvos-update/package.py" --board p1-goggle --release "$version" \
     "$BINARIES_DIR" "$BINARIES_DIR/fpvos-p1-goggle.fwu" --replace
 "$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-p1-goggle.fwu" "$version"
+# The bridge: the same kernel and DTB with the root as the RAM cpio, the only
+# format the recovery of a unit installed before the root moved to flash
+# takes. That recovery installs it; the new kernel's recovery then finds no
+# install record, stays in the update service, and installs the bundle above.
+python3 "$BR2_EXTERNAL_FPVOS_PATH/../tools/fpvos-update/package.py" --board p1-goggle --release "$version" \
+    --root-name rootfs.cpio.gz "$BINARIES_DIR" "$BINARIES_DIR/fpvos-p1-goggle-bridge.fwu" --replace
+"$boot/versioned-name.sh" "$BINARIES_DIR/fpvos-p1-goggle-bridge.fwu" "$version"

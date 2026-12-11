@@ -157,6 +157,10 @@
 		compatible = "spi-nand";
 		reg = <0>;
 		spi-max-frequency = <25000000>;
+		/* Reads on four lines (the chip's x4 cache read), checked against
+		 * 1-line reads before they are used (patch 0036); writes on one. */
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
 		partitions {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
@@ -274,6 +278,9 @@
 };
 
 &watchdog { status = "okay"; };
+
+/* Beeper: second PWM controller, channel 0 (260 us period, 50% duty). */
+&pwm1 { status = "okay"; };
 
 /* The supply (RX SUPPLY): SAR ADC channel 1 through a 100k/5.1k divider, as
  * stock reads it (arlink_fpv 2.0.8 hamingVrxGndGetVoltage: in_voltage1_input

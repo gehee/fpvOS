@@ -62,6 +62,20 @@ class Device(unittest.TestCase):
         self.assertNotIn('open8030.img', str(u))
         self.assertNotIn('open8030-nano-vrx.img', str(u))
 
+    def test_runtime_malloc_returns_freed_memory(self):
+        # Exported: the runtime and the HUD it starts read it from their environment.
+        env = dict(os.environ, P1_GND_COMPATIBLE=str(self.tree('betafpv,p1-goggle-pro')),
+                   P1_GND_DEVICE=str(DEVICE))
+        env.pop('GLIBC_TUNABLES', None)
+        r = subprocess.run(['sh', '-c', f'. "{OVERLAY}/etc/default/kestrel-native"; env'],
+                           env=env, capture_output=True, text=True, check=True)
+        tunables = dict(t.split('=') for line in r.stdout.splitlines()
+                        if line.startswith('GLIBC_TUNABLES=')
+                        for t in line.partition('=')[2].split(':'))
+        self.assertEqual(tunables, {'glibc.malloc.arena_max': '2',
+                                    'glibc.malloc.mmap_threshold': '131072',
+                                    'glibc.malloc.trim_threshold': '131072'})
+
     def test_usb_name_per_unit(self):
         self.assertIn('P1 VRX - fpvOS', str(self.sourced('ar9311-usb', 'betafpv,p1-nano-vrx')))
         self.assertIn('goggles', str(self.sourced('ar9311-usb', 'betafpv,p1-goggle')))
@@ -127,6 +141,39 @@ class Trees(unittest.TestCase):
         shared = (self.BOARDS / 'common/ar9311/dts/ar9311.dtsi').read_text()
         spi = shared.split('spi1: spi@1102000 {', 1)[1].split('};', 1)[0]
         self.assertIn('status = "disabled";', spi)
+
+    def test_every_i2c_controller_is_reset_as_it_is_probed(self):
+        """Stock resets each I2C controller at probe; a VR04 HD Pro's I2C0 timed out without (issue #29)."""
+        common = self.BOARDS / 'common/ar9311'
+        found = {}
+        for tree in sorted(self.BOARDS.glob('*/dts/*.dts')) + [common / 'dts/ar9311.dtsi']:
+            for base, body in re.findall(r'i2c@([0-9a-f]+) \{\n(.*?)\n\t+\};', tree.read_text(), re.S):
+                if 'snps,designware-i2c' in body:
+                    found[int(base, 16)] = re.search(r'resets = <&periph_reset (\d+)>;', body)
+        self.assertIn(0x1200000, found)
+        for base, reset in found.items():
+            # the vendor trees' numbers: 0x10 for the controller at 0x01200000, one more each 0x2000
+            self.assertIsNotNone(reset, hex(base))
+            self.assertEqual(int(reset.group(1)), 16 + (base - 0x1200000) // 0x2000, hex(base))
+        shared = (common / 'dts/ar9311.dtsi').read_text()
+        self.assertIn('compatible = "artosyn,ar9311-periph-reset";\n\t\t\treg = <0 0x01a00000 0 4>;', shared)
+        # every AR9311 kernel has the driver, or its I2C controllers would wait for it
+        config = (common / 'linux.defconfig').read_text()
+        for line in ('CONFIG_RESET_CONTROLLER=y', 'CONFIG_RESET_ARTOSYN_PERIPH=y'):
+            self.assertIn(line + '\n', config)
+
+    def test_every_unit_has_its_beeper_and_supply_the_recovery_neither(self):
+        # Stock sets up the beeper (pwm1, channel 0) and reads the supply
+        # (SAR ADC channel 1, vin_hwmon) on every P1 ground unit; the RAM
+        # recovery tree, for any of them, drives neither.
+        for tree in self.TREES:
+            text = (self.BOARDS / tree).read_text()
+            unit = tree in self.UNITS
+            self.assertEqual('&pwm1 { status = "okay"; };' in text, unit, tree)
+            self.assertEqual('vin_hwmon' in text, unit, tree)
+        shared = (self.BOARDS / 'common/ar9311/dts/ar9311.dtsi').read_text()
+        pwm1 = shared.split('pwm1: pwm@1002000 {', 1)[1].split('};', 1)[0]
+        self.assertIn('status = "disabled";', pwm1)
 
     def test_the_goggles_pro_tree_drives_its_bridge_not_the_goggles_panel(self):
         text = (self.BOARDS / 'p1-gnd/dts/betafpv-p1-goggle-pro.dts').read_text()

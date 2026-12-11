@@ -10,7 +10,7 @@
 # KESTREL_AIR_SITE another copy of the repository.
 KESTREL_AIR_SITE ?= https://github.com/gehee/kestrel-air.git
 KESTREL_AIR_SITE_METHOD = git
-KESTREL_AIR_VERSION ?= 371740f9dac7dfcc9d7143e6a98bfb7b8195e7ab
+KESTREL_AIR_VERSION ?= e075f6e86cb48bb2ab4ed561c23342d250c8af63
 KESTREL_AIR_LICENSE = GPL-3.0 with an additional permission
 KESTREL_AIR_LICENSE_FILES = LICENSE LICENSE.exception
 KESTREL_AIR_DEPENDENCIES = ar-libre
@@ -55,6 +55,7 @@ ifeq ($(BR2_PACKAGE_KESTREL_AIR_AR9311),y)
 define KESTREL_AIR_INSTALL_LAUNCHER
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-run $(TARGET_DIR)/usr/bin/kestrel-air-run
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-camera-load $(TARGET_DIR)/usr/bin/ar9311-camera-load
+	$(INSTALL) -D -m 0644 $(KESTREL_AIR_PKGDIR)/ar9311-camera-env $(TARGET_DIR)/usr/lib/ar9311-camera-env
 	$(INSTALL) -D -m 0755 $(@D)/kestrel-air-supervise $(TARGET_DIR)/usr/sbin/kestrel-air-supervise
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/S60kestrel-air $(TARGET_DIR)/etc/init.d/S60kestrel-air
 endef

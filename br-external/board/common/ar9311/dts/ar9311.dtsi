@@ -160,11 +160,24 @@
 			status = "disabled";
 		};
 
+		/* The peripheral soft resets (the vendor DT's perip_sw_reset, the
+		 * first word of its syscon@0x01a00000): a bit per controller,
+		 * written 0 to reset it and set again by the hardware. The vendor
+		 * kernel resets each I2C controller as it probes it, and so does
+		 * the DesignWare driver with these; the numbers are the vendor
+		 * trees' own. */
+		periph_reset: reset-controller@1a00000 {
+			compatible = "artosyn,ar9311-periph-reset";
+			reg = <0 0x01a00000 0 4>;
+			#reset-cells = <1>;
+		};
+
 		i2c0: i2c@1200000 {
 			compatible = "snps,designware-i2c";
 			reg = <0 0x01200000 0 0x2000>;
 			interrupts = <GIC_SPI 32 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk150m>;
+			resets = <&periph_reset 16>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -211,6 +224,7 @@
 			reg = <0 0x01202000 0 0x2000>;
 			interrupts = <GIC_SPI 33 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk150m>;
+			resets = <&periph_reset 17>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -221,6 +235,7 @@
 			reg = <0 0x01206000 0 0x2000>;
 			interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk150m>;
+			resets = <&periph_reset 19>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -229,6 +244,14 @@
 		pwm0: pwm@1000000 {
 			compatible = "artosyn,ar9301-pwm";
 			reg = <0 0x01000000 0 0x2000>;
+			clocks = <&clk150m>;
+			#pwm-cells = <2>;
+			status = "disabled";
+		};
+
+		pwm1: pwm@1002000 {
+			compatible = "artosyn,ar9301-pwm";
+			reg = <0 0x01002000 0 0x2000>;
 			clocks = <&clk150m>;
 			#pwm-cells = <2>;
 			status = "disabled";

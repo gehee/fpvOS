@@ -14,7 +14,7 @@ if [ "$PERSISTENT_STATE" = 1 ] &&
     echo "<4>kestrel-air: $warning" 2>/dev/null >/dev/kmsg || :
     STATE_DIR=/run/kestrel-air-settings
 fi
-. /etc/default/ar9311-camera
+. /usr/lib/ar9311-camera-env
 : "${SENSOR_MODULE:?}" "${TUNING:?}" "${WB_RED:?}" "${WB_BLUE:?}" "${WB_STATS_ORDER:?}"
 [ -c /dev/arlink0 ] || { echo 'Start/provision the radio first' >&2; exit 1; }
 exec 9>/run/ar9311-camera.lock
@@ -23,9 +23,12 @@ flock -n 9 || { echo 'Camera already in use' >&2; exit 1; }
 # The sensor as it is loaded, 1080p60 at first; kestrel-air reloads it in
 # another mode when its settings ask for one.
 ar9311-camera-load
+# Its first run finds which sensor this unit has: that sensor's settings now.
+. /usr/lib/ar9311-camera-env
 # The SoC temperature kestrel-air sends the ground (hwmon ar9311_temp).
 modprobe ar9311_temp || :
 export KA_CAMERA_TUNING="$TUNING" KA_WB_RED="$WB_RED" KA_WB_BLUE="$WB_BLUE" KA_WB_ORDER="$WB_STATS_ORDER"
+export KA_SENSOR="$SENSOR_MODULE"
 mkdir -p -m 0700 "$STATE_DIR"
 export KA_CONFIG="$STATE_DIR/settings.json"
 export KA_PEER_CONFIG="$STATE_DIR/peer.json"

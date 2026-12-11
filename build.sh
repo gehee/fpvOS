@@ -10,7 +10,6 @@
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
 #   ./build.sh p1-gnd [config|kernel|all|recovery]  # BETAFPV P1 goggles, goggles Pro + VRX, one image (.fwu each, experimental); recovery = slim HID-upload kernel
-#   ./build.sh skyzone-steadydigital [config|kernel|all] # Skyzone SteadyDigital (RAM)
 #   ./build.sh skyzone-steadydigital-flash [config|kernel|all|recovery] # Skyzone SteadyDigital flashable NAND image (.fwu); recovery = slim HID-upload kernel
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
@@ -41,7 +40,7 @@ need_vendor() {
         exit 1; }
 }
 
-# The SteadyDigital defconfigs name no radio config of their own, so Open8030's
+# The SteadyDigital defconfig names no radio config of its own, so Open8030's
 # gnd-config.py makes it from the stock VRX Pro one - only that file, not the
 # VRX Pro boot images need_vendor wants. Say so now, not deep into the build.
 # OPEN8030_PRIVATE_DIR/OPEN8030_CONFIG_DIR (a config of your own) skip it.
@@ -77,7 +76,6 @@ AIR_OUT="$ROOT/output/ascent-lite"
 ASCENT_VRX_OUT="$ROOT/output/ascent-vrx"
 P1_GOGGLE_OUT="$ROOT/output/p1-goggle"
 P1_GND_OUT="$ROOT/output/p1-gnd"
-STEADYDIGITAL_OUT="$ROOT/output/skyzone-steadydigital"
 STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
@@ -135,18 +133,6 @@ case "${1:-all}" in
       all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIR_OUT" p1air_defconfig
               make -C "$P1_AIR_OUT" ;;
       *) echo "usage: $0 p1-air [config|all]" >&2; exit 1 ;;
-    esac ;;
-  skyzone-steadydigital)
-    # Kernel, board DTB and initramfs for RAM boot through the existing U-Boot.
-    case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_OUT" skyzonesteadydigital_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_OUT" skyzonesteadydigital_defconfig
-              make -C "$STEADYDIGITAL_OUT" linux-reconfigure ;;
-      all)    need_native_runtime ascent
-              need_stock_gnd_config
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_OUT" skyzonesteadydigital_defconfig
-              make -C "$STEADYDIGITAL_OUT" ;;
-      *) echo "usage: $0 skyzone-steadydigital [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
   skyzone-steadydigital-flash)
     # Flashable NAND image: the installed kernel.img (for either bank) + packaged .fwu.

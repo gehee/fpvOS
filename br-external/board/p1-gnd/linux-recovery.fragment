@@ -47,6 +47,12 @@ CONFIG_RTC_DRV_DS1307=y
 # CONFIG_FUNCTION_TRACER is not set
 # (no DEBUG_KERNEL: CONFIG_EXPERT selects it)
 # CONFIG_DEBUG_FS is not set
+# No root from flash: this kernel only installs. On a unit that already runs
+# fpvOS it stays in the update service (the attach fails, nothing is held)
+# rather than starting the installed system without its screen or camera.
+# CONFIG_MTD_UBI_BLOCK is not set
+# CONFIG_OVERLAY_FS is not set
+# CONFIG_SQUASHFS is not set
 CONFIG_RD_XZ=y
 CONFIG_INITRAMFS_COMPRESSION_XZ=y
 # CONFIG_INITRAMFS_COMPRESSION_GZIP is not set

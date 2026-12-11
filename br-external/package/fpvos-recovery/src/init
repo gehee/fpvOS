@@ -66,6 +66,12 @@ else
     echo 'Clean request or invalid NAND root; entering USB recovery'
 fi
 umount /newroot/rom /newroot/overlay /newroot /lower /overlay 2>/dev/null || :
+# A root from flash that did not mount must not keep its bundle volume held
+# (its ubiblock and loop device), or this recovery refuses to install on that
+# bank. The P1 backends undo it; the helper refuses while a root is mounted.
+case "${root_image:-}" in
+    *.squashfs) /usr/sbin/ar9311-nandctl release || echo 'The root from flash is still held' ;;
+esac
 rm -rf /run/fpvos-root /run/fpvos-update/boot.fwu /run/rootfs.gz
 : > /run/fpvos-clean-boot
 exec /sbin/init

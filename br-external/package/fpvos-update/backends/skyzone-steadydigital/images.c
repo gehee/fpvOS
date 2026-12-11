@@ -2,7 +2,7 @@
 #include "board.h"
 #include "fpvos-bytes.h"
 #include "ar9311-image.h"
-#include "root.h"
+#include "ar9311-root.h"
 #include <libfdt.h>
 #include <string.h>
 int fpvos_board_image_valid(unsigned index, const unsigned char *data, size_t size, unsigned kind)
@@ -18,5 +18,5 @@ int fpvos_board_image_valid(unsigned index, const unsigned char *data, size_t si
                (size_t)fdt_totalsize(data) == size &&
                !fdt_node_check_compatible(data, 0, "skyzone,steadydigital");
     }
-    return size <= fpvos_board.limits[2] && sd_root_valid(data,size,size);
+    return size <= fpvos_board.limits[2] && ar9311_root_valid(data,size,size);
 }
