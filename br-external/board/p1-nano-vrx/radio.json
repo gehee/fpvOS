@@ -109,7 +109,7 @@
       "enable": true,
       "init": -1,
       "mode": "auto",
-      "hold_time": 100,
+      "hold_time": 50,
       "max_wait_time": 5000,
       "bw_auto": {
        "enable": false,
@@ -130,7 +130,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 1000,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -140,7 +140,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 1500,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -150,7 +150,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 1500,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -160,7 +160,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 700,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -170,7 +170,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 800,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -180,7 +180,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 1000,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        },
        {
@@ -190,7 +190,7 @@
         "ldpc_up_num": 0,
         "ldpc_dw_num": 4,
         "ldpc_dw_conti_num": 2,
-        "up_keep_time": 1000,
+        "up_keep_time": 300,
         "dw_keep_time": 15
        }
       ]
