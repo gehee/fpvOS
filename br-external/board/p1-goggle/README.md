@@ -173,7 +173,7 @@ persistence across reboots remains to be implemented.
 
 ## Open8030 radio
 
-The profile selects `betafpv-p1-goggle.c` in DEV/SDIO mode with early pins,
+The profile selects `betafpv-p1-gnd.c` in DEV/SDIO mode with early pins,
 explicit I/O domains and optional radio-local factory storage. The host uses
 the shared AR9311 MMC, radio and calibration packages. GPIO23 is the radio
 reset; the board DTS enables MMC0 for SDIO. P1 register defaults, pin wiring
@@ -188,7 +188,8 @@ Calibration failure leaves the radio stopped; this board does not enable
 an uncalibrated fallback. Device identity comes from radio OTP, not a
 unit-specific MAC embedded in the template.
 
-The board profile, Open8030's `profiles/betafpv-p1-goggle.c`, is in the
+The board profile, Open8030's `profiles/betafpv-p1-gnd.c` (every P1 ground
+unit's), is in the
 Open8030 revision the package pins; no local override is needed. To try an
 Open8030 checkout of your own, set `OPEN8030_OVERRIDE_SRCDIR = /path/to/Open8030`
 in `output/p1-goggle/local.mk`.

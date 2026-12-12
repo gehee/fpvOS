@@ -1,15 +1,12 @@
-# The unit's own Open8030 image and calibration base (p1-gnd-device): the
-# goggles' is the package's main image (taken for the goggles Pro too: nothing
-# in stock sets their radio apart), the Nano VRX's its extra one. Factory
-# offsets are merged into a RAM-only configuration before loading; missing
+# One Open8030 image and calibration base for every P1 ground unit
+# (p1-gnd-device), as stock runs one radio image and config on all of them
+# (2.0.6-2.1.4: the goggles, the goggles Pro, the Nano VRX). Factory offsets
+# are merged into a RAM-only configuration before loading; missing
 # calibration, or a unit fpvOS does not know, leaves the radio stopped.
 case "$(${P1_GND_DEVICE:-/usr/sbin/p1-gnd-device} 2>/dev/null)" in
-goggles|goggles-pro)
+goggles|goggles-pro|nano-vrx)
 	firmware=open8030.img
 	calibration_base=/lib/firmware/open8030.json ;;
-nano-vrx)
-	firmware=open8030-nano-vrx.img
-	calibration_base=/lib/firmware/open8030-nano-vrx.json ;;
 *)
 	firmware=unknown-p1-ground-unit.img
 	calibration_base=/lib/firmware/unknown-p1-ground-unit.json ;;

@@ -6,8 +6,8 @@
 # They are laid over the target here rather than through BR2_ROOTFS_OVERLAY so
 # that each file can be dropped or kept (below). This image does not build
 # without them: fpvos-vendor-libs and fpvos-bootchain take their sources from
-# vendor/, open8030's gnd-config.py reads the stock radio config there, and
-# ./build.sh refuses to start (need_vendor) until the extraction has run. The
+# vendor/, and ./build.sh refuses to start (need_vendor) until the extraction
+# has run. The
 # "vendor runtime absent" exit further down only covers this hook being run
 # on its own.
 #

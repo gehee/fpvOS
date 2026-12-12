@@ -40,20 +40,6 @@ need_vendor() {
         exit 1; }
 }
 
-# The SteadyDigital defconfig names no radio config of its own, so Open8030's
-# gnd-config.py makes it from the stock VRX Pro one - only that file, not the
-# VRX Pro boot images need_vendor wants. Say so now, not deep into the build.
-# OPEN8030_PRIVATE_DIR/OPEN8030_CONFIG_DIR (a config of your own) skip it.
-need_stock_gnd_config() {
-    [ -z "${OPEN8030_PRIVATE_DIR:-}${OPEN8030_CONFIG_DIR:-}" ] || return 0
-    local config=${OPEN8030_STOCK_GND_CONFIG:-$ROOT/vendor/rootfs/lib/firmware/bb_config_gnd_pro.json}
-    [ -f "$config" ] || {
-        echo "missing $config" >&2
-        echo "(the stock VRX Pro radio config this board's Open8030 config is made from) - run:" >&2
-        echo "  scripts/extract-ascent-vrx-pro-firmware.py        (downloads the stock firmware)" >&2
-        exit 1; }
-}
-
 # The AR9311 receivers' kestrel-gnd runtime (kestrel-native): the pinned one
 # (br-external/package/kestrel-native/runtime.hash) in output/kestrel-runtime/,
 # built with scripts/native-runtime.sh when it is not there yet - which needs
@@ -147,7 +133,6 @@ case "${1:-all}" in
               for p in $(make -s -C "$STEADYDIGITAL_FLASH_OUT" linux-show-rdepends); do
                   make -C "$STEADYDIGITAL_FLASH_OUT" "$p-rebuild"; done ;;
       all)    need_native_runtime ascent
-              need_stock_gnd_config
               make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
               make -C "$STEADYDIGITAL_FLASH_OUT" ;;
       recovery) "$EXT/board/skyzone-steadydigital/recovery-kernel.sh" "$STEADYDIGITAL_FLASH_OUT" ;;

@@ -19,7 +19,7 @@ def configure(config):
     # Parsed as a placeholder; Open8030 replaces this with the radio OTP ID.
     basic["ap"]["mac"] = "00000000"
     basic["dev"]["ap_mac"] = "00000000"
-    # The goggle's list (bb_config_gnd_open8030.json): air and ground name
+    # The grounds' list (open8030/bb_config_fpvos_gnd.json): air and ground name
     # channels by index, so the order must match. 5839000 at index 15 is not
     # a typo; the stock Caddx ground lists have it there too.
     basic["channel"]["freq"] = [

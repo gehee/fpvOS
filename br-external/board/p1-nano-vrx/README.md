@@ -8,8 +8,9 @@ folder's device tree. It is the P1 goggles platform with the panel replaced by
 an HDMI output, and the P1 Air's flash layout.
 
 This folder holds what is the VRX's own in that image: its device tree
-(`dts/betafpv-p1-nano-vrx.dts`) and its radio settings (`radio.json`, Open8030
-profile `betafpv-p1-nano-vrx.c`). Its own image (`p1nanovrx_defconfig`) is gone.
+(`dts/betafpv-p1-nano-vrx.dts`). Its radio runs the goggles' Open8030 image
+and configuration, as stock runs one radio image and configuration on every P1
+ground unit (`br-external/package/open8030/README.md`). Its own image (`p1nanovrx_defconfig`) is gone.
 
 ## What the board is
 
@@ -50,13 +51,15 @@ mode the Ascent output was validated with.
 
 ## Radio
 
-Open8030 profile `betafpv-p1-nano-vrx.c`, DEV over SDIO, with early pins,
-explicit I/O domains and optional radio-local factory storage, as the goggles.
-The pin list comes from the unit's stock radio image (board type 4, one TX
-chain). Open items:
+The P1 ground units' Open8030 image (profile `betafpv-p1-gnd.c`): DEV over SDIO,
+with early pins, explicit I/O domains and optional radio-local factory
+storage. Stock 2.0.6-2.1.4 ships the same radio image (`bb_demo_gnd.img`) and
+`bb_config_gnd.json` on the goggles, the goggles Pro and this unit, so nothing
+in stock sets their radios apart. Open items:
 
 - stock drives the radio's pin C4 low as an output; nothing does that here;
-- `radio.json` is the goggles' file: Open8030 accepts only the fpvOS link
+- its radio configuration is the goggles' (fpvOS's ground one with the
+  BETAFPV hardware values): Open8030 accepts only the fpvOS link
   settings (`2TX_STBC`), while stock configures this board as `1TX`.
 
 `/factory/ar8030_pwr.json` exists on the unit and is merged at start as on the

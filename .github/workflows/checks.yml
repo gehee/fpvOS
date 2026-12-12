@@ -71,6 +71,9 @@ jobs:
           python3 scripts/tests/test_versioned_name.py -v
           python3 scripts/tests/test_recovery_current.py -v
 
+      - name: Open8030 ground configuration
+        run: python3 br-external/package/open8030/tests/test_gnd_config.py -v
+
       - name: AR9311 firmware extraction tests
         run: python3 -m unittest discover -s br-external/package/ar9311-firmware/tests -v
 

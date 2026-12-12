@@ -83,32 +83,28 @@ config BR2_PACKAGE_OPEN8030_SDIO_BLOCK_TRAILER
 	  artosyn_sdio command transport. This is not the ar_libre wire
 	  format; do not enable it with an arlink host driver.
 
-config BR2_PACKAGE_OPEN8030_CONFIG
-	string "Ground radio configuration"
-	default "bb_config_gnd_open8030.json"
+config BR2_PACKAGE_OPEN8030_HARDWARE
+	string "Ground receiver family"
+	default "caddx"
 	depends on !BR2_PACKAGE_OPEN8030_ROLE_AP
 	help
-	  A bare filename is made at build time from the stock VRX
-	  Pro configuration (vendor/rootfs, or the make variable
-	  OPEN8030_STOCK_GND_CONFIG) with fpvOS's link tuning
-	  (gnd-config.py); an absolute path is used as it is.
-	  Installed as open8030.json independently of
-	  the input name. OPEN8030_CONFIG_DIR (by default
-	  OPEN8030_PRIVATE_DIR) can override the source directory at
-	  make time. Air units use their runtime board-specific stock
-	  configuration.
+	  The hardware values laid over fpvOS's ground configuration
+	  (bb_config_fpvos_gnd.json, the same on every ground): a bare
+	  name is the package's hardware/NAME.json (betafpv, caddx,
+	  skyzone),
+	  an absolute path a file of its own. Installed as
+	  open8030.json. OPEN8030_CONFIG_DIR (by default
+	  OPEN8030_PRIVATE_DIR) can hold a bb_config_fpvos_gnd.json to
+	  use instead at make time. Air units use their runtime
+	  board-specific stock configuration.
 
-config BR2_PACKAGE_OPEN8030_EXTRA_PROFILES
-	string "More ground images, one per unit"
+config BR2_PACKAGE_OPEN8030_AUTO_WIDTH
+	bool "Automatic channel width"
 	depends on !BR2_PACKAGE_OPEN8030_ROLE_AP
 	help
-	  For an image covering several units (the P1 ground units):
-	  more radio images from the same source and flags, each
-	  NAME:PROFILE:CONFIG - PROFILE a file in Open8030's profiles/,
-	  CONFIG an absolute path to its ground radio configuration.
-	  Each installs as open8030-NAME.img and open8030-NAME.json
-	  (with the link profiles) beside the main image; the board
-	  picks one at boot.
+	  Let the ground move the link between 20 and 40 MHz by SNR
+	  (bw_auto in its configuration). Off: the width stays as the
+	  host sets it.
 
 config BR2_PACKAGE_OPEN8030_AIR_DEFAULT
 	bool "air unit boots on Open8030"

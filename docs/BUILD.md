@@ -144,10 +144,11 @@ Both images can carry [Open8030](https://github.com/gehee/Open8030), an
 open-source firmware for the AR8030 radio chip, next to stock's. It is built
 from source (Zephyr, with the Zephyr SDK's RISC-V compiler; Buildroot downloads
 both) with the board profiles in its own `profiles/`, reverse engineered from
-the stock radio firmware. The goggle's radio config is made at build time from
-the stock VRX Pro one (`vendor/rootfs/lib/firmware/bb_config_gnd_pro.json`,
-from the firmware extractor) with fpvOS's link tuning: automatic width on and
-its MCS table (`package/open8030/gnd-config.py`). To build with new or changed
+the stock radio firmware. Every ground's radio config is fpvOS's own
+`package/open8030/bb_config_fpvos_gnd.json` (MCS table, link profiles, channel
+plan) with its receiver family's hardware values over it (`hardware/betafpv.json`
+or `hardware/caddx.json`: PA calibration, starting power, ranging offset);
+see `package/open8030/README.md`. To build with new or changed
 profiles, build Open8030 from a local checkout (`OPEN8030_OVERRIDE_SRCDIR` in
 `output/<board>/local.mk`).
 
@@ -164,11 +165,11 @@ The firmware recipe does not infer these from a host application or board name.
 
 Bare profile filenames resolve in Open8030's `profiles/`; absolute paths select
 private inputs. `OPEN8030_PRIVATE_DIR` overrides the profile directory using its
-basename, and the ground configuration's directory too. Ground configuration is
-selected with `BR2_PACKAGE_OPEN8030_CONFIG`: a bare filename is the one made
-from the stock config (`OPEN8030_STOCK_GND_CONFIG` names another stock file),
-an absolute path is used as it is; set `OPEN8030_CONFIG_DIR` to take it from
-another directory than `OPEN8030_PRIVATE_DIR`. SDIO keeps the pinned firmware's active-bus
+basename, and supplies a `bb_config_fpvos_gnd.json` of its own too. A ground
+picks its hardware family with `BR2_PACKAGE_OPEN8030_HARDWARE` (`betafpv`,
+`caddx`, or an absolute path) and automatic width with
+`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`; set `OPEN8030_CONFIG_DIR` to take the shared
+file from another directory than `OPEN8030_PRIVATE_DIR`. SDIO keeps the pinned firmware's active-bus
 detection; USB adds `AR_FORCE_USB`. The source pin and existing role flags stay
 the same for all four boards. `BR2_PACKAGE_OPEN8030_PROFILE_P1_STOCK` still
 generates the P1 profile from the stock image instead, to check it against

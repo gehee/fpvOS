@@ -6,21 +6,31 @@
 
 # Radio-chip firmware, independent of the Linux host SoC or application.
 # Board defconfigs select profile, transport, role and factory-data policy.
-OPEN8030_VERSION ?= 6efc12c99b81750f3dc48fb884157452ae91be36
+OPEN8030_VERSION ?= c8dc2590232f64e6007897cf9356ba03ee7c439b
 OPEN8030_SITE ?= https://github.com/gehee/Open8030.git
 OPEN8030_SITE_METHOD = git
-OPEN8030_CONFIG ?= $(call qstrip,$(BR2_PACKAGE_OPEN8030_CONFIG))
 
-# A bare profile filename is one of Open8030's own profiles/; a bare config
-# filename is the ground config gnd-config.py makes from the stock VRX Pro one
-# (vendor/rootfs, from the firmware extractor). Absolute paths name private
-# inputs. OPEN8030_PRIVATE_DIR overrides both directories at make time,
-# OPEN8030_CONFIG_DIR the config's alone.
-OPEN8030_STOCK_GND_CONFIG ?= $(BR2_EXTERNAL_FPVOS_PATH)/../vendor/rootfs/lib/firmware/bb_config_gnd_pro.json
+# A bare profile filename is one of Open8030's own profiles/; an absolute path
+# names a private one. OPEN8030_PRIVATE_DIR overrides the directory at make time.
+#
+# A ground's radio configuration is made by gnd-config.py: fpvOS's own
+# bb_config_fpvos_gnd.json, the same on every ground, with the receiver
+# family's hardware values over it (BR2_PACKAGE_OPEN8030_HARDWARE: a bare name
+# is hardware/NAME.json here, an absolute path a file of its own).
+# OPEN8030_CONFIG_DIR (by default OPEN8030_PRIVATE_DIR) holds a
+# bb_config_fpvos_gnd.json to use instead of this package's.
+OPEN8030_HARDWARE = $(call qstrip,$(BR2_PACKAGE_OPEN8030_HARDWARE))
 OPEN8030_CONFIG_DIR ?= $(OPEN8030_PRIVATE_DIR)
+OPEN8030_GND_SHARED = $(if $(OPEN8030_CONFIG_DIR),$(OPEN8030_CONFIG_DIR),$(OPEN8030_PKGDIR))/bb_config_fpvos_gnd.json
+OPEN8030_GND_HARDWARE = $(if $(filter /%,$(1)),$(1),$(OPEN8030_PKGDIR)/hardware/$(1).json)
+# $(1) the hardware, $(2) the configuration to write.
+define OPEN8030_GND_CONFIG
+	test -f "$(OPEN8030_GND_SHARED)" && test -f "$(call OPEN8030_GND_HARDWARE,$(1))" || \
+		{ echo "Missing Open8030 ground config: $(OPEN8030_GND_SHARED) or $(call OPEN8030_GND_HARDWARE,$(1)); set BR2_PACKAGE_OPEN8030_HARDWARE" >&2; exit 1; }
+	$(HOST_DIR)/bin/python3 $(OPEN8030_PKGDIR)/gnd-config.py "$(OPEN8030_GND_SHARED)" \
+		"$(call OPEN8030_GND_HARDWARE,$(1))" "$(2)" $(if $(BR2_PACKAGE_OPEN8030_AUTO_WIDTH),--auto-width)
+endef
 OPEN8030_PROFILE_SOURCE = $(if $(OPEN8030_PRIVATE_DIR),$(OPEN8030_PRIVATE_DIR)/$(notdir $(OPEN8030_PROFILE)),$(if $(filter /%,$(OPEN8030_PROFILE)),$(OPEN8030_PROFILE),$(OPEN8030_DIR)/profiles/$(OPEN8030_PROFILE)))
-OPEN8030_CONFIG_SOURCE = $(if $(OPEN8030_CONFIG_DIR),$(OPEN8030_CONFIG_DIR)/$(notdir $(OPEN8030_CONFIG)),$(if $(filter /%,$(OPEN8030_CONFIG)),$(OPEN8030_CONFIG),$(OPEN8030_DIR)/$(OPEN8030_CONFIG)))
-OPEN8030_MAKE_CONFIG = $(if $(BR2_PACKAGE_OPEN8030_ROLE_AP)$(OPEN8030_CONFIG_DIR)$(filter /%,$(OPEN8030_CONFIG)),,y)
 OPEN8030_DEPENDENCIES =
 ifeq ($(BR2_PACKAGE_OPEN8030_PROFILE_P1_STOCK),y)
 OPEN8030_PROFILE = $(BUILD_DIR)/p1-air-vendor-$(P1_AIR_VENDOR_VERSION)/stock/p1-air.c
@@ -67,10 +77,6 @@ OPEN8030_DEPENDENCIES += \
 	host-riscv64-zephyr-elf-toolchain host-zephyr host-zephyr-python \
 	host-ninja $(BR2_CMAKE_HOST_DEPENDENCY)
 
-# More ground images from the same source and flags (P1 ground units):
-# NAME:PROFILE:CONFIG each, installed as open8030-NAME.img and .json.
-OPEN8030_EXTRA_PROFILES = $(call qstrip,$(BR2_PACKAGE_OPEN8030_EXTRA_PROFILES))
-OPEN8030_EXTRA = $(word $(2),$(subst :, ,$(1)))
 
 # The --cflags= form accepts flag values starting with -D.
 define OPEN8030_IMAGE_CMD
@@ -85,27 +91,11 @@ define OPEN8030_IMAGE_CMD
 		--build-dir $(3)
 endef
 
-define OPEN8030_BUILD_EXTRA
-	test -f "$(@D)/profiles/$(call OPEN8030_EXTRA,$(1),2)" && test -f "$(call OPEN8030_EXTRA,$(1),3)" || \
-		{ echo "Missing Open8030 extra profile or config: $(1)" >&2; exit 1; }
-	$(call OPEN8030_IMAGE_CMD,$(@D)/profiles/$(call OPEN8030_EXTRA,$(1),2),$(@D)/open8030-$(call OPEN8030_EXTRA,$(1),1).img,$(@D)/build-$(call OPEN8030_EXTRA,$(1),1))
-endef
-
-define OPEN8030_INSTALL_EXTRA
-	$(INSTALL) -D -m 0644 $(@D)/open8030-$(call OPEN8030_EXTRA,$(1),1).img $(TARGET_DIR)$(OPEN8030_DEST)/open8030-$(call OPEN8030_EXTRA,$(1),1).img
-	$(HOST_DIR)/bin/python3 $(OPEN8030_PKGDIR)/link-profiles.py "$(call OPEN8030_EXTRA,$(1),3)" $(TARGET_DIR)$(OPEN8030_DEST)/open8030-$(call OPEN8030_EXTRA,$(1),1).json
-endef
-
 define OPEN8030_BUILD_CMDS
 	test -n "$(OPEN8030_PROFILE)" && test -f "$(OPEN8030_PROFILE_SOURCE)" || \
 		{ echo "Missing Open8030 profile: $(OPEN8030_PROFILE_SOURCE); set BR2_PACKAGE_OPEN8030_PROFILE or OPEN8030_PRIVATE_DIR" >&2; exit 1; }
-	$(if $(OPEN8030_MAKE_CONFIG),\
-		$(HOST_DIR)/bin/python3 $(OPEN8030_PKGDIR)/gnd-config.py \
-			"$(OPEN8030_STOCK_GND_CONFIG)" "$(OPEN8030_CONFIG_SOURCE)")
-	$(if $(BR2_PACKAGE_OPEN8030_ROLE_AP),,test -f "$(OPEN8030_CONFIG_SOURCE)" || \
-		{ echo "Missing Open8030 radio config: $(OPEN8030_CONFIG_SOURCE); set BR2_PACKAGE_OPEN8030_CONFIG or OPEN8030_CONFIG_DIR" >&2; exit 1; })
+	$(if $(BR2_PACKAGE_OPEN8030_ROLE_AP),,$(call OPEN8030_GND_CONFIG,$(OPEN8030_HARDWARE),$(@D)/fpvos-gnd.json))
 	$(call OPEN8030_IMAGE_CMD,$(OPEN8030_PROFILE_SOURCE),$(@D)/$(OPEN8030_IMAGE),$(@D)/build)
-	$(foreach e,$(OPEN8030_EXTRA_PROFILES),$(call OPEN8030_BUILD_EXTRA,$(e))$(sep))
 endef
 
 OPEN8030_VERSION_TEXT = $(if $(OPEN8030_OVERRIDE_SRCDIR),$(shell git -C $(OPEN8030_OVERRIDE_SRCDIR) describe --always --dirty 2>/dev/null),$(OPEN8030_VERSION))
@@ -122,13 +112,10 @@ endef
 else
 define OPEN8030_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/$(OPEN8030_IMAGE) $(TARGET_DIR)$(OPEN8030_DEST)/$(OPEN8030_IMAGE)
-	$(INSTALL) -D -m 0644 "$(OPEN8030_CONFIG_SOURCE)" $(TARGET_DIR)$(OPEN8030_DEST)/open8030.json
-	# RADIO > Link Profile: the three profiles in the config, switched live.
-	$(HOST_DIR)/bin/python3 $(OPEN8030_PKGDIR)/link-profiles.py "$(OPEN8030_CONFIG_SOURCE)" $(TARGET_DIR)$(OPEN8030_DEST)/open8030.json
+	$(INSTALL) -D -m 0644 $(@D)/fpvos-gnd.json $(TARGET_DIR)$(OPEN8030_DEST)/open8030.json
 	ln -sf open8030.json $(TARGET_DIR)$(OPEN8030_DEST)/bb_config_gnd_open8030.json
 	$(if $(BR2_PACKAGE_OPEN8030_TRANSPORT_USB),ln -sf $(OPEN8030_IMAGE),rm -f) $(TARGET_DIR)$(OPEN8030_DEST)/open8030-vrxpro-usb.img
 	echo "$(OPEN8030_VERSION_TEXT)" > $(TARGET_DIR)$(OPEN8030_DEST)/open8030.version
-	$(foreach e,$(OPEN8030_EXTRA_PROFILES),$(call OPEN8030_INSTALL_EXTRA,$(e))$(sep))
 endef
 endif
 

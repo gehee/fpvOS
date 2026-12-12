@@ -50,17 +50,17 @@ class Device(unittest.TestCase):
         r = self.device('betafpv,p1-goggle-x')        # a whole name, not a prefix
         self.assertNotEqual(r.returncode, 0)
 
-    def test_radio_firmware_per_unit(self):
-        g = self.sourced('ar9311-radio', 'betafpv,p1-goggle', 'artosyn,ar9311')
-        n = self.sourced('ar9311-radio', 'betafpv,p1-nano-vrx', 'artosyn,ar9311')
-        self.assertIn('open8030.img', str(g))
-        self.assertIn('open8030-nano-vrx.img', str(n))
-        self.assertNotIn('open8030-nano-vrx', str(g))
+    def test_one_radio_firmware_for_every_unit(self):
+        """As stock: one radio image and configuration on every P1 ground unit."""
+        for unit in ('betafpv,p1-goggle', 'betafpv,p1-goggle-pro', 'betafpv,p1-nano-vrx'):
+            with self.subTest(unit=unit):
+                r = self.sourced('ar9311-radio', unit, 'artosyn,ar9311')
+                self.assertEqual(r['firmware'], 'open8030.img')
+                self.assertEqual(r['calibration_base'], '/lib/firmware/open8030.json')
 
     def test_radio_firmware_unknown_unit_starts_none(self):
         u = self.sourced('ar9311-radio', 'betafpv,p1-air')
         self.assertNotIn('open8030.img', str(u))
-        self.assertNotIn('open8030-nano-vrx.img', str(u))
 
     def test_runtime_malloc_returns_freed_memory(self):
         # Exported: the runtime and the HUD it starts read it from their environment.

@@ -1,0 +1,216 @@
+{
+ "baseband": {
+  "basic": {
+   "role": "dev",
+   "dev": {
+    "mac": "66000001",
+    "clock": "200MHz",
+    "ap_mac": "66000000",
+    "mcs": {
+     "slot": {
+      "enable": true,
+      "init": -1,
+      "mode": "auto",
+      "hold_time": 50,
+      "max_wait_time": 5000,
+      "bw_auto": {
+       "enable": false,
+       "range": {
+        "low": "5",
+        "high": "20"
+       },
+       "threshold": {
+        "low": 0,
+        "high": 0
+       }
+      },
+      "mcs_tab": [
+       {
+        "mcs": -1,
+        "snr_up": 36,
+        "snr_dw": 29,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 0,
+        "snr_up": 92,
+        "snr_dw": 65,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 3,
+        "snr_up": 168,
+        "snr_dw": 119,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 5,
+        "snr_up": 479,
+        "snr_dw": 302,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 6,
+        "snr_up": 946,
+        "snr_dw": 597,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 8,
+        "snr_up": 1888,
+        "snr_dw": 1191,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       },
+       {
+        "mcs": 10,
+        "snr_up": 3682,
+        "snr_dw": 2323,
+        "ldpc_up_num": 0,
+        "ldpc_dw_num": 4,
+        "ldpc_dw_conti_num": 2,
+        "up_keep_time": 300,
+        "dw_keep_time": 15
+       }
+      ],
+      "open8030": {
+       "profile": 1,
+       "profiles": [
+        {
+         "name": "lowlatency",
+         "error_rule": {
+          "enable": true,
+          "frames": 256,
+          "errors": 2,
+          "hold_ms": 10000,
+          "hold_max_ms": 80000
+         },
+         "wide": {
+          "max_mcs": 8
+         }
+        },
+        {
+         "name": "balanced",
+         "error_rule": {
+          "enable": false
+         },
+         "wide": {
+          "max_mcs": 8
+         }
+        },
+        {
+         "name": "quality",
+         "error_rule": {
+          "enable": false
+         },
+         "wide": {
+          "max_mcs": 10
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "power": {
+    "mode": "closeloop",
+    "pwr_auto": "manu",
+    "link_auto": "manu"
+   },
+   "lna": {
+    "inner": {
+     "mode": "manu",
+     "manu": "on"
+    },
+    "fem": {
+     "mode": "manu",
+     "manu": "on"
+    }
+   },
+   "para": {
+    "br": {
+     "tx": {
+      "payload": true,
+      "bandwidth": "5",
+      "enable_tintlv": true,
+      "tintlv_num": 2,
+      "tintlv_len": 12,
+      "fch_info_len": 96,
+      "tx_mode": "2TX"
+     },
+     "rx": {
+      "payload": true,
+      "bandwidth": "5",
+      "enable_tintlv": true,
+      "tintlv_num": 2,
+      "tintlv_len": 12,
+      "fch_info_len": 96,
+      "rx_mode": "2T2R_STBC"
+     }
+    },
+    "slot": {
+     "tx": {
+      "payload": true,
+      "bandwidth": "2.5",
+      "enable_tintlv": true,
+      "tintlv_num": 1,
+      "tintlv_len": 12,
+      "fch_info_len": 96,
+      "tx_mode": "2TX_STBC",
+      "retx_count": 6
+     },
+     "rx": {
+      "payload": true,
+      "bandwidth": "2.5",
+      "enable_tintlv": true,
+      "tintlv_num": 1,
+      "tintlv_len": 12,
+      "fch_info_len": 96,
+      "rx_mode": "2T2R_STBC"
+     }
+    }
+   },
+   "channel": {
+    "band_mode": "band_single",
+    "init_chan": -1,
+    "init_band": "5G",
+    "mode": "manu",
+    "band_hop": "manu",
+    "fs_bw": "5",
+    "freq": [4915000, 4945000, 4975000, 5005000, 5035000, 5065000, 5120000, 5160000, 5200000, 5240000, 5275000, 5320000, 5360000, 5400000, 5440000, 5839000, 5475000, 5510000, 5545000, 5580000, 5620000, 5660000, 5695000, 5740000, 5770000, 5805000, 5878000, 5914000, 5955000, 5985000, 6015000, 6045000, 6075000, 6110000, 6145000, 6180000, 6220000, 6255000, 6290000, 6325000, 6360000, 6395000],
+    "rc_hop": {
+     "enable": false
+    },
+    "multi_mode": {
+     "enable": false
+    }
+   },
+   "dist_calc": {
+    "enable": true
+   }
+  }
+ }
+}

@@ -6,14 +6,12 @@ VO/DSI to the board's LT9611 HDMI bridge, the AR8030 radio over SDIO with
 Open8030, USB networking and the native Kestrel receiver. One image, for
 either NAND bank (below), which always leaves stock on the other bank.
 
-The build needs the stock VRX Pro radio configuration,
-`vendor/rootfs/lib/firmware/bb_config_gnd_pro.json` (Open8030's `gnd-config.py`
-makes this board's ground configuration from it), so extract it first:
-
 ```sh
-scripts/extract-ascent-vrx-pro-firmware.py   # downloads the stock firmware
 ./build.sh skyzone-steadydigital-flash
 ```
+
+Its radio configuration is fpvOS's ground one with its own hardware values
+(`hardware/skyzone.json`, the BETAFPV P1 module's) and automatic width on (`br-external/package/open8030/README.md`).
 
 The board profile is Open8030's `profiles/skyzone-steadydigital.c` (recovered
 from the box's own firmware: 20 pin records, I/O domain bank 2, its FCH key

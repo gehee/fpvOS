@@ -1,55 +1,60 @@
 #!/usr/bin/env python3
-"""gnd-config.py <stock bb_config_gnd_pro.json> <output>
+"""gnd-config.py <bb_config_fpvos_gnd.json> <hardware.json> <output> [--auto-width]
 
-The goggle radio's configuration under Open8030: the stock VRX Pro file with
-fpvOS's link tuning: automatic width on, and the MCS table and timing every
-fpvOS ground runs."""
+A ground's Open8030 radio configuration: fpvOS's own, shared by every ground
+(bb_config_fpvos_gnd.json: the MCS table and its timing, the link profiles,
+the channel plan), with the receiver family's hardware values laid over it
+(hardware/*.json: PA calibration, starting power, ranging offset).
+--auto-width turns on automatic channel width (bw_auto), for the grounds
+whose 40 MHz modes need it.
+
+A hardware file may only add keys the shared file does not have, so a
+setting lives in exactly one of the two."""
 import json
 import sys
 
-# The table every fpvOS ground runs (board/p1-goggle/radio.json, the stock
-# VRX Pro file's own rows): thresholds in its SNR units, a row up only after
-# 300 ms of good samples, down after 4 bad samples in 8 or 2 in a row.
-MCS_TAB = [
-    {"mcs": -1, "snr_up": 36, "snr_dw": 29},
-    {"mcs": 0, "snr_up": 92, "snr_dw": 65},
-    {"mcs": 3, "snr_up": 168, "snr_dw": 119},
-    {"mcs": 5, "snr_up": 479, "snr_dw": 302},
-    {"mcs": 6, "snr_up": 946, "snr_dw": 597},
-    {"mcs": 8, "snr_up": 1888, "snr_dw": 1191},
-    {"mcs": 10, "snr_up": 3682, "snr_dw": 2323},
-]
-ROW = {"ldpc_up_num": 0, "ldpc_dw_num": 4, "ldpc_dw_conti_num": 2,
-       "up_keep_time": 300, "dw_keep_time": 15}
-# Milliseconds after each MCS request before the next decision (stock 100).
-HOLD_TIME = 50
-ORDER = ["mcs", "snr_up", "snr_dw", "ldpc_up_num", "ldpc_dw_num",
-         "ldpc_dw_conti_num", "up_keep_time", "dw_keep_time"]
+
+def merge(shared, hardware, path=""):
+    for key, value in hardware.items():
+        where = f"{path}.{key}" if path else key
+        if key not in shared:
+            shared[key] = value
+        elif isinstance(shared[key], dict) and isinstance(value, dict):
+            merge(shared[key], value, where)
+        else:
+            sys.exit(f"gnd-config: {where} is in both the shared and the hardware file")
 
 
-def main(stock, output):
-    try:
-        with open(stock) as f:
-            config = json.load(f)
-    except OSError as e:
-        sys.exit(f"gnd-config: {e} - run the VRX Pro firmware extractor, "
-                 "or set OPEN8030_STOCK_GND_CONFIG")
-    try:
-        if config["baseband"]["basic"]["role"] != "dev":
-            sys.exit(f"{stock}: not a ground (dev role) configuration")
-        slot = config["baseband"]["basic"]["dev"]["mcs"]["slot"]
-        slot["bw_auto"]["enable"]
-        slot["mcs_tab"]
-    except (KeyError, TypeError) as e:
-        sys.exit(f"{stock}: no baseband.basic.dev.mcs.slot {e} - not the stock layout")
-    slot["bw_auto"]["enable"] = True
-    slot["hold_time"] = HOLD_TIME
-    slot["mcs_tab"] = [{k: {**ROW, **row}[k] for k in ORDER} for row in MCS_TAB]
+def dumps(value, indent=0):
+    """JSON with one key per line and short lists on one line."""
+    pad = " " * indent
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = [f'{pad} {json.dumps(k)}: {dumps(v, indent + 1)}' for k, v in value.items()]
+        return "{\n" + ",\n".join(items) + f"\n{pad}}}"
+    if isinstance(value, list) and not any(isinstance(v, (dict, list)) for v in value):
+        return "[" + ", ".join(json.dumps(v) for v in value) + "]"
+    if isinstance(value, list):
+        items = [f"{pad} {dumps(v, indent + 1)}" for v in value]
+        return "[\n" + ",\n".join(items) + f"\n{pad}]"
+    return json.dumps(value)
+
+
+def main(argv):
+    flags = [a for a in argv if a.startswith("--")]
+    args = [a for a in argv if not a.startswith("--")]
+    if len(args) != 3 or set(flags) - {"--auto-width"}:
+        sys.exit(__doc__)
+    shared_path, hardware_path, output = args
+    with open(shared_path) as f:
+        config = json.load(f)
+    with open(hardware_path) as f:
+        merge(config, json.load(f))
+    config["baseband"]["basic"]["dev"]["mcs"]["slot"]["bw_auto"]["enable"] = "--auto-width" in flags
     with open(output, "w") as f:
-        f.write(json.dumps(config, indent=1))
+        f.write(dumps(config) + "\n")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1:])
