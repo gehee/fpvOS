@@ -27,6 +27,13 @@
 # 20 KiB ("sf erase 90000 5000" in U-Boot) brings stock back. The kernel's
 # command line says which way round a unit is (its root), and the bundle must
 # be the one made for it.
+#
+# Stock's own updater writes the record of the bank it moves stock to in
+# another form (a 32 MiB disk's LBAs, flags and leftover bytes in each entry)
+# and erases the other: a unit it updated twice runs stock from bank 0 by a
+# record 0 in that form (a tester's, 2026-12-05). fpvOS takes bank 1 there as
+# on the factory's record 0, and its backup record is in that form too
+# (mkgptbank.py makes it); going back to stock is the same.
 set -eu
 export PATH=/sbin:/usr/sbin:/bin:/usr/bin
 cd "$(dirname "$0")"
@@ -42,6 +49,10 @@ ERASE=/etc/flash_erase
 # what a backup record's header says of its place: generation 2, the LBAs.
 STOCK_LAYOUT_MD5=86ccae44954422fa10af1faf2a108239
 TAIL_PLACE_MD5=618d5de90048f79842e7285f3b8b6efb
+# The same for a record 0 stock's updater wrote: without its GUIDs, its CRCs
+# and each entry's last 4 bytes (layoutu(), below); the backup record's place.
+STOCKU_LAYOUT_MD5=1c964d052438977c506250c9f113b2ba
+TAILU_PLACE_MD5=9ee6bbc4dde2c691c47112752dd51f61
 # The same for a unit on bank 1: its backup record without its GUIDs, its CRCs
 # and each entry's last 4 bytes (layout1(), below); what a record 0's header
 # says of its place (generation 2, LBA 1, the backup's LBA, the entries at
@@ -96,11 +107,26 @@ layout() { # record 0 without what differs between units: its GUIDs and CRCs
     done
     piece "$1" 2688 14720
 }
+layoutu() { # a record 0 stock's updater wrote: also without each entry's last 4 bytes
+    piece "$1" 0 528; piece "$1" 532 36; piece "$1" 584 16; piece "$1" 604 420
+    i=0
+    while [ $i -lt 13 ]; do
+        piece "$1" $((1024 + i * 128)) 16; piece "$1" $((1056 + i * 128)) 92
+        i=$((i + 1))
+    done
+    piece "$1" 2688 14720
+}
 ones() { tr '\000' '\377' < /dev/zero | head -c "$1" | md5sum | cut -d' ' -f1; }
 if [ $stock = 0 ]; then
 dd if=/dev/mtd4 bs=512 count=34 2>/dev/null > gpt0.now
 gpt0=$(sha256sum < gpt0.now | cut -d' ' -f1)
-if [ "$gpt0" != "$(cat gpt0.sha256)" ] || [ "$(layout gpt0.now | sum)" != "$STOCK_LAYOUT_MD5" ] || ! whole gpt0.now 512 1024; then
+# The factory's record 0, or the one stock's updater wrote; and where each
+# puts the backup record.
+form=none place=none
+if [ "$(layout gpt0.now | sum)" = "$STOCK_LAYOUT_MD5" ]; then form=factory place=$TAIL_PLACE_MD5
+elif [ "$(layoutu gpt0.now | sum)" = "$STOCKU_LAYOUT_MD5" ]; then form=updater place=$TAILU_PLACE_MD5
+fi
+if [ "$gpt0" != "$(cat gpt0.sha256)" ] || [ $form = none ] || ! whole gpt0.now 512 1024; then
     # What this unit's record is, for a bug report: its SHA-256, then its 34
     # sectors in hex (od folds runs of identical lines into "*").
     say "GPT record 0 SHA-256 $gpt0, this bundle's $(cat gpt0.sha256); this unit's record:"
@@ -123,7 +149,7 @@ same_header() { piece "$1" "$2" 16; piece "$1" $(($2 + 40)) 32; piece "$1" $(($2
 [ "$(wc -c < gpt-tail.bin)" = 20480 ] && [ "$(piece gpt-tail.bin 0 3584 | sum)" = "$(tr '\000' '\377' < /dev/zero | head -c 3584 | sum)" ] &&
     [ "$moved" = "950 200 0 1078 0 200 1206 200 0 1334 0 200 1462 200 0 1590 0 200" ] &&
     [ "$(same_header gpt0.now 512 | sum)" = "$(same_header gpt-tail.bin 19968 | sum)" ] &&
-    [ "$({ piece gpt-tail.bin 19988 20; piece gpt-tail.bin 20040 8; } | sum)" = "$TAIL_PLACE_MD5" ] &&
+    [ "$({ piece gpt-tail.bin 19988 20; piece gpt-tail.bin 20040 8; } | sum)" = "$place" ] &&
     whole gpt-tail.bin 19968 3584 ||
     { rm -f gpt0.now gpt0.entries gpt1.entries; die "the bundle's boot record (gpt-tail.bin) is not this unit's GPT record 0 with bank 1 selected"; }
 rm -f gpt0.now gpt0.entries gpt1.entries

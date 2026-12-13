@@ -1,17 +1,17 @@
 diff --git a/app/ascent_main.cpp b/app/ascent_main.cpp
-index e0e5a6e..1caf056 100644
+index 9a8572c..464bec4 100644
 --- a/app/ascent_main.cpp
 +++ b/app/ascent_main.cpp
-@@ -211,7 +211,7 @@ Options options(int argc, char **argv) {
+@@ -248,7 +248,7 @@ Options options(int argc, char **argv) {
                   "  --show-menu --vector --no-radio --seconds N\n"
                   "  --pairing FILE      Persistent native pairing file\n"
-                  "  --settings FILE     Save receiver and per-air-unit settings\n"
+                  "  --settings FILE     Save receiver, UI and per-air-unit settings\n"
 -                 "  --recordings DIR    Existing folder for received-stream MP4 recordings\n"
 +                 "  --recordings DIR    Existing folder for DVR recordings\n"
                   "  --profile           Log UI and display timing every five seconds\n"
                   "  --trace-dir DIR     Watch DIR/ltrace.req; write frame timing to DIR/ltrace.bin\n"
                   "  --drm DEVICE --decoder DEVICE --replay FILE", bsp::board().name);
-@@ -282,27 +282,41 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+@@ -326,16 +326,26 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
          if(std::filesystem::is_directory(profile)) o.assets=profile.string();
          else if(screen_h!=1080)throw display::ScreenError("Install generated 720p UI assets before selecting this mode");
          const VideoCodec codec = VideoCodec::H265;
@@ -42,7 +42,10 @@ index e0e5a6e..1caf056 100644
              }
              void request_flush() override {screen->request_flush();decoded_pts=0;}
          };
-         auto receiver = platform::make_software_receiver(o.platform, codec, &stop);
+@@ -347,13 +357,17 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+                 :display::sync_verified::menu_value(settings.get(display::setting::display_lock(screen)));
+         };
+         receiver.screen->set_sync_mode(saved_sync(),screen_profile.follow_ok());
 -        auto preview_sink=std::make_shared<PreviewSink>(thumbnails,receiver.screen);
 +        if(hud_dvr_available) {
 +            receiver.screen->set_frame_tap([&]{return recorder.recording_hud();},
@@ -57,10 +60,10 @@ index e0e5a6e..1caf056 100644
          receiver.decoder=source_decoder;
 -        if(o.recordings.empty()) o.recordings=settings.get(dvr::setting::dvr_dir);
 -        dvr::StreamRecorder recorder(o.recordings,codec,1920,1080,60);
+         kestrel_ui::RecordOnArm record_on_arm;
          dvr::StreamPlayer player(o.recordings,{
              [&](bool playing){thumbnails.cancel();preview_sink->playback_floor=0;receiver.screen->hold_video(playing);source_decoder->playback(playing);},
-             [&]{return source_decoder->playback_ready();},
-@@ -315,7 +329,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+@@ -367,7 +381,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
              [&]{return preview_sink->decoded_pts.load();}});
          DvrSink recording_sink(codec,recorder);
          Ar8030Link link(radio_model, o.link, settings, codec, receiver.decoder, &stop);
@@ -69,7 +72,7 @@ index e0e5a6e..1caf056 100644
          // Strips (kestrel-air's, the P1's): each decoded by a Wave5 decoder of
          // its own straight into its rows of the whole picture (fpvOS kernel
          // patch 0037), the live decoder letting go of the hardware meanwhile.
-@@ -364,8 +378,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+@@ -416,8 +430,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
          const auto export_executable=std::filesystem::read_symlink("/proc/self/exe").parent_path()/"kestrel-export";
          auto exporter=std::make_unique<dvr::ExportJob>(o.recordings,export_executable.string(),dvr::ExportJob::Media{
              [&](bool on){source_decoder->suspend(on);},[&]{return source_decoder->suspended();}});
@@ -79,22 +82,22 @@ index e0e5a6e..1caf056 100644
          uint64_t export_revision=0;
          lv_init();
          struct LvLifetime { ~LvLifetime() { lv_deinit(); } } lv_lifetime;
-@@ -430,10 +443,10 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+@@ -511,10 +524,10 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
                  const auto rec=recorder.state();const auto play=player.state();
                  if(recorder.is_recording() || rec.finishing || play.busy || play.deleting || mode.pending)
                      throw std::runtime_error("Stop recording/playback and finish screen changes before exporting");
 -                if(access("/dev/ar9311-ge2d",R_OK|W_OK) || export_encoder.empty())
 +                if(access("/dev/ar9311-ge2d",R_OK|W_OK) || encoder_device.empty())
                      throw std::runtime_error("Hardware export needs updated fpvOS firmware");
-                 exporter->start(id.substr(7),{assets_root.string(),o.preferences.empty()?"-":o.preferences,
+                 exporter->start(id.substr(7),{assets_root.string(),o.settings_file.empty()?"-":o.settings_file,
 -                    o.platform.decoder_device,export_encoder,o.vector?"vector":"canopy"});
 +                    o.platform.decoder_device,encoder_device,o.vector?"vector":"canopy"});
                  model.backend.export_busy=true;model.backend.export_percent=0;
                  model.backend.export_file=id.substr(7);model.backend.export_message="Preparing export";
                  return std::string("Export started");
-@@ -485,15 +498,34 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
-                 // does not, this receiver reads the outcome (below).
-                 return started.text+".";
+@@ -590,15 +603,34 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+                 return format_card.enter(t,busy?"Stop recording and playback before formatting":
+                                          controller.armed(t)?"Disarm before formatting":"");
              }
 +            if(id=="dvr_source") {
 +                if(recorder.is_recording() || recorder.state().finishing)
@@ -128,17 +131,25 @@ index e0e5a6e..1caf056 100644
              }
              if(id.compare(0,5,"play:")==0) {
                  const auto rec=recorder.state();
-@@ -852,10 +884,21 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
-             was_gallery=in_gallery;
-             model.backend.media.recording_known=true; model.backend.media.recording=recording.recording;
-             model.backend.media.recording_id=recording.file;
+@@ -633,6 +665,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+         model.menu.beeper = panel->has_buzzer();   // ALERTS' sounds
+         model.menu.display.calibrate_screen = true;
+         model.menu.display.refresh_sync = true;
++        model.menu.dvr.screen_source = hud_dvr_available;
+         // A sound of kind (ui/beeps.hpp), where ALERTS has it on.
+         auto beep = [&](int kind, platform::PanelTone tone = platform::PanelTone::Click) {
+             if (kestrel_ui::beep_on(model.beeps, kind)) panel->beep(tone);
+@@ -1010,11 +1043,21 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+                          beep(kestrel_ui::kBeepRecording,platform::PanelTone::Failure);}
+                 }
+             }
 +            auto& dvr_source=model.backend.controls["dvr_source"];
 +            dvr_source={};dvr_source.known=true;
 +            dvr_source.enabled=hud_dvr_available && !recording.recording && !recorder.is_recording() && !recording.finishing;
 +            dvr_source.value=burn_hud;
 +            dvr_source.text=burn_hud?"VIDEO + HUD":"FPV VIDEO";
 +            if(hud_dvr_available)dvr_source.choices={{0,"FPV VIDEO"},{1,"VIDEO + HUD"}};
-+            dvr_source.reason=hud_dvr_available
++            dvr_source.help=hud_dvr_available
 +                ?"Video + HUD follows the displayed video frame rate. Video must match the screen resolution."
 +                :"HUD recording requires GE2D and Wave5.";
              auto& rec=model.backend.controls["record"]; rec={};rec.known=true;rec.action=true;
@@ -146,15 +157,16 @@ index e0e5a6e..1caf056 100644
 +            rec.enabled=recorder.is_recording() || (!recording.finishing && !playback.busy && recording.storage_ready && model.backend.media.video_fresh(now));
              rec.text=recorder.is_recording()?"STOP":recording.finishing?"SAVING":"START";
 -            rec.reason=recording.error.empty()?"Records the received video without re-encoding.":recording.error;
+-            kestrel_ui::dvr_source_control(model.backend,false,false);
 +            rec.reason=recording.error.empty()
 +                ? (encoder_device.empty()?"Wave5 encoder unavailable; records the received stream.":"Records hardware-encoded HEVC with frequent keyframes.")
 +                : recording.error;
-             auto& folder=model.backend.controls["folder"];folder={};folder.known=true;folder.text=o.recordings;
+             kestrel_ui::dvr_storage_controls(model.backend,o.recordings,int64_t(recording.free_bytes),
+                 recording.storage_ready?"":"Storage unavailable or less than 64 MiB free.");
              {
-                 const bool dvr_tab=model.menu_open && model.side==0 && model.tab==4;
-@@ -1027,7 +1070,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
-             }
-             const auto ui_now = kestrel_ui::monotonic_us();
+@@ -1181,7 +1224,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+             // a while brings it back.
+             if (model.reveal.tick(ui_now, true)) printf("[UI] no picture for a while - back to the idle screen\n");
              controller.tick(ui_now);
 -            if(recorder.is_recording()) {
 +            if(recorder.is_recording() && !recorder.recording_hud()) {
@@ -162,12 +174,12 @@ index e0e5a6e..1caf056 100644
                  catch(const std::exception& e) {
                      recorder.set_telemetry(std::make_shared<media::TelemetrySample>());
 diff --git a/cmake/ascent.cmake b/cmake/ascent.cmake
-index 02b840b..6cffc17 100644
+index 4466334..891056f 100644
 --- a/cmake/ascent.cmake
 +++ b/cmake/ascent.cmake
-@@ -44,7 +44,8 @@ target_link_libraries(ascent-export-probe PRIVATE kg_hal)
- add_subdirectory(hud/lvgl)
- add_library(kg_dvr STATIC dvr/export_job.cpp dvr/export_source.cpp dvr/telemetry_track.cpp dvr/thumbnails.cpp dvr/stream_recorder.cpp dvr/stream_player.cpp dvr/dvr_sink.cpp dvr/hevc_repair.cpp dvr/writer.cpp dvr/mp4.cpp dvr/dvr_library.cpp
+@@ -48,7 +48,8 @@ kestrel_ui_tests()
+ add_subdirectory(ui_lvgl)
+ add_library(kg_dvr STATIC dvr/export_job.cpp dvr/export_source.cpp dvr/telemetry_track.cpp dvr/thumbnails.cpp dvr/stream_recorder.cpp dvr/camera_track.cpp dvr/stream_player.cpp dvr/dvr_sink.cpp dvr/hevc_repair.cpp dvr/writer.cpp dvr/mp4.cpp dvr/dvr_library.cpp
      dvr/dvr_recover.cpp)
 -target_link_libraries(kg_dvr PUBLIC kg_base)
 +target_include_directories(kg_dvr PRIVATE "${DRM_UAPI_INCLUDE_DIR}")
@@ -176,10 +188,10 @@ index 02b840b..6cffc17 100644
  target_include_directories(kestrel-export PRIVATE "${DRM_UAPI_INCLUDE_DIR}")
  target_link_libraries(kestrel-export PRIVATE kg_hal kg_lvgl_view kg_dvr)
 diff --git a/display/ar9311_screen.cpp b/display/ar9311_screen.cpp
-index e31032b..171a338 100644
+index 28d03cd..374d3cb 100644
 --- a/display/ar9311_screen.cpp
 +++ b/display/ar9311_screen.cpp
-@@ -119,6 +119,11 @@ class Ar9311Screen final : public PlaneScreen {
+@@ -122,6 +122,11 @@ class Ar9311Screen final : public PlaneScreen {
          uint32_t handle = 0, fb = 0, pitch = 0;
          uint64_t size = 0;
          uint8_t *pixels = nullptr;
@@ -191,7 +203,7 @@ index e31032b..171a338 100644
      };
      // A decoder buffer's framebuffer, made the first time the buffer is shown
      // and kept while the decoder holds that buffer (its frame_ref): the
-@@ -279,6 +284,22 @@ class Ar9311Screen final : public PlaneScreen {
+@@ -284,6 +289,22 @@ class Ar9311Screen final : public PlaneScreen {
      std::atomic<bool> hold_video_{false};
      uint64_t video_updates_ = 0;
      std::atomic<uint64_t> ui_updates_{0};
@@ -214,7 +226,7 @@ index e31032b..171a338 100644
  
      // Screen follows camera (display/clock_lock.hpp): the pixel clock trimmed
      // through fpvOS's artosyn_dsi.clock_trim_ppb so pictures are ready a fixed
-@@ -886,7 +907,7 @@ class Ar9311Screen final : public PlaneScreen {
+@@ -1222,7 +1243,7 @@ class Ar9311Screen final : public PlaneScreen {
              if (done_)
                  return;
              for (int i = 0; i < 3; ++i)
@@ -223,9 +235,9 @@ index e31032b..171a338 100644
                      slot = i;
                      break;
                  }
-@@ -921,6 +942,10 @@ class Ar9311Screen final : public PlaneScreen {
-     bool supports_mode(AscentMode mode) const override {
-         return std::find(supported_modes_.begin(),supported_modes_.end(),mode)!=supported_modes_.end();
+@@ -1263,6 +1284,10 @@ class Ar9311Screen final : public PlaneScreen {
+     bool lists_mode(AscentMode mode) const override {
+         return std::find(listed_modes_.begin(),listed_modes_.end(),mode)!=listed_modes_.end();
      }
 +    void set_frame_tap(std::function<bool()> requested, FrameTap tap) override {
 +        tap_requested_ = std::move(requested);
@@ -234,7 +246,7 @@ index e31032b..171a338 100644
      VideoStats video_stats() const override {
          std::lock_guard<std::mutex> lock(mutex_); return video_stats_;
      }
-@@ -1067,6 +1092,9 @@ class Ar9311Screen final : public PlaneScreen {
+@@ -1411,6 +1436,9 @@ class Ar9311Screen final : public PlaneScreen {
                  }
                  ++presented_;
                  wake_.notify_all();
@@ -245,21 +257,21 @@ index e31032b..171a338 100644
          } catch (const std::exception &e) {
              failed_ = true;
 diff --git a/display/plane_screen.hpp b/display/plane_screen.hpp
-index 6f20675..6256e03 100644
+index bc9b726..1b9f258 100644
 --- a/display/plane_screen.hpp
 +++ b/display/plane_screen.hpp
-@@ -2,6 +2,7 @@
- #include "hal/vdec.hpp"
+@@ -3,6 +3,7 @@
  #include "display/ascent_mode.hpp"
  #include "base/damage.hpp"
+ #include "display/refresh_sync.hpp"
 +#include <functional>
  #include <memory>
  #include <stdexcept>
  #include <string>
-@@ -38,6 +39,10 @@ class PlaneScreen : public hal::FrameSink {
-     };
-     virtual VideoStats video_stats() const { return {}; }
-     virtual bool supports_mode(AscentMode mode) const { return mode == AscentMode{}; }
+@@ -90,6 +91,10 @@ class PlaneScreen : public hal::FrameSink {
+     // follow at all, and FOLLOW's moves made up while on (no camera needed).
+     virtual bool can_follow() const { return false; }
+     virtual void calibrate_follow(bool on) { (void)on; }
 +    using FrameTap = std::function<void(const std::shared_ptr<DecodedUnit>&, hal::ScanoutOverlay, uint64_t)>;
 +    // Install before run(). The callback receives completed flips and must
 +    // only enqueue them; composition must never run on the display thread.
@@ -545,11 +557,12 @@ index 00a65c7..360e221 100644
  // second, and its bitrate, kbps.
  inline constexpr Setting<std::string> dvr_screen_codec{"dvr_screen_codec", "h265"};
 diff --git a/dvr/stream_recorder.cpp b/dvr/stream_recorder.cpp
-index 9506b18..6e57c50 100644
+index da01bb7..ea38eac 100644
 --- a/dvr/stream_recorder.cpp
 +++ b/dvr/stream_recorder.cpp
-@@ -1,14 +1,16 @@
+@@ -1,15 +1,17 @@
  #include "stream_recorder.hpp"
+ #include "camera_track.hpp"
 +#include "ascent_export_writer.hpp"
  #include "dvr_recover.hpp"
 +#include "hal/artosyn/dma_surface.hpp"
@@ -566,7 +579,7 @@ index 9506b18..6e57c50 100644
  #include <pthread.h>
  #include <stdexcept>
  #include <sys/resource.h>
-@@ -17,8 +19,10 @@
+@@ -18,8 +20,10 @@
  #include <unistd.h>
  
  namespace dvr {
@@ -579,7 +592,7 @@ index 9506b18..6e57c50 100644
      // Recordings a power cut or a crash left fragmented (the file is made
      // plain only when REC stops), made playable: once, at start, on a thread
      // of its own at the lowest priority - a long one takes a while to read.
-@@ -41,18 +45,32 @@ StreamRecorder::State StreamRecorder::state() const {std::lock_guard<std::mutex>
+@@ -42,18 +46,32 @@ StreamRecorder::State StreamRecorder::state() const {std::lock_guard<std::mutex>
  void StreamRecorder::set_telemetry(std::shared_ptr<const media::TelemetrySample> sample) {
      std::lock_guard<std::mutex> lock(mutex_);latest_telemetry_=std::move(sample);
  }
@@ -617,7 +630,7 @@ index 9506b18..6e57c50 100644
  }
  void StreamRecorder::enqueue(Item item) {
      std::lock_guard<std::mutex> lock(mutex_);
-@@ -72,9 +90,46 @@ void StreamRecorder::feed(const bus::PictureRef& p,uint64_t us) {
+@@ -73,6 +91,32 @@ void StreamRecorder::feed(const bus::PictureRef& p,uint64_t us) {
      if(p->pool->free_count()<kRecordingPoolReserve) {feed(std::make_shared<std::vector<uint8_t>>(p->data(),p->data()+p->len),us);return;}
      Item i;i.picture=p;i.us=us;enqueue(std::move(i));
  }
@@ -648,8 +661,12 @@ index 9506b18..6e57c50 100644
 +    wake_.notify_one();
 +}
  void StreamRecorder::run() {
-     int fd=-1; MP4E_mux_t* mux=nullptr; mp4_h26x_writer_t video{};
+     int fd=-1;
      std::unique_ptr<DvrWriter> writer;
+@@ -82,6 +126,16 @@ void StreamRecorder::run() {
+     // recording goes on in a new one (gehee/fpvOS#35).
+     CameraTrack track(codec_==VideoCodec::H265,fps_);
+     auto& params=track.params();
 +    std::unique_ptr<Wave5Encoder> encoder;
 +    std::unique_ptr<hal::Ge2dCompositor> compositor;
 +    std::unique_ptr<hal::DmaSurface> output;
@@ -658,13 +675,12 @@ index 9506b18..6e57c50 100644
 +    Item failed_composition;
 +    bool burn_hud=false;
 +    int encode_fps=fps_;
-+    int nominal=90000/fps_;
 +    int encode_w=0,encode_h=0;
 +    unsigned encode_stride=0;
-     // The stream's parameter sets against the open file's (param_sets.hpp):
-     // one changed under the file's pictures (a new camera mode) closes it,
-     // and the recording goes on in a new one (gehee/fpvOS#35).
-@@ -89,6 +144,7 @@ void StreamRecorder::run() {
+     // frames: the recording's pictures (state_.frames), across its files;
+     // file_frames: the open file's.
+     uint64_t frames=0,file_frames=0,ticks=0;
+@@ -92,6 +146,7 @@ void StreamRecorder::run() {
      // where the screen had frozen on the one before it.
      Item held;
      bool have_held=false;
@@ -672,27 +688,28 @@ index 9506b18..6e57c50 100644
      // Ready: 64 MiB free, or that much to be had from the oldest finished
      // recordings, which REC start and the writer clear (purge_oldest_recordings)
      // as the VRX Pro does - a full card of old clips must not refuse REC.
-@@ -105,11 +161,15 @@ void StreamRecorder::run() {
+@@ -108,6 +163,14 @@ void StreamRecorder::run() {
      };
      storage();
      auto storage_time=std::chrono::steady_clock::now();
--    const int nominal=90000/fps_;
--    // Within a quarter of the nominal interval it snaps to nominal.
 +    // HUD uses the actual flip timestamps, including gaps from skipped
 +    // pictures. Leave the received-stream recorder's timing rule intact.
-     auto duration=[&](uint64_t from,uint64_t to) {
-         int d=nominal;
-         if(from && to>from) {
-+            if(burn_hud) {
-+                const auto ticks=to*9/100-from*9/100;
-+                return int(std::clamp<uint64_t>(ticks,1,std::numeric_limits<int>::max()));
-+            }
-             const int measured=int(std::clamp<uint64_t>(to-from,1000,1000000)*90000/1000000);
-             if(std::abs(measured-nominal)>nominal/4) d=measured;
-         }
-@@ -126,7 +186,10 @@ void StreamRecorder::run() {
-         const int d=duration(h.us,next_us);
-         const int rc=mp4_h26x_write_nal(&video,h.bytes(),int(h.size()),d);
++    auto duration=[&](uint64_t from,uint64_t to) {
++        if(!burn_hud)return track.duration(from,to);
++        if(!from || to<=from)return 90000/encode_fps;
++        const auto ticks=to*9/100-from*9/100;
++        return int(std::clamp<uint64_t>(ticks,1,std::numeric_limits<int>::max()));
++    };
+     // The held picture out, lasting until next_us (0: unknown, nominal).
+     // Its telemetry at its own start. It counted as recorded once taken
+     // (state_.frames); one the muxer refuses counts as dropped instead.
+@@ -116,10 +179,13 @@ void StreamRecorder::run() {
+         have_held=false;
+         const Item h=std::move(held);
+         held=Item();
+-        const int d=track.duration(h.us,next_us);
++        const int d=duration(h.us,next_us);
+         const int rc=track.write_picture(h.bytes(),h.size(),d);
          if(rc!=MP4E_STATUS_OK && rc!=MP4E_STATUS_BAD_ARGUMENTS) throw std::runtime_error("Recording write failed");
 -        if(rc==MP4E_STATUS_OK){telemetry_.append(ticks*1000000/90000,h.telemetry);ticks+=d;}
 +        if(rc==MP4E_STATUS_OK){
@@ -702,24 +719,29 @@ index 9506b18..6e57c50 100644
          else {--file_frames;std::lock_guard<std::mutex> lock(mutex_);state_.frames=--frames;++state_.dropped;}
      };
      auto set_active=[&](const std::string& path) {
-@@ -135,6 +198,7 @@ void StreamRecorder::run() {
+@@ -127,7 +193,11 @@ void StreamRecorder::run() {
+         active_->name=path.empty()?std::string():path.substr(path.find_last_of('/')+1);
      };
      // The size the stream's SPS gives (HEVC), else the one configured.
-     auto stream_size=[&](int& w,int& h) {
+-    auto stream_size=[&](int& w,int& h) {w=width_;h=height_;track.stream_size(w,h);};
++    auto stream_size=[&](int& w,int& h) {
 +        if(encode_w) {w=encode_w;h=encode_h;return;}
-         w=width_;h=height_;
-         if(codec_!=VideoCodec::H265) return;
-         const std::vector<uint8_t> sps=params.latest_sps_nal();
-@@ -151,7 +215,7 @@ void StreamRecorder::run() {
++        w=width_;h=height_;
++        track.stream_size(w,h);
++    };
+     // The open file finished: its last picture, the muxer (made plain), the
+     // writer and the descriptor. A file with no picture goes; one the card
+     // stopped taking stays fragmented - the muxer could not make it plain -
+@@ -138,7 +208,7 @@ void StreamRecorder::run() {
          // The last picture first, nominal: there is no next.
-         if(mux) {try{put_held(0);}catch(const std::exception&){}}
+         if(track.is_open()) {try{put_held(0);}catch(const std::exception&){}}
          have_held=false;held=Item();
 -        if(fd>=0)telemetry_.finish();
 +        if(fd>=0 && !burn_hud)telemetry_.finish();
-         if(mux) {MP4E_close(mux);mp4_h26x_write_close(&video);mux=nullptr;}
+         track.close();
          bool ok=true;
          if(writer && !writer->finish()) {
-@@ -167,7 +231,12 @@ void StreamRecorder::run() {
+@@ -154,7 +224,12 @@ void StreamRecorder::run() {
      };
      auto close=[&] {
          set_active(std::string());
@@ -733,7 +755,7 @@ index 9506b18..6e57c50 100644
          finish_file();
          {std::lock_guard<std::mutex> lock(mutex_);state_.finishing=false;}
      };
-@@ -211,7 +280,7 @@ void StreamRecorder::run() {
+@@ -186,7 +261,7 @@ void StreamRecorder::run() {
          }
          if(fd<0) {file.clear();throw std::runtime_error(std::string("Create recording: ")+strerror(errno));}
          set_active(file);
@@ -742,7 +764,7 @@ index 9506b18..6e57c50 100644
          // The writer keeps room on the card while it writes (never
          // this file) and says when the card stops taking it: the
          // recording ends then, with the reason shown.
-@@ -219,7 +288,10 @@ void StreamRecorder::run() {
+@@ -194,10 +269,14 @@ void StreamRecorder::run() {
          writer=std::make_unique<DvrWriter>(fd,directory_,name,[this](const char* why) {
              std::lock_guard<std::mutex> lock(mutex_);
              state_.error=std::string("Recording stopped: ")+(std::strcmp(why,"CARD FULL")==0?"card full":"card error");
@@ -753,8 +775,13 @@ index 9506b18..6e57c50 100644
 +            }
              wake_.notify_one();
          },8u<<20);
-         mux=MP4E_open(0,1,writer.get(),[](int64_t off,const void* p,size_t n,void* w){return static_cast<DvrWriter*>(w)->write(off,p,n);});
-@@ -246,6 +318,101 @@ void StreamRecorder::run() {
+-        if(!track.open(writer.get(),width_,height_,true)) throw std::runtime_error("Cannot open MP4 writer");
++        if(!track.open(writer.get(),encode_w?encode_w:width_,encode_h?encode_h:height_,true))
++            throw std::runtime_error("Cannot open MP4 writer");
+         header();
+         {std::lock_guard<std::mutex> lock(mutex_);state_.file=file;}
+     };
+@@ -216,6 +295,101 @@ void StreamRecorder::run() {
          int w=0,h=0;stream_size(w,h);
          printf("DVR: recording -> %s (%dx%d)\n",file.c_str(),w,h);
      };
@@ -804,7 +831,7 @@ index 9506b18..6e57c50 100644
 +            encode_stride=stride;
 +            encoder=std::make_unique<Wave5Encoder>();
 +            encoder->init(encoder_device_.c_str(),encode_w,encode_h,encode_fps,encode_stride,std::max(1,encode_fps/2));
-+            if(mux)next_file();
++            if(track.is_open())next_file();
 +            else open_file(std::string());
 +        }
 +        ar_ge2d_image input{};
@@ -856,9 +883,9 @@ index 9506b18..6e57c50 100644
      for(;;) {
          Item item;
          {std::unique_lock<std::mutex> lock(mutex_);wake_.wait_for(lock,std::chrono::seconds(1),[&]{return shutdown_ || !queue_.empty();});
-@@ -265,7 +432,13 @@ void StreamRecorder::run() {
+@@ -235,7 +409,13 @@ void StreamRecorder::run() {
                  storage();storage_time=now;
-                 if(mux && !state().storage_ready) throw std::runtime_error("Recording storage full or unavailable");
+                 if(track.is_open() && !state().storage_ready) throw std::runtime_error("Recording storage full or unavailable");
              }
 -            if(item.kind==Item::Stop) {close();continue;}
 +            if(item.kind==Item::Stop) {
@@ -871,7 +898,7 @@ index 9506b18..6e57c50 100644
              if(item.kind==Item::Params) {
                  // In the stream's order: the pictures queued before them are
                  // the old sets', those after the new ones'.
-@@ -279,20 +452,37 @@ void StreamRecorder::run() {
+@@ -249,20 +429,36 @@ void StreamRecorder::run() {
                  continue;
              }
              if(item.kind==Item::Start) {
@@ -879,7 +906,6 @@ index 9506b18..6e57c50 100644
 +                if(encoder_device_.empty())close();
 +                burn_hud=item.burn_hud;
 +                encode_fps=item.fps;
-+                nominal=90000/encode_fps;
 +                frames=0;
                  {std::lock_guard<std::mutex> lock(mutex_);state_.error.clear();state_.frames=state_.dropped=0;}
 -                open_file(std::string());
@@ -891,7 +917,7 @@ index 9506b18..6e57c50 100644
                  {std::lock_guard<std::mutex> lock(mutex_);state_.recording=true;}
                  continue;
              }
--            if(!mux) continue;
+-            if(!track.is_open()) continue;
 -            put_held(item.us);
 -            held=std::move(item);
 -            have_held=true;
@@ -900,7 +926,7 @@ index 9506b18..6e57c50 100644
 +            if(item.decoded) {
 +                if(state().recording)encode_picture(item);
 +                else release_overlay(item);
-+            } else if(mux)record_picture(std::move(item));
++            } else if(track.is_open())record_picture(std::move(item));
          } catch(const std::exception& e) {
 -            requested_=false; close();
 +            release_overlay(item);
@@ -1059,18 +1085,3 @@ index 114776a..8895b9e 100644
  struct DecodedUnit{
      uint64_t pts;
      uint32_t width;
-diff --git a/hud/lvgl/model.cpp b/hud/lvgl/model.cpp
-index 16e207b..14011a2 100644
---- a/hud/lvgl/model.cpp
-+++ b/hud/lvgl/model.cpp
-@@ -250,7 +250,9 @@ std::vector<MenuRow> Model::rows(uint64_t now) const {
-             reading("frame_mode", "Frame Mode", "FULL DECODE", "The decoder receives whole pictures; only complete decoded frames are displayed.")};
-     }
-     if (tab == 4) return {
--        reading("dvr_source", "Source", "FPV STREAM", "Records the received video. Screen capture requires a hardware compositor-to-encoder path."),
-+        backend.controls.count("dvr_source")
-+            ? unavailable("dvr_source", "Source", "Choose video only or record the screen with the HUD.")
-+            : reading("dvr_source", "Source", "FPV VIDEO", "Records the received video."),
-         unavailable("record", "Recording", "Start or stop recording; the REC button does the same."),
-         unavailable("gallery", "Gallery", "Browse and play recordings."),
-         unavailable("folder", "Folder", "Where recordings are written."),

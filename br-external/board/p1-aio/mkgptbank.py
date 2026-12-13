@@ -44,6 +44,16 @@ Such a unit's record 1 has, in each entry's last 8 name bytes (past the
 name's end, which nothing reads), two 16-bit flags and 4 bytes left over
 from whatever made it. The flags are part of the layout checked; the 4
 bytes are carried over as they are, like the GUIDs.
+
+That is the record stock's own updater writes when it moves stock to the
+other bank (and it erases the one it leaves). Updated once more, a unit runs
+stock from bank 0 again by a record 0 in that same form (a tester's,
+2026-12-05, stock-2.1.2-gpt-primary-updater.bin): the entries' flags and
+leftover bytes, its header's LBAs counted as a 32 MiB disk (the alternate
+LBA 0xffff), 0xff after the header, and the protective MBR to match. fpvOS
+takes bank 1 there as on the factory's record 0, and its record 1 is made
+from it the same way, in that form too: the record stock's updater would
+write for bank 1, generation + 1.
 """
 import argparse
 import hashlib
@@ -73,9 +83,13 @@ MASK = [(SECTOR + 16, SECTOR + 20), (SECTOR + 56, SECTOR + 72), (SECTOR + 88, SE
 BACKUP_AT = TAIL - RECORD   # where record 1's entries start in those bytes
 BACKUP_HDR = TAIL - SECTOR
 STOCK_BACKUP_MASKED_MD5 = "c65d384d5bd75edce5abb7ce8c2a559b"
+# Stock 2.1.2's record 0 as its updater writes it (bank 0, generation 1),
+# masked as above and with each used entry's last 4 bytes zeroed.
+STOCK_UPDATER_MASKED_MD5 = "3d0e2beb6633a0cf457f5381f7976df5"
 BACKUP_MASK = [(BACKUP_HDR + 16, BACKUP_HDR + 20), (BACKUP_HDR + 56, BACKUP_HDR + 72),
                (BACKUP_HDR + 88, BACKUP_HDR + 92)] + [
     (BACKUP_AT + i * 128 + a, BACKUP_AT + i * 128 + b) for i in range(13) for a, b in ((16, 32), (124, 128))]
+UPDATER_MASK = MASK + [(2 * SECTOR + i * 128 + 124, 2 * SECTOR + i * 128 + 128) for i in range(13)]
 
 
 def entry_name(e):
@@ -91,8 +105,20 @@ def masked(record, mask=None):
     return bytes(m)
 
 
+def kind(record):
+    """Which stock 2.1.2 record 0 this is: "factory", "updater", or None."""
+    if len(record) != 34 * SECTOR:
+        return None
+    if hashlib.md5(masked(record)).hexdigest() == STOCK_MASKED_MD5:
+        return "factory"
+    if hashlib.md5(masked(record, UPDATER_MASK)).hexdigest() == STOCK_UPDATER_MASKED_MD5:
+        return "updater"
+    return None
+
+
 def parse(record):
-    if len(record) != 34 * SECTOR or hashlib.md5(masked(record)).hexdigest() != STOCK_MASKED_MD5:
+    k = kind(record)
+    if k is None:
         raise ValueError("not stock 2.1.2's GPT record 0 (its layout, GUIDs aside)")
     hdr = bytearray(record[SECTOR:2 * SECTOR])
     (sig, rev, hsize, hcrc, gen, my_lba, alt_lba, first, last, guid,
@@ -106,9 +132,9 @@ def parse(record):
     entries = bytearray(record[2 * SECTOR:2 * SECTOR + n * esize])
     if len(entries) != n * esize or zlib.crc32(entries) != ecrc:
         raise ValueError("GPT entries CRC mismatch")
-    if (alt_lba + 1) * SECTOR + DISK != FLASH or alt_lba != last + 0x21:
+    if (alt_lba + 1) * SECTOR + (DISK if k == "factory" else 0) != FLASH or alt_lba != last + 0x21:
         raise ValueError("backup header is not at the end of the 32 MiB flash")
-    return hdr[:hsize], entries, gen, alt_lba, n, esize
+    return hdr[:hsize], entries, gen, alt_lba, n, esize, k
 
 
 def switch(entries, n, esize, to=1):
@@ -132,7 +158,7 @@ def switch(entries, n, esize, to=1):
 
 
 def backup(record):
-    hdr, entries, gen, alt_lba, n, esize = parse(record)
+    hdr, entries, gen, alt_lba, n, esize, k = parse(record)
     entries = switch(entries, n, esize)
     ent_lba = alt_lba - (n * esize) // SECTOR
     h = bytearray(hdr)
@@ -142,8 +168,9 @@ def backup(record):
     struct.pack_into("<I", h, 88, zlib.crc32(entries))
     struct.pack_into("<I", h, 16, 0)
     struct.pack_into("<I", h, 16, zlib.crc32(h))
-    rec = bytes(entries) + bytes(h) + bytes(SECTOR - len(h))
-    if len(rec) != RECORD or ent_lba * SECTOR + DISK != FLASH - RECORD:
+    # after the header: zeros, or 0xff as stock's updater leaves it
+    rec = bytes(entries) + bytes(h) + (b"\xff" if k == "updater" else b"\0") * (SECTOR - len(h))
+    if len(rec) != RECORD or ent_lba * SECTOR + (DISK if k == "factory" else 0) != FLASH - RECORD:
         raise ValueError("record does not end the flash")
     return b"\xff" * (TAIL - RECORD) + rec
 
