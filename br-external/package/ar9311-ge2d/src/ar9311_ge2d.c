@@ -32,6 +32,7 @@ struct ge_map {
 	struct dma_buf *buf;
 	struct dma_buf_attachment *attachment;
 	struct sg_table *sgt;
+	enum dma_data_direction direction;
 	dma_addr_t address;
 	u64 start, end;
 	u64 size; /* contiguous bytes at address */
@@ -119,7 +120,7 @@ static void ge_unmap(struct ge_job *job)
 
 		if (m->sgt)
 			dma_buf_unmap_attachment_unlocked(m->attachment, m->sgt,
-							 DMA_BIDIRECTIONAL);
+							 m->direction);
 		if (m->attachment)
 			dma_buf_detach(m->buf, m->attachment);
 		if (m->buf)
@@ -172,8 +173,8 @@ static int ge_import(struct ge_device *ge, struct ge_job *job, unsigned int firs
 		m->attachment = NULL;
 		return ret;
 	}
-	m->sgt = dma_buf_map_attachment_unlocked(m->attachment,
-					       DMA_BIDIRECTIONAL);
+	m->direction = output ? DMA_BIDIRECTIONAL : DMA_TO_DEVICE;
+	m->sgt = dma_buf_map_attachment_unlocked(m->attachment, m->direction);
 	if (IS_ERR(m->sgt)) {
 		ret = PTR_ERR(m->sgt);
 		m->sgt = NULL;

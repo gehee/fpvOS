@@ -187,7 +187,12 @@ guarantee: what is legal where you fly is your responsibility.
 **REC** starts and stops recording from any screen. There is no automatic
 recording when you arm.
 
-**DVR › Source** chooses what is recorded:
+On AR9311 receivers with a Wave5 encoder, DVR re-encodes the video as HEVC
+with a keyframe every 30 encoded pictures (about half a second at 60 fps).
+The HUD is saved separately in the telemetry sidecar. If the encoder device
+is unavailable, the DVR saves the received stream instead.
+
+On **Ascent VRX Pro**, **DVR › Source** chooses what is recorded:
 
 - **SCREEN** (the default) records what you saw: the video **and** the HUD,
   blended and encoded in H.265 at up to 100 fps - every refresh of a 100 Hz

@@ -239,8 +239,13 @@
 	};
 };
 
+&ge2d {
+	status = "okay";
+};
+
 &vpu {
 	status = "okay";
+	artosyn,enable-encoder;
 	memory-region = <&codec_memory>;
 	firmware-name = "artosyn/p1-goggle-chagall.bin";
 };
