@@ -5,11 +5,12 @@ in the normal firmware image. There are two: `ascent` (Ascent VRX and Skyzone
 SteadyDigital) and `p1goggle` (BETAFPV P1 goggles).
 
 **Built from fpvOS's pins.** `scripts/native-runtime.sh BOARD` builds kestrel-gnd
-at `KESTREL_PIN` with ar_libre's client library at `AR_LIBRE_VERSION`, natively
-for AArch64 in `scripts/native-runtime/Dockerfile` (a Debian image pinned by
-digest, its packages from snapshot.debian.org at a fixed date), and packages it
-with kestrel-gnd's `tools/package_ascent.py`. `SOURCE_DATE_EPOCH` is
-kestrel-gnd's commit time, so the same pins give the same file. It writes
+at `KESTREL_PIN` with the AR9311 DVR patch and ar_libre's client library at
+`AR_LIBRE_VERSION`, natively for AArch64 in `scripts/native-runtime/Dockerfile`
+(a Debian image pinned by digest, with packages from snapshot.debian.org at a
+fixed date), and packages it with kestrel-gnd's `tools/package_ascent.py`.
+`SOURCE_DATE_EPOCH` is kestrel-gnd's commit time, so the same pins and patch
+give the same file. The script writes
 `output/kestrel-runtime/runtime-BOARD.squashfs`, where this package looks, and
 `runtime-BOARD.pins`, what it was built from. `build.sh` runs it for the board
 it builds when that file is not the pinned one; it needs Docker (and QEMU's
@@ -19,8 +20,8 @@ again without a reinstall.
 **Pinned.** `runtime.hash` lists, per board, the runtime's sha256 and the
 kestrel-gnd and ar_libre it was built from. The build refuses another file, and
 a line naming other pins than the tree's (`KESTREL_PIN` or `AR_LIBRE_VERSION`
-moved without a new runtime). After moving either pin, run the script for both
-boards and put the sums it prints in `runtime.hash`.
+moved without a new runtime). After moving either pin or changing the DVR
+patch, run the script for both boards and put the sums it prints in `runtime.hash`.
 
 A runtime of your own: `KESTREL_NATIVE_IMAGE=/absolute/path/runtime.squashfs
 KESTREL_NATIVE_SHA256=` (empty: no pin, or its own sum). Pinned or not, the

@@ -240,6 +240,7 @@
 
 &vpu {
 	status = "okay";
+	artosyn,enable-encoder;
 	memory-region = <&codec_pool>;
 };
 

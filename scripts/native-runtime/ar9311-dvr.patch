@@ -1,0 +1,667 @@
+diff --git a/app/ascent_main.cpp b/app/ascent_main.cpp
+index e0e5a6e..f178800 100644
+--- a/app/ascent_main.cpp
++++ b/app/ascent_main.cpp
+@@ -211,7 +211,7 @@ Options options(int argc, char **argv) {
+                  "  --show-menu --vector --no-radio --seconds N\n"
+                  "  --pairing FILE      Persistent native pairing file\n"
+                  "  --settings FILE     Save receiver and per-air-unit settings\n"
+-                 "  --recordings DIR    Existing folder for received-stream MP4 recordings\n"
++                 "  --recordings DIR    Existing folder for DVR recordings\n"
+                  "  --profile           Log UI and display timing every five seconds\n"
+                  "  --trace-dir DIR     Watch DIR/ltrace.req; write frame timing to DIR/ltrace.bin\n"
+                  "  --drm DEVICE --decoder DEVICE --replay FILE", bsp::board().name);
+@@ -282,27 +282,32 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+         if(std::filesystem::is_directory(profile)) o.assets=profile.string();
+         else if(screen_h!=1080)throw display::ScreenError("Install generated 720p UI assets before selecting this mode");
+         const VideoCodec codec = VideoCodec::H265;
+-        dvr::Thumbnails thumbnails(o.recordings.empty()?settings.get(dvr::setting::dvr_dir):o.recordings);
++        const auto encoder_device=hal::find_hevc_encoder();
++        if(o.recordings.empty()) o.recordings=settings.get(dvr::setting::dvr_dir);
++        dvr::StreamRecorder recorder(o.recordings,codec,1920,1080,60,encoder_device);
++        dvr::Thumbnails thumbnails(o.recordings);
+         struct PreviewSink : hal::FrameSink {
+-            dvr::Thumbnails& thumbnails; std::shared_ptr<hal::FrameSink> screen;
++            dvr::Thumbnails& thumbnails;
++            dvr::StreamRecorder& recorder;
++            std::shared_ptr<hal::FrameSink> screen;
+             std::atomic<uint64_t> playback_floor{0};
+             std::atomic<uint64_t> decoded_pts{0};
+-            PreviewSink(dvr::Thumbnails& t,std::shared_ptr<hal::FrameSink> s):thumbnails(t),screen(std::move(s)) {}
++            PreviewSink(dvr::Thumbnails& t,dvr::StreamRecorder& r,std::shared_ptr<hal::FrameSink> s)
++                :thumbnails(t),recorder(r),screen(std::move(s)) {}
+             void queue_frame(std::shared_ptr<DecodedUnit> frame) override {
+                 decoded_pts=uint64_t(frame->pts)+1;
+                 if(uint64_t(frame->pts)<playback_floor.load())return;
++                recorder.feed_decoded(frame);
+                 thumbnails.capture(frame);screen->queue_frame(std::move(frame));
+             }
+             void request_flush() override {screen->request_flush();decoded_pts=0;}
+         };
+         auto receiver = platform::make_software_receiver(o.platform, codec, &stop);
+-        auto preview_sink=std::make_shared<PreviewSink>(thumbnails,receiver.screen);
++        auto preview_sink=std::make_shared<PreviewSink>(thumbnails,recorder,receiver.screen);
+         auto source_decoder=std::make_shared<hal::SourceDecoder>([&] {
+             return platform::make_software_decoder(o.platform,codec,preview_sink,&stop);
+         },&stop,o.radio);
+         receiver.decoder=source_decoder;
+-        if(o.recordings.empty()) o.recordings=settings.get(dvr::setting::dvr_dir);
+-        dvr::StreamRecorder recorder(o.recordings,codec,1920,1080,60);
+         dvr::StreamPlayer player(o.recordings,{
+             [&](bool playing){thumbnails.cancel();preview_sink->playback_floor=0;receiver.screen->hold_video(playing);source_decoder->playback(playing);},
+             [&]{return source_decoder->playback_ready();},
+@@ -315,7 +320,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+             [&]{return preview_sink->decoded_pts.load();}});
+         DvrSink recording_sink(codec,recorder);
+         Ar8030Link link(radio_model, o.link, settings, codec, receiver.decoder, &stop);
+-        link.add_video_sink(&recording_sink);
++        if(encoder_device.empty())link.add_video_sink(&recording_sink);
+         // Strips (kestrel-air's, the P1's): each decoded by a Wave5 decoder of
+         // its own straight into its rows of the whole picture (fpvOS kernel
+         // patch 0037), the live decoder letting go of the hardware meanwhile.
+@@ -364,8 +369,7 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+         const auto export_executable=std::filesystem::read_symlink("/proc/self/exe").parent_path()/"kestrel-export";
+         auto exporter=std::make_unique<dvr::ExportJob>(o.recordings,export_executable.string(),dvr::ExportJob::Media{
+             [&](bool on){source_decoder->suspend(on);},[&]{return source_decoder->suspended();}});
+-        const auto export_encoder=hal::find_hevc_encoder();
+-        const bool export_available=exporter->available() && access("/dev/ar9311-ge2d",R_OK|W_OK)==0 && !export_encoder.empty();
++        const bool export_available=exporter->available() && access("/dev/ar9311-ge2d",R_OK|W_OK)==0 && !encoder_device.empty();
+         uint64_t export_revision=0;
+         lv_init();
+         struct LvLifetime { ~LvLifetime() { lv_deinit(); } } lv_lifetime;
+@@ -430,10 +434,10 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+                 const auto rec=recorder.state();const auto play=player.state();
+                 if(recorder.is_recording() || rec.finishing || play.busy || play.deleting || mode.pending)
+                     throw std::runtime_error("Stop recording/playback and finish screen changes before exporting");
+-                if(access("/dev/ar9311-ge2d",R_OK|W_OK) || export_encoder.empty())
++                if(access("/dev/ar9311-ge2d",R_OK|W_OK) || encoder_device.empty())
+                     throw std::runtime_error("Hardware export needs updated fpvOS firmware");
+                 exporter->start(id.substr(7),{assets_root.string(),o.preferences.empty()?"-":o.preferences,
+-                    o.platform.decoder_device,export_encoder,o.vector?"vector":"canopy"});
++                    o.platform.decoder_device,encoder_device,o.vector?"vector":"canopy"});
+                 model.backend.export_busy=true;model.backend.export_percent=0;
+                 model.backend.export_file=id.substr(7);model.backend.export_message="Preparing export";
+                 return std::string("Export started");
+@@ -487,6 +491,8 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+             }
+             if(id=="record") {
+                 if(player.state().deleting)throw std::runtime_error("Wait for recording deletion to finish");
++                if(!recorder.is_recording() && recorder.state().finishing)
++                    throw std::runtime_error("Wait for the recording to finish saving");
+                 // A trial that runs out restarts the session, which would end
+                 // a recording started during it.
+                 if(!recorder.is_recording() && mode.pending)
+@@ -853,9 +859,11 @@ display::SessionResult run_session(Options o, Settings& settings, display::ModeT
+             model.backend.media.recording_known=true; model.backend.media.recording=recording.recording;
+             model.backend.media.recording_id=recording.file;
+             auto& rec=model.backend.controls["record"]; rec={};rec.known=true;rec.action=true;
+-            rec.enabled=recorder.is_recording() || (!playback.busy && recording.storage_ready && model.backend.media.video_fresh(now));
++            rec.enabled=recorder.is_recording() || (!recording.finishing && !playback.busy && recording.storage_ready && model.backend.media.video_fresh(now));
+             rec.text=recorder.is_recording()?"STOP":recording.finishing?"SAVING":"START";
+-            rec.reason=recording.error.empty()?"Records the received video without re-encoding.":recording.error;
++            rec.reason=recording.error.empty()
++                ? (encoder_device.empty()?"Wave5 encoder unavailable; records the received stream.":"Records hardware-encoded HEVC with frequent keyframes.")
++                : recording.error;
+             auto& folder=model.backend.controls["folder"];folder={};folder.known=true;folder.text=o.recordings;
+             {
+                 const bool dvr_tab=model.menu_open && model.side==0 && model.tab==4;
+diff --git a/dvr/ascent_export_writer.hpp b/dvr/ascent_export_writer.hpp
+index c1715f7..32da4a3 100644
+--- a/dvr/ascent_export_writer.hpp
++++ b/dvr/ascent_export_writer.hpp
+@@ -10,6 +10,7 @@
+ #include <cstring>
+ #include <deque>
+ #include <fcntl.h>
++#include <functional>
+ #include <linux/videodev2.h>
+ #include <poll.h>
+ #include <stdexcept>
+@@ -40,19 +41,15 @@ struct Map {
+     uint8_t *p = nullptr;
+     size_t n = 0;
+ };
+-class AscentExportWriter {
++class Wave5Encoder {
+   public:
+     int fd = -1;
+     bool out_on = false, cap_on = false;
+     std::vector<Map> coded;
+     int strides[3]{};
++    unsigned plane_sizes[3]{};
+     unsigned planes = 0;
+-    FILE *file = nullptr;
+-    MP4E_mux_t *mux = nullptr;
+-    mp4_h26x_writer_t mp4{};
+-    unsigned frames = 0;
+-    size_t bytes = 0;
+-    ~AscentExportWriter() {
++    ~Wave5Encoder() {
+         if (fd >= 0) {
+             auto t = OUT;
+             if (out_on)
+@@ -65,12 +62,6 @@ class AscentExportWriter {
+                     munmap(m.p, m.n);
+             close(fd);
+         }
+-        if (mux) {
+-            MP4E_close(mux);
+-            mp4_h26x_write_close(&mp4);
+-        }
+-        if (file)
+-            fclose(file);
+     }
+     static v4l2_buffer buf(v4l2_buf_type t, unsigned i, unsigned n, v4l2_plane *p) {
+         v4l2_buffer b{};
+@@ -87,10 +78,10 @@ class AscentExportWriter {
+         c.value = value;
+         ck(io(fd, VIDIOC_S_CTRL, &c) == 0, "encoder control");
+     }
+-    AscentExportWriter() = default;
+-    AscentExportWriter(const AscentExportWriter &) = delete;
+-    AscentExportWriter &operator=(const AscentExportWriter &) = delete;
+-    void init(const char *node, const char *path, int w, int h, unsigned fps) {
++    Wave5Encoder() = default;
++    Wave5Encoder(const Wave5Encoder &) = delete;
++    Wave5Encoder &operator=(const Wave5Encoder &) = delete;
++    void init(const char *node, int w, int h, unsigned fps, unsigned stride = 0, unsigned gop = 0) {
+         fd = open(node, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+         ck(fd >= 0, "encoder open");
+         v4l2_format f{};
+@@ -101,6 +92,7 @@ class AscentExportWriter {
+         p.pixelformat = V4L2_PIX_FMT_YUV420M;
+         p.field = V4L2_FIELD_NONE;
+         p.num_planes = 3;
++        p.plane_fmt[0].bytesperline = stride;
+         p.colorspace = V4L2_COLORSPACE_REC709;
+         p.ycbcr_enc = V4L2_YCBCR_ENC_709;
+         p.quantization = V4L2_QUANTIZATION_LIM_RANGE;
+@@ -111,8 +103,10 @@ class AscentExportWriter {
+                int(p.height) >= h && int(p.height) <= h + 64,
+            "encoder substituted format");
+         planes = p.num_planes;
+-        for (unsigned j = 0; j < planes; j++)
++        for (unsigned j = 0; j < planes; j++) {
+             strides[j] = p.plane_fmt[j].bytesperline;
++            plane_sizes[j] = p.plane_fmt[j].sizeimage;
++        }
+         f = {};
+         f.type = CAP;
+         f.fmt.pix_mp.width = w;
+@@ -120,13 +114,16 @@ class AscentExportWriter {
+         f.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_HEVC;
+         f.fmt.pix_mp.num_planes = 1;
+         ck(io(fd, VIDIOC_S_FMT, &f) == 0, "encoder HEVC format");
++        if (f.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_HEVC ||
++            f.fmt.pix_mp.width != unsigned(w) || f.fmt.pix_mp.height != unsigned(h))
++            throw std::runtime_error("Wave5 cannot encode the requested picture size");
+         v4l2_streamparm sp{};
+         sp.type = OUT;
+         sp.parm.output.timeperframe = {1, fps};
+         ck(io(fd, VIDIOC_S_PARM, &sp) == 0, "encoder fps");
+         control(V4L2_CID_MPEG_VIDEO_HEVC_LEVEL, V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1);
+         control(V4L2_CID_MPEG_VIDEO_BITRATE, 8000000);
+-        control(V4L2_CID_MPEG_VIDEO_GOP_SIZE, fps);
++        control(V4L2_CID_MPEG_VIDEO_GOP_SIZE, gop ? gop : fps);
+         control(V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE, 1);
+         control(V4L2_CID_MPEG_VIDEO_HEVC_I_FRAME_QP, 30);
+         control(V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR, 1);
+@@ -152,18 +149,6 @@ class AscentExportWriter {
+             ck(coded[i].p != MAP_FAILED, "coded map");
+             ck(io(fd, VIDIOC_QBUF, &b) == 0, "coded queue");
+         }
+-        int outfd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW);
+-        ck(outfd >= 0, "output open");
+-        file = fdopen(outfd, "wb");
+-        if (!file)
+-            close(outfd);
+-        ck(file, "output open");
+-        mux = MP4E_open(0, 0, file, [](int64_t offset, const void *data, size_t n, void *token) -> int {
+-            auto *f = (FILE *)token;
+-            return fseeko(f, offset, SEEK_SET) || fwrite(data, 1, n, f) != n;
+-        });
+-        ck(mux, "MP4 mux open");
+-        ck(mp4_h26x_write_init(&mp4, mux, w, h, 1) == MP4E_STATUS_OK, "MP4 track");
+         auto t = OUT;
+         ck(io(fd, VIDIOC_STREAMON, &t) == 0, "encoder output start");
+         out_on = true;
+@@ -173,9 +158,14 @@ class AscentExportWriter {
+         fprintf(stderr, "encoder ready %dx%d stride=%d/%d/%d coded=%zu\n", w, h, strides[0], strides[1],
+                 strides[2], coded.size() * coded[0].n);
+     }
+-    // Packets are taken as the encoder hands them out, not one per frame:
+-    // each keeps the duration of the picture it came from (no reordering).
+-    std::deque<unsigned> pending;
++    // Packet data is borrowed until the callback returns. Wave5 copies the
++    // source timestamp to CAPTURE; a missing packet must not shift later PTS.
++    using PacketSink = std::function<void(const uint8_t *, size_t)>;
++    struct Pending {
++        uint64_t pts;
++        PacketSink sink;
++    };
++    std::deque<Pending> pending;
+     bool take_packets(bool &last) {
+         bool any = false;
+         for (;;) {
+@@ -195,13 +185,11 @@ class AscentExportWriter {
+             if (d.flags & V4L2_BUF_FLAG_LAST)
+                 last = true;
+             if (n) {
+-                ck(!pending.empty(), "encoder packet without a picture");
+-                ck(mp4_h26x_write_nal(&mp4, coded[d.index].p + q.data_offset, n, pending.front()) ==
+-                       MP4E_STATUS_OK,
+-                   "MP4 packet");
++                const auto pts = uint64_t(d.timestamp.tv_sec) * 1000000 + d.timestamp.tv_usec;
++                if (pending.empty() || pending.front().pts != pts)
++                    throw std::runtime_error("Wave5 lost or reordered an encoded picture");
++                pending.front().sink(coded[d.index].p + q.data_offset, n);
+                 pending.pop_front();
+-                frames++;
+-                bytes += n;
+                 any = true;
+             } else
+                 ck(last, "encoder packet invalid");
+@@ -210,29 +198,33 @@ class AscentExportWriter {
+             ck(io(fd, VIDIOC_QBUF, &d) == 0, "encoder coded requeue");
+         }
+     }
+-    void wait(double deadline) {
+-        ck(seconds() < deadline, "encoder timeout");
+-        pollfd poller{fd, POLLIN | POLLOUT, 0};
++    void wait(double deadline, short events) {
++        if (seconds() >= deadline)
++            throw std::runtime_error("Wave5 encoder timed out");
++        pollfd poller{fd, events, 0};
+         ck(poll(&poller, 1, 10) >= 0 || errno == EINTR, "encoder poll");
+     }
+     // Returns once the encoder has released src: the caller writes the next
+     // picture into the same buffer.
+-    void frame(const ar_ge2d_image &src, size_t bytes, uint64_t pts, unsigned ticks) {
++    void frame(const ar_ge2d_image &src, size_t bytes, uint64_t pts, PacketSink sink) {
++        if (pending.size() >= 4)
++            throw std::runtime_error("Wave5 encoder stopped returning pictures");
+         v4l2_plane p[3]{};
+         for (int j = 0; j < 3; j++) {
+-            ck(src.stride[j] == unsigned(strides[j]), "encoder stride mismatch");
++            if (src.stride[j] != unsigned(strides[j]) || bytes > UINT32_MAX ||
++                uint64_t(src.offset[j]) + plane_sizes[j] > bytes)
++                throw std::runtime_error("Decoded DMA-BUF layout is incompatible with Wave5 encoding");
+             p[j].m.fd = src.fd[j];
+             p[j].length = bytes;
+             p[j].data_offset = src.offset[j];
+-            p[j].bytesused = src.offset[j] + src.stride[j] * (j ? src.height / 2 : src.height);
+-            ck(p[j].bytesused <= bytes, "encoder plane extent");
++            p[j].bytesused = src.offset[j] + plane_sizes[j];
+         }
+         auto b = buf(OUT, 0, 3, p);
+         b.memory = V4L2_MEMORY_DMABUF;
+         b.timestamp.tv_sec = pts / 1000000;
+         b.timestamp.tv_usec = pts % 1000000;
+         ck(io(fd, VIDIOC_QBUF, &b) == 0, "encoder shared queue");
+-        pending.push_back(ticks);
++        pending.push_back({pts, std::move(sink)});
+         bool returned = false, last = false;
+         const double deadline = seconds() + 5;
+         for (;;) {
+@@ -250,11 +242,10 @@ class AscentExportWriter {
+             ck(!last, "encoder stopped early");
+             if (returned)
+                 return;
+-            wait(deadline);
++            wait(deadline, POLLIN | POLLOUT);
+         }
+     }
+-    void finish() {
+-        ck(mux && file, "export output missing");
++    void drain() {
+         // Drain: the stop command makes the encoder hand out what it holds and
+         // mark the last packet. Skipped when every picture is already written.
+         if (!pending.empty()) {
+@@ -265,10 +256,51 @@ class AscentExportWriter {
+             const double deadline = seconds() + 5;
+             while (!pending.empty() && !last) {
+                 if (!take_packets(last) && !last)
+-                    wait(deadline);
++                    wait(deadline, POLLIN);
+             }
+             ck(pending.empty(), "encoder lost pictures");
+         }
++    }
++};
++
++class AscentExportWriter {
++    FILE *file = nullptr;
++    MP4E_mux_t *mux = nullptr;
++    mp4_h26x_writer_t mp4{};
++    Wave5Encoder encoder;
++
++  public:
++    ~AscentExportWriter() {
++        if (mux) {
++            MP4E_close(mux);
++            mp4_h26x_write_close(&mp4);
++        }
++        if (file)
++            fclose(file);
++    }
++    void init(const char *node, const char *path, int w, int h, unsigned fps) {
++        int outfd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW);
++        ck(outfd >= 0, "output open");
++        file = fdopen(outfd, "wb");
++        if (!file)
++            close(outfd);
++        ck(file, "output open");
++        mux = MP4E_open(0, 0, file, [](int64_t offset, const void *data, size_t n, void *token) -> int {
++            auto *f = (FILE *)token;
++            return fseeko(f, offset, SEEK_SET) || fwrite(data, 1, n, f) != n;
++        });
++        ck(mux, "MP4 mux open");
++        ck(mp4_h26x_write_init(&mp4, mux, w, h, 1) == MP4E_STATUS_OK, "MP4 track");
++        encoder.init(node, w, h, fps);
++    }
++    void frame(const ar_ge2d_image &src, size_t bytes, uint64_t pts, unsigned ticks) {
++        encoder.frame(src, bytes, pts, [this, ticks](const uint8_t *data, size_t n) {
++            ck(mp4_h26x_write_nal(&mp4, data, n, ticks) == MP4E_STATUS_OK, "MP4 packet");
++        });
++    }
++    void finish() {
++        ck(mux && file, "export output missing");
++        encoder.drain();
+         const auto result = MP4E_close(mux);
+         mux = nullptr;
+         mp4_h26x_write_close(&mp4);
+diff --git a/dvr/stream_recorder.cpp b/dvr/stream_recorder.cpp
+index 9506b18..3278d13 100644
+--- a/dvr/stream_recorder.cpp
++++ b/dvr/stream_recorder.cpp
+@@ -1,8 +1,8 @@
+ #include "stream_recorder.hpp"
++#include "ascent_export_writer.hpp"
+ #include "dvr_recover.hpp"
+ #include "param_sets.hpp"
+ #include "writer.hpp"
+-#include "third_party/minimp4.h"
+ #include <algorithm>
+ #include <cerrno>
+ #include <cstdio>
+@@ -17,8 +17,9 @@
+ #include <unistd.h>
+ 
+ namespace dvr {
+-StreamRecorder::StreamRecorder(std::string dir,VideoCodec codec,int width,int height,int fps)
+-    :directory_(std::move(dir)),codec_(codec),width_(width),height_(height),fps_(std::max(1,fps)),worker_([this]{run();}) {
++StreamRecorder::StreamRecorder(std::string dir,VideoCodec codec,int width,int height,int fps,std::string encoder_device)
++    :directory_(std::move(dir)),codec_(codec),width_(width),height_(height),fps_(std::max(1,fps)),
++     encoder_device_(std::move(encoder_device)),worker_([this]{run();}) {
+     // Recordings a power cut or a crash left fragmented (the file is made
+     // plain only when REC stops), made playable: once, at start, on a thread
+     // of its own at the lowest priority - a long one takes a while to read.
+@@ -43,8 +44,13 @@ void StreamRecorder::set_telemetry(std::shared_ptr<const media::TelemetrySample>
+ }
+ void StreamRecorder::toggle() {
+     std::lock_guard<std::mutex> lock(mutex_);
+-    if(requested_) {requested_=false; Item item;item.kind=Item::Stop;queue_.push_back(std::move(item));}
++    if(requested_) {
++        requested_=false;
++        if(!encoder_device_.empty())state_.finishing=true;
++        Item item;item.kind=Item::Stop;queue_.push_back(std::move(item));
++    }
+     else {
++        if(!encoder_device_.empty() && state_.finishing)return;
+         ++session_; requested_=true;latest_telemetry_=std::make_shared<media::TelemetrySample>();
+         Item item; item.kind=Item::Start;queue_.push_back(std::move(item));
+     }
+@@ -52,7 +58,10 @@ void StreamRecorder::toggle() {
+ }
+ void StreamRecorder::stop() {
+     std::lock_guard<std::mutex> lock(mutex_);
+-    if(requested_.exchange(false)) {Item item;item.kind=Item::Stop;queue_.push_back(std::move(item));wake_.notify_one();}
++    if(requested_.exchange(false)) {
++        if(!encoder_device_.empty())state_.finishing=true;
++        Item item;item.kind=Item::Stop;queue_.push_back(std::move(item));wake_.notify_one();
++    }
+ }
+ void StreamRecorder::enqueue(Item item) {
+     std::lock_guard<std::mutex> lock(mutex_);
+@@ -72,9 +81,29 @@ void StreamRecorder::feed(const bus::PictureRef& p,uint64_t us) {
+     if(p->pool->free_count()<kRecordingPoolReserve) {feed(std::make_shared<std::vector<uint8_t>>(p->data(),p->data()+p->len),us);return;}
+     Item i;i.picture=p;i.us=us;enqueue(std::move(i));
+ }
++void StreamRecorder::feed_decoded(const std::shared_ptr<DecodedUnit>& frame) {
++    if(encoder_device_.empty() || !requested_ || frame->early)return;
++    std::lock_guard<std::mutex> lock(mutex_);
++    if(shutdown_ || !requested_)return;
++    // At most one frame waits behind the encoder. Keep decode/scanout buffers
++    // available even when the encoder or card cannot keep up with the source.
++    if(!queue_.empty() && queue_.back().decoded) {
++        ++state_.dropped;
++        return;
++    }
++    Item item;
++    item.decoded=frame;
++    item.us=frame->dec_end_ts;
++    item.telemetry=latest_telemetry_;
++    queue_.push_back(std::move(item));
++    wake_.notify_one();
++}
+ void StreamRecorder::run() {
+     int fd=-1; MP4E_mux_t* mux=nullptr; mp4_h26x_writer_t video{};
+     std::unique_ptr<DvrWriter> writer;
++    std::unique_ptr<Wave5Encoder> encoder;
++    int encode_w=0,encode_h=0;
++    unsigned encode_stride=0;
+     // The stream's parameter sets against the open file's (param_sets.hpp):
+     // one changed under the file's pictures (a new camera mode) closes it,
+     // and the recording goes on in a new one (gehee/fpvOS#35).
+@@ -89,6 +118,7 @@ void StreamRecorder::run() {
+     // where the screen had frozen on the one before it.
+     Item held;
+     bool have_held=false;
++    std::deque<Item> encoded;
+     // Ready: 64 MiB free, or that much to be had from the oldest finished
+     // recordings, which REC start and the writer clear (purge_oldest_recordings)
+     // as the VRX Pro does - a full card of old clips must not refuse REC.
+@@ -135,6 +165,7 @@ void StreamRecorder::run() {
+     };
+     // The size the stream's SPS gives (HEVC), else the one configured.
+     auto stream_size=[&](int& w,int& h) {
++        if(encode_w) {w=encode_w;h=encode_h;return;}
+         w=width_;h=height_;
+         if(codec_!=VideoCodec::H265) return;
+         const std::vector<uint8_t> sps=params.latest_sps_nal();
+@@ -165,9 +196,12 @@ void StreamRecorder::run() {
+             printf("DVR: %s left fragmented after the card failed - the next start recovers it\n",file.c_str());
+         return ok;
+     };
+-    auto close=[&] {
++     auto close=[&] {
+         set_active(std::string());
+-        {std::lock_guard<std::mutex> lock(mutex_);state_.recording=false;state_.finishing=fd>=0;}
++        {std::lock_guard<std::mutex> lock(mutex_);state_.recording=false;state_.finishing=state_.finishing || fd>=0;}
++        encoder.reset();
++        encoded.clear();
++        encode_w=encode_h=0;
+         finish_file();
+         {std::lock_guard<std::mutex> lock(mutex_);state_.finishing=false;}
+     };
+@@ -219,7 +253,10 @@ void StreamRecorder::run() {
+         writer=std::make_unique<DvrWriter>(fd,directory_,name,[this](const char* why) {
+             std::lock_guard<std::mutex> lock(mutex_);
+             state_.error=std::string("Recording stopped: ")+(std::strcmp(why,"CARD FULL")==0?"card full":"card error");
+-            if(requested_.exchange(false)) {Item stop;stop.kind=Item::Stop;queue_.push_back(std::move(stop));}
++            if(requested_.exchange(false)) {
++                if(!encoder_device_.empty())state_.finishing=true;
++                Item stop;stop.kind=Item::Stop;queue_.push_back(std::move(stop));
++            }
+             wake_.notify_one();
+         },8u<<20);
+         mux=MP4E_open(0,1,writer.get(),[](int64_t off,const void* p,size_t n,void* w){return static_cast<DvrWriter*>(w)->write(off,p,n);});
+@@ -246,6 +283,62 @@ void StreamRecorder::run() {
+         int w=0,h=0;stream_size(w,h);
+         printf("DVR: recording -> %s (%dx%d)\n",file.c_str(),w,h);
+     };
++    auto record_picture=[&](Item item) {
++        put_held(item.us);
++        held=std::move(item);
++        have_held=true;
++        ++file_frames;
++        std::lock_guard<std::mutex> lock(mutex_);
++        state_.frames=++frames;
++    };
++    auto write_encoded=[&] {
++        while(!encoded.empty()) {
++            record_picture(std::move(encoded.front()));
++            encoded.pop_front();
++        }
++    };
++    auto drain_encoder=[&] {
++        if(!encoder)return;
++        encoder->drain();
++        encoder.reset();
++        write_encoded();
++    };
++    auto encode_picture=[&](Item& item) {
++        // item owns the decoder buffer until frame() returns (or the encoder
++        // has been closed after an error).
++        const auto& frame=*item.decoded;
++        if(!frame.has_prime_fd || frame.drm_pixel_format!=V4L2_PIX_FMT_YUV420)
++            throw std::runtime_error("Live DVR requires planar Wave5 decoder output");
++        if(!encoder || frame.width!=unsigned(encode_w) || frame.height!=unsigned(encode_h) ||
++           frame.pitches[0]!=encode_stride) {
++            drain_encoder();
++            encode_w=frame.width;
++            encode_h=frame.height;
++            encode_stride=frame.pitches[0];
++            encoder=std::make_unique<Wave5Encoder>();
++            // Half a second at 60 fps, one second at 30 fps.
++            encoder->init(encoder_device_.c_str(),encode_w,encode_h,fps_,encode_stride,std::max(1,fps_/2));
++            if(mux)next_file();
++            else open_file(std::string());
++        }
++        const auto bytes=lseek(frame.prime_fd,0,SEEK_END);
++        if(bytes<=0)throw std::runtime_error("Cannot determine decoder DMA-BUF size");
++        ar_ge2d_image input{};
++        for(int i=0;i<3;++i) {
++            input.fd[i]=frame.prime_fd;
++            input.stride[i]=frame.pitches[i];
++            input.offset[i]=frame.offsets[i];
++        }
++        encoder->frame(input,bytes,item.us,[&,us=item.us,telemetry=item.telemetry](const uint8_t* data,size_t n) {
++            Item coded;
++            coded.us=us;
++            coded.telemetry=telemetry;
++            coded.data=std::make_shared<std::vector<uint8_t>>(data,data+n);
++            encoded.push_back(std::move(coded));
++        });
++        item.decoded.reset();
++        write_encoded();
++    };
+     for(;;) {
+         Item item;
+         {std::unique_lock<std::mutex> lock(mutex_);wake_.wait_for(lock,std::chrono::seconds(1),[&]{return shutdown_ || !queue_.empty();});
+@@ -265,7 +358,13 @@ void StreamRecorder::run() {
+                 storage();storage_time=now;
+                 if(mux && !state().storage_ready) throw std::runtime_error("Recording storage full or unavailable");
+             }
+-            if(item.kind==Item::Stop) {close();continue;}
++            if(item.kind==Item::Stop) {
++                drain_encoder();
++                if(!encoder_device_.empty())
++                    printf("DVR: Wave5 recorded %llu pictures, dropped %llu under load\n",
++                           (unsigned long long)frames,(unsigned long long)state().dropped);
++                close();continue;
++            }
+             if(item.kind==Item::Params) {
+                 // In the stream's order: the pictures queued before them are
+                 // the old sets', those after the new ones'.
+@@ -279,20 +378,27 @@ void StreamRecorder::run() {
+                 continue;
+             }
+             if(item.kind==Item::Start) {
+-                close(); frames=0;
++                if(encoder_device_.empty())close();
++                frames=0;
+                 {std::lock_guard<std::mutex> lock(mutex_);state_.error.clear();state_.frames=state_.dropped=0;}
+-                open_file(std::string());
++                if(encoder_device_.empty())open_file(std::string());
+                 {std::lock_guard<std::mutex> lock(mutex_);state_.recording=true;}
+                 continue;
+             }
+-            if(!mux) continue;
+-            put_held(item.us);
+-            held=std::move(item);
+-            have_held=true;
+-            ++file_frames;
+-            {std::lock_guard<std::mutex> lock(mutex_);state_.frames=++frames;}
++            if(item.decoded) {
++                if(state().recording)encode_picture(item);
++            } else if(mux)record_picture(std::move(item));
+         } catch(const std::exception& e) {
+-            requested_=false; close();
++            {
++                std::lock_guard<std::mutex> lock(mutex_);
++                requested_=false;
++                if(!encoder_device_.empty()) {
++                    state_.finishing=true;
++                    queue_.erase(std::remove_if(queue_.begin(),queue_.end(),
++                        [](const Item& queued){return bool(queued.decoded);}),queue_.end());
++                }
++            }
++            close();
+             // The writer's own reason (card full) when it gave one: the muxer's
+             // failure after it says less.
+             std::lock_guard<std::mutex> lock(mutex_);if(state_.error.empty())state_.error=e.what();
+diff --git a/dvr/stream_recorder.hpp b/dvr/stream_recorder.hpp
+index 8fa754f..89c8db8 100644
+--- a/dvr/stream_recorder.hpp
++++ b/dvr/stream_recorder.hpp
+@@ -2,6 +2,7 @@
+ #include "recording_target.hpp"
+ #include "telemetry_track.hpp"
+ #include "base/video_codec.hpp"
++#include "hal/picture.hpp"
+ #include <atomic>
+ #include <condition_variable>
+ #include <deque>
+@@ -10,7 +11,8 @@
+ #include <thread>
+ 
+ namespace dvr {
+-// Portable stream-only recorder. Control, muxing and storage run on workers;
++// Stream recorder. With a Wave5 node it takes decoded DMA-BUFs instead of
++// Annex-B from the radio. Encoding, muxing and storage run on workers;
+ // neither a menu key nor the radio thread waits for filesystem I/O.
+ class StreamRecorder : public RecordingTarget {
+ public:
+@@ -21,7 +23,8 @@ public:
+         uint64_t free_bytes=0;
+         bool storage_ready=false;
+     };
+-    StreamRecorder(std::string directory,VideoCodec codec,int width,int height,int fps);
++    StreamRecorder(std::string directory,VideoCodec codec,int width,int height,int fps,
++                   std::string encoder_device={});
+     ~StreamRecorder() override;
+     void toggle();
+     void stop();
+@@ -32,11 +35,13 @@ public:
+     void set_parameter_sets(const std::vector<std::vector<uint8_t>>&) override;
+     void feed(std::shared_ptr<std::vector<uint8_t>>,uint64_t us) override;
+     void feed(const bus::PictureRef&,uint64_t us) override;
++    void feed_decoded(const std::shared_ptr<DecodedUnit>&);
+ private:
+     struct Item {
+         enum Kind {Start,Stop,Params,Frame} kind=Frame;
+         std::shared_ptr<std::vector<uint8_t>> data;
+         bus::PictureRef picture;
++        std::shared_ptr<DecodedUnit> decoded;
+         std::vector<std::vector<uint8_t>> params;
+         uint64_t us=0;
+         std::shared_ptr<const media::TelemetrySample> telemetry;
+@@ -48,6 +53,7 @@ private:
+     const std::string directory_;
+     const VideoCodec codec_;
+     const int width_,height_,fps_;
++    const std::string encoder_device_;
+     std::atomic<bool> requested_{false};
+     std::atomic<uint64_t> session_{0};
+     mutable std::mutex mutex_;

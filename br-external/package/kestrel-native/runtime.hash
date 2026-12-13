@@ -2,6 +2,7 @@
 # builds them (scripts/native-runtime/Dockerfile, environment 620c142a636c):
 # board, sha256, kestrel-gnd (KESTREL_PIN), ar_libre (AR_LIBRE_VERSION).
 # kestrel-native refuses any other file, and a line whose pins are not the
-# tree's. After moving either pin, rebuild both and put their sums here.
-ascent    90d019d83bbde8169160e66afec784f12a24bbdea4966c73385697be95f962b6  e7f34c5ec9d01ba1927c13b51a2f504452d128c8  aa94f45394cc76be5fa2955f51bd003a532ac60c
-p1goggle  15e073f4b9ee014108539f37fe3e5f7ab787bcf87212a1eb922a19e5b5f13320  e7f34c5ec9d01ba1927c13b51a2f504452d128c8  aa94f45394cc76be5fa2955f51bd003a532ac60c
+# tree's. After moving either pin or changing the DVR patch, rebuild both
+# and put their sums here.
+ascent    7cdd06f0c79c4884fb2adfd29de4b4bf9d338451786cd9f09255625ce317179c  e7f34c5ec9d01ba1927c13b51a2f504452d128c8  aa94f45394cc76be5fa2955f51bd003a532ac60c
+p1goggle  da658547cdf9a17657628bb060a75c158192bedf144fcd9db834e878ab94c35c  e7f34c5ec9d01ba1927c13b51a2f504452d128c8  aa94f45394cc76be5fa2955f51bd003a532ac60c

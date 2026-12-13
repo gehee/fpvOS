@@ -3,13 +3,14 @@
 # fpvOS's own pins:
 #   scripts/native-runtime.sh ascent     # Ascent VRX, Skyzone SteadyDigital
 #   scripts/native-runtime.sh p1goggle   # BETAFPV P1 goggles
-# kestrel-gnd at KESTREL_PIN and ar_libre at AR_LIBRE_VERSION (from
-# KESTREL_SITE and AR_LIBRE_SITE, GitHub unless set), built natively for
-# AArch64 in scripts/native-runtime/Dockerfile (emulated on another host) with
-# SOURCE_DATE_EPOCH at kestrel-gnd's commit time, so the same pins give the
-# same file. kestrel-native checks it against
-# br-external/package/kestrel-native/runtime.hash; after moving a pin, run
-# this for both boards and put the sums it prints there.
+# kestrel-gnd at KESTREL_PIN with the AR9311 DVR patch, and ar_libre at
+# AR_LIBRE_VERSION (from KESTREL_SITE and AR_LIBRE_SITE, GitHub unless set).
+# The build runs in scripts/native-runtime/Dockerfile for AArch64 (emulated
+# on another host), with
+# SOURCE_DATE_EPOCH at kestrel-gnd's commit time, so the same pins and patch
+# give the same file. kestrel-native checks it against
+# br-external/package/kestrel-native/runtime.hash; after moving a pin or
+# changing the patch, run this for both boards and put the sums it prints there.
 #
 # Out: output/kestrel-runtime/runtime-<board>.squashfs (where kestrel-native
 # looks for it), and beside it runtime-<board>.pins, what it was built from.
@@ -47,6 +48,7 @@ fetch() {  # DIR SITE REV
 }
 fetch "$WORK/kestrel-gnd" "$KG_SITE" "$KG_REV"
 fetch "$WORK/ar_libre" "$AR_SITE" "$AR_REV"
+git -C "$WORK/kestrel-gnd" apply "$ROOT/scripts/native-runtime/ar9311-dvr.patch"
 KG_REV=$(git -C "$WORK/kestrel-gnd" rev-parse HEAD)
 AR_REV=$(git -C "$WORK/ar_libre" rev-parse HEAD)
 EPOCH=$(git -C "$WORK/kestrel-gnd" log -1 --format=%ct HEAD)
