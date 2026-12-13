@@ -245,6 +245,65 @@ class Nor(Base):
         self.assertEqual(self.nor('stock'), 0)
         self.assertEqual(self.flash()[TAIL:], b'\xff' * TAIL_SIZE)
 
+    def test_a_record_stocks_updater_wrote_gets_a_tail_in_its_form(self):
+        """A unit stock's own updater moved back to bank 0 (a tester's,
+        2026-12-05): record 0 in the updater's form. fpvOS takes bank 1 there
+        too, by the tail mkgptbank.py makes from that record (the Flasher
+        Companion's, likewise); updates stay on bank 1, and stock erases the
+        tail. Its entries' leftover bytes are the unit's own, like its GUIDs."""
+        upd = (BOARD_DIR / 'stock-2.1.2-gpt-primary-updater.bin').read_bytes()
+        tailu = (BOARD_DIR / 'tests/gpt-tail-updater.bin').read_bytes()
+        f = bytearray(self.stock)
+        f[0x90000:0x90000 + len(upd)] = upd
+        (self.d / 'flash').write_bytes(f)
+        self.stock = bytes(f)
+        self.assertEqual(self.nor('preflight'), 0)
+        for seed in (b'one', b'two', b'three'):
+            path, data = bundle(self.d / seed.decode(), seed=seed, release='2026.12.' + seed.decode())
+            self.assertEqual(self.nor('install', path), 0, seed)
+            flash = self.flash()
+            self.assertEqual(flash[TAIL + 0xe00:], tailu[0xe00:], "the unit's tail, in the updater's form")
+            for (name, offset, size), image in zip(BANK1, self.images(self.d / seed.decode())):
+                self.assertEqual(flash[offset:offset + len(image)], image, name)
+            self.assert_stock_untouched(flash)
+            self.assertEqual(self.nor('boot'), 0)
+            self.assertEqual((self.d / 'identity').read_text(), hashlib.sha256(data).hexdigest() + '\n')
+        self.assertEqual(self.nor('stock'), 0)
+        self.assertEqual(self.flash()[TAIL:], b'\xff' * TAIL_SIZE)
+        self.assert_stock_untouched(self.flash())
+        # Another such unit: its own GUIDs and leftover bytes, CRCs holding.
+        other = bytearray(upd)
+        other[512 + 56:512 + 72] = b'\x5a' * 16
+        for i in range(13):
+            other[1024 + i * 128 + 16:1024 + i * 128 + 32] = bytes([i + 1]) * 16
+            other[1024 + i * 128 + 124:1024 + i * 128 + 128] = bytes([0xa0 + i]) * 4
+        struct.pack_into('<I', other, 512 + 88, zlib.crc32(bytes(other[1024:1024 + 16384])))
+        other[512 + 16:512 + 20] = bytes(4)
+        struct.pack_into('<I', other, 512 + 16, zlib.crc32(bytes(other[512:512 + 92])))
+        (self.d / 'other.bin').write_bytes(other)
+        subprocess.run([sys.executable, str(BOARD_DIR / 'mkgptbank.py'), str(self.d / 'other.bin'),
+                        str(self.d / 'other-tail.bin')], check=True)
+        f = bytearray(self.stock)
+        f[0x90000:0x90000 + len(other)] = other
+        (self.d / 'flash').write_bytes(f)
+        self.stock = bytes(f)
+        path, data = bundle(self.d / 'b4', seed=b'four')
+        self.assertEqual(self.nor('install', path), 0)
+        self.assertEqual(self.flash()[TAIL + 0xe00:], (self.d / 'other-tail.bin').read_bytes()[0xe00:])
+        # Its flags not stock's (an entry's active flag cleared, CRCs holding): refused.
+        bad = bytearray(other)
+        bad[1024 + 7 * 128 + 120] = 0
+        struct.pack_into('<I', bad, 512 + 88, zlib.crc32(bytes(bad[1024:1024 + 16384])))
+        bad[512 + 16:512 + 20] = bytes(4)
+        struct.pack_into('<I', bad, 512 + 16, zlib.crc32(bytes(bad[512:512 + 92])))
+        f = bytearray(self.stock)
+        f[0x90000:0x90000 + len(bad)] = bad
+        f[TAIL:] = b'\xff' * TAIL_SIZE
+        (self.d / 'flash').write_bytes(f)
+        self.assertEqual(self.nor('preflight'), 1)
+        self.assertEqual(self.nor('install', path), 1)
+        self.assertEqual(self.flash(), bytes(f))
+
     def test_a_record_with_a_guid_its_crcs_do_not_cover_is_refused(self):
         """GUIDs may differ, but the record must be whole: a GUID changed
         without its CRCs (or a CRC changed alone) is refused, nothing written."""

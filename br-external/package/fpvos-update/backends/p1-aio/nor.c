@@ -126,6 +126,11 @@ extern const unsigned char aio_stock_record0[RECORD0_SIZE];
  * of stock 2.1.2 on bank 1 it was made from (that tester's unit's). */
 extern const unsigned char aio_gpt_head[TAIL_SIZE];
 extern const unsigned char aio_stock1_tail[TAIL_SIZE];
+/* And for a unit stock's own updater moved back to bank 0: its record 0 in
+ * the updater's form (a tester's unit's), and the tail selecting bank 1 made
+ * from it, in that form too. */
+extern const unsigned char aio_stock_record0u[RECORD0_SIZE];
+extern const unsigned char aio_gpt_tailu[TAIL_SIZE];
 
 /* Which way round the unit is, set by unit(): the bank stock runs from (-1
  * until known, and nothing is erasable until then), fpvOS's own bank, and
@@ -456,15 +461,33 @@ static int layout(void)
     return 0;
 }
 
+static uint32_t header_crc(const unsigned char *h);
+
 /* Record 0 with what differs between units zeroed: the header's CRC, disk
  * GUID and entries' CRC, and the unique GUID of each entry in use
- * (mkgptbank.py's masked()). */
-static void mask_record0(unsigned char *r)
+ * (mkgptbank.py's masked()); with `leftovers`, each such entry's last 4 bytes
+ * too, as in a record stock's updater wrote (its UPDATER_MASK). */
+static void mask_record0(unsigned char *r, int leftovers)
 {
     memset(r + R0_HDR + 16, 0, 4);
     memset(r + R0_HDR + 56, 0, 16);
     memset(r + R0_HDR + 88, 0, 4);
-    for (unsigned i = 0; i < USED_ENTRIES; i++) memset(r + R0_ENTRIES + i * 128 + 16, 0, 16);
+    for (unsigned i = 0; i < USED_ENTRIES; i++) {
+        memset(r + R0_ENTRIES + i * 128 + 16, 0, 16);
+        if (leftovers) memset(r + R0_ENTRIES + i * 128 + 124, 0, 4);
+    }
+}
+
+/* Record 0 `r` is `stock`'s, what differs between units aside, and whole. */
+static int is_record0(const unsigned char *r, const unsigned char *stock, int leftovers, unsigned char *m,
+                      unsigned char *s)
+{
+    memcpy(m, r, RECORD0_SIZE);
+    memcpy(s, stock, RECORD0_SIZE);
+    mask_record0(m, leftovers);
+    mask_record0(s, leftovers);
+    return !memcmp(m, s, RECORD0_SIZE) && header_crc(r + R0_HDR) == fpvos_get_le32(r + R0_HDR + 16) &&
+           fpvos_crc32(r + R0_ENTRIES, 128 * 128) == fpvos_get_le32(r + R0_HDR + 88);
 }
 
 /* The header's CRC-32, over its 92 bytes with the CRC field as zero. */
@@ -493,7 +516,8 @@ static void mask_tail(unsigned char *t)
  *
  * Record 0 stock 2.1.2's, GUIDs aside, and whole (both CRCs hold): stock is
  * on bank 0, fpvOS's bank is 1 and its record the tail, stock's tail with the
- * unit's GUIDs. Else the tail a bank-1 stock 2.1.2 unit's, likewise: stock is
+ * unit's GUIDs. Likewise for a record 0 stock's updater wrote, with the tail
+ * in its form and the entries' leftover bytes the unit's too. Else the tail a bank-1 stock 2.1.2 unit's, likewise: stock is
  * on bank 1, fpvOS's bank is 0 and its record the head, made the same way
  * (that unit's record 0 is erased, or fpvOS's own). Anything else is no unit
  * this knows, and nothing is erasable. */
@@ -501,16 +525,11 @@ static int unit(int fd)
 {
     unsigned char *r = malloc(RECORD0_SIZE), *m = malloc(TAIL_SIZE), *s = malloc(TAIL_SIZE), *t = malloc(TAIL_SIZE);
     int ok = r && m && s && t && !rd(fd, GPT.offset, r, RECORD0_SIZE) && !rd(fd, TAIL, t, TAIL_SIZE);
-    int bank = -1;
-    if (ok) {
-        memcpy(m, r, RECORD0_SIZE);
-        memcpy(s, aio_stock_record0, RECORD0_SIZE);
-        mask_record0(m);
-        mask_record0(s);
-        if (!memcmp(m, s, RECORD0_SIZE) && header_crc(r + R0_HDR) == fpvos_get_le32(r + R0_HDR + 16) &&
-            fpvos_crc32(r + R0_ENTRIES, 128 * 128) == fpvos_get_le32(r + R0_HDR + 88))
-            bank = 0;
-    }
+    int bank = -1, updater = 0;
+    if (ok && is_record0(r, aio_stock_record0, 0, m, s))
+        bank = 0;
+    else if (ok && is_record0(r, aio_stock_record0u, 1, m, s))
+        bank = 0, updater = 1;
     if (ok && bank < 0) {
         memcpy(m, t, TAIL_SIZE);
         memcpy(s, aio_stock1_tail, TAIL_SIZE);
@@ -521,10 +540,12 @@ static int unit(int fd)
             bank = 1;
     }
     if (bank == 0) {
-        memcpy(unit_own, aio_gpt_tail, OWN_SIZE);
+        memcpy(unit_own, updater ? aio_gpt_tailu : aio_gpt_tail, OWN_SIZE);
         memcpy(unit_own + TAIL_HDR + 56, r + R0_HDR + 56, 16);
-        for (unsigned i = 0; i < USED_ENTRIES; i++)
+        for (unsigned i = 0; i < USED_ENTRIES; i++) {
             memcpy(unit_own + RECORD_AT + i * 128 + 16, r + R0_ENTRIES + i * 128 + 16, 16);
+            if (updater) memcpy(unit_own + RECORD_AT + i * 128 + 124, r + R0_ENTRIES + i * 128 + 124, 4);
+        }
         fpvos_put_le32(unit_own + TAIL_HDR + 88, fpvos_crc32(unit_own + RECORD_AT, 128 * 128));
         fpvos_put_le32(unit_own + TAIL_HDR + 16, header_crc(unit_own + TAIL_HDR));
         own_bank = BANK1, stock_parts = BANK0;

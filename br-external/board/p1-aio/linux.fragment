@@ -20,6 +20,14 @@ CONFIG_JFFS2_FS=y
 # CONFIG_MTD_SPI_NAND is not set
 # CONFIG_MTD_UBI is not set
 # CONFIG_UBIFS_FS is not set
+# Nor the Air's flash root (its squashfs on a loop device over UBI's block
+# layer, under a RAM overlay): this root is copied to RAM and pivot_root'ed
+# (/sbin/init). Built in, they put the kernel 12.5 KB over its 3.6 MiB
+# partition; without them it has 55 KB free.
+# CONFIG_OVERLAY_FS is not set
+# CONFIG_BLK_DEV_LOOP is not set
+# CONFIG_TMPFS_XATTR is not set
+# CONFIG_TMPFS_POSIX_ACL is not set
 
 # Booted from the NOR: the SPL edits the device tree's bootargs (root= the
 # active userapp), so they must win over the Air's built-in command line.

@@ -164,5 +164,27 @@ cmp -s "$here/tests/gpt-tail-unit2.bin" "$(dd if="$r/dev/mtd0" bs=4096 skip=$((0
     echo "PASS the unit's own backup record" || { echo "FAIL backup record"; fail=1; }
 cmp -s "$unit2" "$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null > "$w/x"; echo "$w/x")" &&
     echo "PASS its record 0 untouched" || { echo "FAIL its record 0 changed"; fail=1; }
+# A unit stock's own updater moved back to bank 0 (a tester's, 2026-12-05):
+# its record 0 in the updater's form. The bundle made for it installs, with
+# its backup record in that form too; one not in that form refuses.
+echo "== a record 0 stock's updater wrote: its own bundle installs"
+upd=$here/stock-2.1.2-gpt-primary-updater.bin
+dd if="$upd" of="$r/dev/mtd4" conv=notrunc 2>/dev/null
+ff 20480 | dd of="$r/dev/mtd0" bs=4096 seek=$((0x1ffb000 / 4096)) conv=notrunc 2>/dev/null
+python3 "$here/mkgptbank.py" "$upd" "$t"
+sha256sum < "$upd" | cut -d' ' -f1 > "$u/fpvos-p1-aio-install/gpt0.sha256"
+pack "$w/upd.tar"
+good=$w/tailu.good; cp "$t" "$good"
+before=$(tailsum)
+poke "$t" "0x4e00 + 24" '\177\373'; crcs "$t"; refuses "its own LBA where the factory's record puts it"
+poke "$t" "0x4e00 + 200" '\000'; refuses "zeros after the header (the factory's form)"
+poke "$t" "0xe00 + 3 * 128 + 124" '\125'; crcs "$t"; refuses "an entry's leftover bytes not the record 0's"
+poke "$t" "0xe00 + 7 * 128 + 120" '\000'; crcs "$t"; refuses "an entry's flag changed"
+bundle=$w/upd.tar
+for m in check bank1 select; do run $m > "$w/upd-$m.log" 2>&1 || { cat "$w/upd-$m.log"; echo "FAIL $m"; fail=1; }; done
+cmp -s "$here/tests/gpt-tail-updater.bin" "$(dd if="$r/dev/mtd0" bs=4096 skip=$((0x1ffb000 / 4096)) count=5 2>/dev/null > "$w/x"; echo "$w/x")" &&
+    echo "PASS the unit's own backup record, in the updater's form" || { echo "FAIL backup record"; fail=1; }
+cmp -s "$upd" "$(dd if="$r/dev/mtd4" bs=512 count=34 2>/dev/null > "$w/x"; echo "$w/x")" &&
+    echo "PASS its record 0 untouched" || { echo "FAIL its record 0 changed"; fail=1; }
 bundle=
 exit $fail

@@ -232,6 +232,26 @@ nothing bank-specific in it.
   (2026-12-04). Its active U-Boot is `uboot1`, which the Companion's loader
   check had not seen before.
 
+### A record 0 written by stock's updater
+
+That bank-1 record is what stock's own updater writes when it moves stock to
+the other bank; it erases the record it leaves. Updated again, a unit runs
+stock from bank 0 once more, by a record 0 in the same form (a tester's,
+2026-12-05, `stock-2.1.2-gpt-primary-updater.bin`): bank 0 active, the
+entries' flags and leftover bytes, `my_lba` 1 with the alternate LBA 0xffff,
+0xff after the header, and a protective MBR that size. The P1 maintenance
+tool writes the factory's record 0 back.
+
+Such a unit is a bank-0 unit like the others: fpvOS takes bank 1, and its
+record 1 is the record 0 with the active bit moved, generation 2, in the
+updater's form (LBA 0xffff, entries at 0xffdf, 0xff after the header), with
+the unit's GUIDs and leftover bytes (`tests/gpt-tail-updater.bin`, from
+`mkgptbank.py`). It differs from stock's own bank-1 record exactly as fpvOS's
+bank-0 record differs from that unit's record 1: `env` and `uboot` stay on
+the bank stock was on, and so do the entries' flags. `install.sh`, `nor.c`
+and the Companion take either form of record 0; back to stock erases the
+flash's last 64 KiB. Simulated only (`tests/install-sim.sh`, `test_p1_aio.py`).
+
 ## Updates from the web flasher
 
 The build also makes `fpvos-p1-aio-<version>.fwu` (board `P1AI`, 0x50314149:
