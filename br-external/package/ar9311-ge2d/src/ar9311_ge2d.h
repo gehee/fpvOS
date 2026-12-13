@@ -41,9 +41,9 @@ struct ar_ge2d_caps {
 	__u32 max_height;
 	__u32 max_overlays;
 };
-/* Synchronous. Caller owns all buffers exclusively until return; source video
- * and HUD must remain immutable, output must not alias any input. Publish the
- * output to an encoder only after success. No raw addresses/commands accepted.
+/* Synchronous. Source video and HUD must remain immutable until return; other
+ * readers such as scanout may read them concurrently. The output is exclusive
+ * and must not alias any input. Publish it only after success.
  * On EIO/ETIMEDOUT the engine is disabled and its buffers retained until reboot.
  */
 #define AR_GE2D_GET_CAPS _IOR('G', 0x40, struct ar_ge2d_caps)

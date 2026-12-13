@@ -236,6 +236,10 @@
 	firmware-name = "artosyn/p1-goggle-chagall.bin";
 };
 
+&ge2d {
+	status = "okay";
+};
+
 &mmc_clocks {
 	status = "okay";
 	artosyn,clock-config = <0x87 2>, <0x80 0>;

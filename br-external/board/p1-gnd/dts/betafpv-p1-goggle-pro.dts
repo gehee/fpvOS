@@ -248,6 +248,10 @@
 	};
 };
 
+&ge2d {
+	status = "okay";
+};
+
 &vpu {
 	status = "okay";
 	artosyn,enable-encoder;
