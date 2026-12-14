@@ -4,4 +4,6 @@ config=draco/runtime.json
 calibration_base=/lib/firmware/draco/bb_config_gnd.json
 calibration_factory=/factory/ar8030_pwr.json
 calibration_mount=/factory
-# Missing calibration leaves the radio stopped; UI and recovery remain usable.
+# Stock Draco skips the factory merge when the file is absent.
+# Existing invalid calibration and mount errors still stop startup.
+calibration_optional=1

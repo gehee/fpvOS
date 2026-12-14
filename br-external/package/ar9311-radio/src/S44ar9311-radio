@@ -16,10 +16,21 @@ calibration_base=
 calibration_factory=
 calibration_mount=
 calibration_fallback_power=
+calibration_optional=
 [ ! -r /etc/default/ar9311-radio ] || . /etc/default/ar9311-radio
 mmc=/sys/bus/platform/drivers/dwmmc_artosyn
 host=1b00000.mmc
 pwrseq=/sys/bus/platform/drivers/ar9311-radio-pwrseq
+prepare_calibration() {
+	input="$calibration_factory"
+	# Only boards whose vendor startup permits an absent factory file opt in.
+	# Broken symlinks and malformed existing files must still fail validation.
+	if [ "$calibration_optional" = 1 ] && [ ! -e "$input" ] && [ ! -L "$input" ]; then
+		echo "Radio: factory calibration absent; using board base configuration" >&2
+		input="$calibration_base"
+	fi
+	/usr/libexec/radio-calibrate "$calibration_base" "$input" /run/ar9311-radio/config.json
+}
 wait_ready() {
 	i=0
 	while [ "$i" -lt 200 ]; do
@@ -69,8 +80,7 @@ case "$1" in
 					$2 == point && $4 ~ /(^|,)ro(,|$)/ { found = 1 }
 					END { exit !found }
 				' /proc/mounts &&
-				/usr/libexec/radio-calibrate "$calibration_base" "$calibration_factory" \
-					/run/ar9311-radio/config.json; }; then
+				prepare_calibration; }; then
 				[ -n "$calibration_fallback_power" ] || {
 					echo "Radio: read-only factory calibration unavailable; leaving radio stopped" >&2
 					exit 1
