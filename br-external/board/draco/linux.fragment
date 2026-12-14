@@ -1,7 +1,9 @@
-# Draco uses parallel RGB, not the P1 DSI display path.
+# Draco uses the LT9611 HDMI bridge on the DSI output (not the P1's parallel RGB path).
 CONFIG_DRM=y
 CONFIG_DRM_ARTOSYN=y
-CONFIG_DRM_ITE_IT66121=y
+CONFIG_DRM_LONTIUM_LT9611=y
+CONFIG_MFD_SYSCON=y
+CONFIG_RESET_CONTROLLER=y
 CONFIG_DRM_DISPLAY_CONNECTOR=y
 CONFIG_I2C_CHARDEV=y
 # CONFIG_DRM_FBDEV_EMULATION is not set

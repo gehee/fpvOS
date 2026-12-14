@@ -9,7 +9,7 @@ images=$1
 
 # Refuse a headless recovery configuration as the installed display kernel.
 kconfig="$BUILD_DIR/linux-custom/.config"
-for sym in CONFIG_DRM CONFIG_DRM_ARTOSYN CONFIG_DRM_ITE_IT66121; do
+for sym in CONFIG_DRM CONFIG_DRM_ARTOSYN CONFIG_DRM_LONTIUM_LT9611 CONFIG_DRM_DISPLAY_CONNECTOR CONFIG_MFD_SYSCON CONFIG_RESET_CONTROLLER; do
     grep -qx "$sym=y" "$kconfig" || {
         echo "installed kernel lacks $sym=y ($kconfig): refusing to package the .fwu;" \
              "reconfigure with ./build.sh draco kernel" >&2
