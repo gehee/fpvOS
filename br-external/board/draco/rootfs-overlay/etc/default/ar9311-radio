@@ -1,9 +1,13 @@
-# Exact Draco B07 radio; never inherit P1 RF pin/power settings.
-firmware=draco/bb_demo_gnd.img
-config=draco/runtime.json
-calibration_base=/lib/firmware/draco/bb_config_gnd.json
-calibration_factory=/factory/ar8030_pwr.json
-calibration_mount=/factory
-# Stock Draco skips the factory merge when the file is absent.
-# Existing invalid calibration and mount errors still stop startup.
-calibration_optional=1
+# One Open8030 image and calibration base for the Draco B07 ground unit, as
+# on every other fpvOS ground: the stock B07 radio image never answers the
+# host's link hello over SDIO, so Open8030 is the radio firmware (a
+# c401_pro-generation profile, with Draco's own stock 2 W power calibration
+# merged in from hardware/draco.json at build time). No factory calibration
+# file exists to merge, so the merged open8030.json is loaded directly.
+firmware=open8030.img
+config=open8030.json
+calibration_base=
+calibration_factory=
+calibration_mount=
+calibration_fallback_power=
+calibration_optional=
