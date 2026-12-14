@@ -11,6 +11,7 @@ import select
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import tty
 import unittest
@@ -33,13 +34,14 @@ def compile_framework(destination):
         if name == 'verify':
             files.append(str(BACKEND / 'images.c'))
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
-                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
+                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', f'-DCONFIG_DIR="{destination / "config"}"', '-DCONFIG_WAIT_MS=800', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
 
 
 def compile_receiver(destination, name, *flags, sources=()):
     """A receiver built as compile_framework's, with test-only FLAGS and SOURCES."""
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
                     f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"',
+                    f'-DCONFIG_DIR="{destination / "config"}"', '-DCONFIG_WAIT_MS=800',
                     *flags, '-I'+str(SRC), str(SRC / 'receiver.c'), str(destination / 'profile.c'),
                     *map(str, sources), '-o', str(destination / name)], check=True)
     return destination / name
@@ -320,6 +322,55 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         out = subprocess.run(['sh', '-c', '. "$1"; echo "$ZONE $COUNTRY"', 'sh', str(kept)],
                              capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(out, 'Europe/Paris FR')
+
+    def test_config_carried_to_the_receiver_app(self):
+        """GET_CONFIG (203) and SET_CONFIG (204), the Flasher's HUD page: the
+        receiver app's published settings read back as they are; a change
+        passed on to it in CONFIG_DIR/set and its answer returned; refused
+        without the app, with bytes that are not text, or unanswered."""
+        config = self.bin / 'config'
+        config.mkdir(exist_ok=True)
+        for name in ('current', 'set', 'result'):
+            (config / name).unlink(missing_ok=True)
+        with self.assertRaisesRegex(ValueError, 'receiver app is not running'):
+            self.client.ack(204, b'canopy_left_big: speed\n')
+        with self.assertRaises(ValueError):
+            self.client.ack(203)
+        current = 'format: 1\ncanopy_left_big: voltage\nfields.figure: voltage,speed\n'
+        (config / 'current').write_text(current)
+        body = self.client.exchange(203)
+        self.assertEqual(struct.unpack_from('<i', body)[0], 0)
+        self.assertEqual(body[4:].decode(), current)
+
+        def app(answer):
+            """The receiver app: takes the request, answers it."""
+            def run():
+                for _ in range(100):
+                    if (config / 'set').exists():
+                        taken.append((config / 'set').read_text())
+                        (config / 'set').unlink()
+                        (config / 'result').write_text(answer + '\n')
+                        return
+                    time.sleep(0.01)
+            taken = []
+            thread = threading.Thread(target=run)
+            thread.start()
+            return thread, taken
+        thread, taken = app('ok')
+        self.client.ack(204, b'canopy_left_big: speed\n')
+        thread.join()
+        self.assertEqual(taken, ['canopy_left_big: speed\n'])
+        self.assertFalse((config / 'result').exists())
+        thread, taken = app('error: canopy_left_big does not take cell')
+        with self.assertRaisesRegex(ValueError, 'canopy_left_big does not take cell'):
+            self.client.ack(204, b'canopy_left_big: cell\n')
+        thread.join()
+        for bad in (b'canopy_left_big: speed\x00', b'canopy_left_big: \xff', b'a\x1b[2J', b''):
+            with self.assertRaisesRegex(ValueError, 'invalid settings'):
+                self.client.ack(204, bad)
+        with self.assertRaisesRegex(ValueError, 'did not answer'):
+            self.client.ack(204, b'canopy_left_big: speed\n')
+        self.assertFalse((config / 'set').exists())
 
     def test_time_set_from_the_flasher(self):
         """SET_TIME (201): the computer's clock in milliseconds; a unit with no

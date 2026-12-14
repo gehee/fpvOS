@@ -52,6 +52,17 @@
 #ifndef RTC_DEVICE
 #define RTC_DEVICE "/dev/rtc0"
 #endif
+/* GET_CONFIG and SET_CONFIG's meeting place with the receiver app
+ * (kestrel-gnd's ui/remote_config.hpp): it publishes "current", takes "set"
+ * and answers in "result". A test build puts it elsewhere. */
+#ifndef CONFIG_DIR
+#define CONFIG_DIR "/run/kestrel-config"
+#endif
+/* How long SET_CONFIG waits for the app's answer (it looks every 250 ms). */
+#ifndef CONFIG_WAIT_MS
+#define CONFIG_WAIT_MS 3000
+#endif
+#define CONFIG_MAX 4000   /* a reply, status included, within a host's 4 KiB */
 /* An upload with no data for this long is abandoned: the host went away
  * between chunks, and a stale transfer must not refuse clean, reboot and the
  * USB modes until a power cycle. */
@@ -787,6 +798,64 @@ static int stock_root_reply(const unsigned char *h)
 	return reply(h, body, sizeof(body));
 }
 
+/* GET_CONFIG (203): the settings the configurator may change, as the receiver
+ * app published them ("key: value" lines, text after the status). Read as it
+ * is: the app checks what is set, this only carries it. */
+static int get_config(const unsigned char *h)
+{
+	static unsigned char body[4 + CONFIG_MAX];
+	FILE *f = fopen(CONFIG_DIR "/current", "re");
+	if (!f)
+		return ack(h, -1, "settings not available: the receiver app is not running");
+	size_t n = fread(body + 4, 1, CONFIG_MAX, f);
+	int too_long = fgetc(f) != EOF;
+	fclose(f);
+	if (too_long || !n)
+		return ack(h, -1, "settings not readable");
+	fpvos_put_le32(body, 0);
+	return reply(h, body, 4 + (uint32_t)n);
+}
+
+/* SET_CONFIG (204): "key: value" lines for the receiver app, which applies them
+ * whole or not at all and says why. Only printable ASCII and line breaks are
+ * passed on; nothing in it is interpreted here. Waits for the app's answer. */
+static int set_config(const unsigned char *h, uint32_t n)
+{
+	if (!n || n > CONFIG_MAX)
+		return ack(h, -1, "invalid settings");
+	for (uint32_t i = 0; i < n; i++)
+		if (payload[i] != '\n' && payload[i] != '\t' && (payload[i] < 0x20 || payload[i] > 0x7e))
+			return ack(h, -1, "invalid settings");
+	if (access(CONFIG_DIR "/current", F_OK))
+		return ack(h, -1, "settings not available: the receiver app is not running");
+	unlink(CONFIG_DIR "/result");
+	FILE *f = fopen(CONFIG_DIR "/set.new", "we");
+	if (!f)
+		return ack(h, -1, "settings not passed on");
+	int bad = fwrite(payload, 1, n, f) != n || fflush(f);
+	if (fclose(f) || bad || rename(CONFIG_DIR "/set.new", CONFIG_DIR "/set")) {
+		unlink(CONFIG_DIR "/set.new");
+		return ack(h, -1, "settings not passed on");
+	}
+	char answer[128] = {0};
+	for (long long until = now() + CONFIG_WAIT_MS; now() < until;) {
+		usleep(50000);
+		f = fopen(CONFIG_DIR "/result", "re");
+		if (!f)
+			continue;
+		if (!fgets(answer, sizeof(answer), f))
+			answer[0] = 0;
+		fclose(f);
+		unlink(CONFIG_DIR "/result");
+		answer[strcspn(answer, "\r\n")] = 0;
+		if (!strcmp(answer, "ok"))
+			return ack(h, 0, "OK");
+		return ack(h, -1, !strncmp(answer, "error: ", 7) ? answer + 7 : "settings refused");
+	}
+	unlink(CONFIG_DIR "/set");
+	return ack(h, -1, "the receiver app did not answer");
+}
+
 /* The next request's header, waited for half a second: 1 with it in H, 0 not
  * yet, -1 the port is gone. Bytes that cannot start a frame are dropped where
  * they are, so they neither end the receiver nor swallow the request behind
@@ -981,6 +1050,10 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 			return ack(h, -1, "transfer active");
 		return set_time(h, n);
 	}
+	if (cmd == 0xcb && !n)
+		return get_config(h);
+	if (cmd == 0xcc)
+		return set_config(h, n);
 	if (cmd == 3 && (named(n, "normal") || named(n, "bridge")))
 		return usb_mode(h, (const char *)payload);
 	if (cmd == 3 && named(n, "update")) {
