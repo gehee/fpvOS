@@ -55,6 +55,8 @@ ifeq ($(BR2_PACKAGE_KESTREL_AIR_AR9311),y)
 define KESTREL_AIR_INSTALL_LAUNCHER
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-run $(TARGET_DIR)/usr/bin/kestrel-air-run
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-camera-load $(TARGET_DIR)/usr/bin/ar9311-camera-load
+	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-camera-unload $(TARGET_DIR)/usr/bin/ar9311-camera-unload
+	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/ar9311-thermal-hold $(TARGET_DIR)/usr/bin/ar9311-thermal-hold
 	$(INSTALL) -D -m 0644 $(KESTREL_AIR_PKGDIR)/ar9311-camera-env $(TARGET_DIR)/usr/lib/ar9311-camera-env
 	$(INSTALL) -D -m 0755 $(@D)/kestrel-air-supervise $(TARGET_DIR)/usr/sbin/kestrel-air-supervise
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/S60kestrel-air $(TARGET_DIR)/etc/init.d/S60kestrel-air

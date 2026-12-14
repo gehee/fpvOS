@@ -1,0 +1,14 @@
+#!/bin/sh
+# Heat protection (kestrel-air's platform_camera_power_off): the camera
+# drivers unloaded - the encoder, the capture chain and the sensor - and with
+# them their clocks and the sensor's master clock. Nothing may hold them open:
+# kestrel-air has destroyed its encoder and paused the AE/AWB services first.
+# ar9311-camera-load (kestrel-air's next camera_pipeline_create) loads them
+# again. Measured on a P1 Air: about 60 mA less from the 5 V supply.
+set -eu
+. /usr/lib/ar9311-camera-env
+: "${SENSOR_MODULE:?}"
+# Users first: the encoder imports ar-cvisp's buffers.
+for m in wave5 ar-cvisp ar-isp ar-vif ar-csi2 "$SENSOR_MODULE"; do
+    [ ! -d "/sys/module/$(echo "$m" | tr - _)" ] || modprobe -r "$m"
+done

@@ -29,7 +29,9 @@ wait_ready() {
 	done
 	return 1
 }
-reset_chip() {
+# The chip held in reset: the host and arlink.ko gone, the sequencer bound
+# again (its probe asserts reset, released only when the host powers the card).
+hold_chip() {
 	dev=
 	for d in "$pwrseq"/*; do
 		[ -L "$d" ] && [ -e "$d/driver" ] && dev=${d##*/}
@@ -37,8 +39,9 @@ reset_chip() {
 	[ -n "$dev" ] || { echo "Radio: no radio power sequencer bound; cannot reset the chip" >&2; return 1; }
 	[ ! -e "$mmc/$host" ] || echo "$host" > "$mmc/unbind" || return 1
 	! grep -q '^arlink ' /proc/modules || rmmod arlink || return 1
-	echo "$dev" > "$pwrseq/unbind" && echo "$dev" > "$pwrseq/bind" && echo "$host" > "$mmc/bind"
+	echo "$dev" > "$pwrseq/unbind" && echo "$dev" > "$pwrseq/bind"
 }
+reset_chip() { hold_chip && echo "$host" > "$mmc/bind"; }
 load() { modprobe arlink fw_name="$firmware" cfg_name="$config"; }
 retry() {
 	echo "Radio: no /dev/arlink0: resetting the chip and loading it again" >&2
@@ -102,5 +105,16 @@ case "$1" in
 		retry
 		;;
 	stop) : ;; # Closing the client stops/deinitializes the radio.
-	*) echo "Usage: $0 {start|stop}" >&2; exit 1 ;;
+	# Heat protection (kestrel-air's ar9311-thermal-hold): the chip held in
+	# reset - the board has no switch for its supply - and loaded again. Never
+	# with a client on /dev/arlink0. Measured on a P1 Air: 50-60 mA less.
+	off)
+		hold_chip || exit 1
+		echo "Radio: held in reset"
+		;;
+	on)
+		reset_chip && load && wait_ready || { echo "Radio: SDIO firmware startup failed after the hold" >&2; exit 1; }
+		echo "Radio: /dev/arlink0 ready after the hold; client may start the radio"
+		;;
+	*) echo "Usage: $0 {start|stop|off|on}" >&2; exit 1 ;;
 esac
