@@ -4,6 +4,8 @@
  * Never interpret host-supplied paths or commands.
  */
 #define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64   /* DVR_READ: recordings past 2 GiB on 32-bit units */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -56,6 +58,16 @@
 #ifndef TRANSFER_IDLE_SECONDS
 #define TRANSFER_IDLE_SECONDS 60
 #endif
+/* DVR_LIST and DVR_READ's folder: kestrel-gnd's dvr_dir setting, read from
+ * its settings file as it reads it, /media/dvr unless set. A test build names
+ * another file, and with DVR_ANY_FOLDER takes a folder that is not a mount. */
+#ifndef KESTREL_SETTINGS
+#define KESTREL_SETTINGS "/etc/kestrel/kestrel-gnd.yaml"
+#endif
+#define DVR_DEFAULT "/media/dvr"
+#define DVR_LIST_MAX (60U * 1024)   /* bytes of lines in a DVR_LIST reply */
+#define DVR_READ_MAX (256U * 1024)  /* bytes a DVR_READ returns at most */
+#define DVR_NAME_MAX 128
 /* fpvos-usb (fpvOS_usb) keeps the USB mode here: normal or bridge. */
 #ifndef USB_MODE_FILE
 #define USB_MODE_FILE "/run/fpvos-usb/mode"
@@ -553,6 +565,204 @@ static int set_time(const unsigned char *h, uint32_t n)
 		   : ack(h, 0, "set, and kept by the battery clock");
 }
 
+/* The fpvOS Companion's DVR view reads the receiver's recordings card with
+ * DVR_LIST and DVR_READ: read-only, and only the recordings kestrel-gnd
+ * writes, by name, in its one folder. A name is a file of that folder, never
+ * a path: 1 to 128 bytes ending in .mp4 or .mp4.telemetry.jsonl, not starting
+ * with "." (so never ".."), with no "/", "\" or control characters. */
+static int dvr_name(const char *name, size_t n)
+{
+	static const char *const ends[] = {".mp4", ".mp4.telemetry.jsonl"};
+	if (!n || n > DVR_NAME_MAX || name[0] == '.')
+		return 0;
+	for (size_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)name[i];
+		if (c < 0x20 || c == 0x7f || c == '/' || c == '\\')
+			return 0;
+	}
+	for (unsigned i = 0; i < 2; i++) {
+		size_t k = strlen(ends[i]);
+		if (n > k && !memcmp(name + n - k, ends[i], k))
+			return 1;
+	}
+	return 0;
+}
+
+/* The DVR folder, opened: -1 when there is no card. kestrel-gnd's settings are
+ * "key: value" lines (the last one of a key counts, "#" starts a comment
+ * line); a folder that is not a mounted filesystem of its own is no card, as
+ * kestrel-gnd judges it before it records (S35dvrpart makes the mount point
+ * whether or not the card mounts). */
+static int dvr_open(void)
+{
+	char dir[256] = DVR_DEFAULT, line[512];
+	FILE *f = fopen(KESTREL_SETTINGS, "re");
+	while (f && fgets(line, sizeof(line), f)) {
+		char *key = line + strspn(line, " \t"), *colon = strchr(key, ':');
+		if (*key == '#' || !colon)
+			continue;
+		char *end = colon;
+		while (end > key && (end[-1] == ' ' || end[-1] == '\t'))
+			end--;
+		if (end - key != 7 || memcmp(key, "dvr_dir", 7))
+			continue;
+		char *value = colon + 1 + strspn(colon + 1, " \t");
+		size_t n = strcspn(value, "\r\n");
+		while (n && (value[n - 1] == ' ' || value[n - 1] == '\t'))
+			n--;
+		if (n < sizeof(dir))
+			snprintf(dir, sizeof(dir), "%.*s", (int)n, value);
+		else
+			dir[0] = 0;
+	}
+	if (f)
+		fclose(f);
+	if (dir[0] != '/')
+		return -1;
+	int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	struct stat st, parent;
+	if (fd < 0 || fstat(fd, &st) || fstatat(fd, "..", &parent, 0)) {
+		if (fd >= 0)
+			close(fd);
+		return -1;
+	}
+#ifndef DVR_ANY_FOLDER
+	if (st.st_dev == parent.st_dev) {
+		close(fd);
+		return -1;
+	}
+#endif
+	return fd;
+}
+
+struct dvr_file {
+	char name[DVR_NAME_MAX + 1];
+	unsigned long long bytes;
+	long long mtime;
+};
+static int dvr_newer(const void *a, const void *b)
+{
+	const struct dvr_file *x = a, *y = b;
+	if (x->mtime != y->mtime)
+		return x->mtime < y->mtime ? 1 : -1;
+	return -strcmp(x->name, y->name);
+}
+
+/* DVR_LIST (205): the recordings on the card, newest first (same time: name
+ * descending), one "name\tbytes\tmtime\n" line each (mtime in seconds since
+ * 1970 UTC) after the status: only regular files with a name as dvr_name
+ * takes. At most DVR_LIST_MAX bytes of lines: a line that does not fit is
+ * left out, and a last line "more\tN" counts those. No card: -1, "no DVR
+ * card". */
+static int dvr_list(const unsigned char *h)
+{
+	int fd = dvr_open();
+	DIR *d = fd < 0 ? NULL : fdopendir(fd);
+	if (!d) {
+		if (fd >= 0)
+			close(fd);
+		return ack(h, -1, "no DVR card");
+	}
+	struct dvr_file *files = NULL;
+	size_t count = 0, room = 0;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		struct stat st;
+		size_t n = strlen(e->d_name);
+		if (!dvr_name(e->d_name, n) ||
+		    fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode))
+			continue;
+		if (count == room) {
+			struct dvr_file *more = realloc(files, (room = room ? room * 2 : 64) * sizeof(*files));
+			if (!more) {
+				free(files);
+				closedir(d);
+				return ack(h, -1, "DVR card not readable");
+			}
+			files = more;
+		}
+		memcpy(files[count].name, e->d_name, n + 1);
+		files[count].bytes = (unsigned long long)st.st_size;
+		files[count++].mtime = (long long)st.st_mtime;
+	}
+	closedir(d);
+	if (count)
+		qsort(files, count, sizeof(*files), dvr_newer);
+	/* The reply is built where the request was: the payload buffer, far
+	 * larger than any list. */
+	uint32_t used = 0, left_out = 0;
+	for (size_t i = 0; i < count; i++) {
+		char line[DVR_NAME_MAX + 48];
+		int k = snprintf(line, sizeof(line), "%s\t%llu\t%lld\n", files[i].name, files[i].bytes, files[i].mtime);
+		if (used + (uint32_t)k > DVR_LIST_MAX) {
+			left_out++;
+			continue;
+		}
+		memcpy(payload + 4 + used, line, (size_t)k);
+		used += (uint32_t)k;
+	}
+	free(files);
+	if (left_out)
+		used += (uint32_t)snprintf((char *)payload + 4 + used, 32, "more\t%u\n", left_out);
+	fpvos_put_le32(payload, 0);
+	return reply(h, payload, 4 + used);
+}
+
+/* DVR_READ (206): payload u64 offset, u32 length (1 to DVR_READ_MAX), then a
+ * name DVR_LIST would list, NUL-terminated. Reply: status 0, then the file's
+ * bytes from offset: length of them, fewer at its end, none past it. A request
+ * not shaped so or a bad length: -1, "invalid read"; a name not as dvr_name
+ * takes, or no such regular file: -1, "no such recording". */
+static int dvr_read(const unsigned char *h, uint32_t n)
+{
+	if (n < 14 || payload[n - 1])
+		return ack(h, -1, "invalid read");
+	uint64_t offset = (uint64_t)fpvos_get_le32(payload) | (uint64_t)fpvos_get_le32(payload + 4) << 32;
+	uint32_t length = fpvos_get_le32(payload + 8);
+	size_t name_length = n - 13;
+	char name[DVR_NAME_MAX + 1];
+	if (name_length > DVR_NAME_MAX || memchr(payload + 12, 0, name_length) ||
+	    !dvr_name((const char *)payload + 12, name_length))
+		return ack(h, -1, "no such recording");
+	memcpy(name, payload + 12, name_length + 1);
+	if (!length || length > DVR_READ_MAX)
+		return ack(h, -1, "invalid read");
+	int dir = dvr_open();
+	if (dir < 0)
+		return ack(h, -1, "no DVR card");
+	/* O_NONBLOCK: a FIFO by that name must not hold the open. */
+	int fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	close(dir);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+		if (fd >= 0)
+			close(fd);
+		return ack(h, -1, "no such recording");
+	}
+	/* The bytes go after the status in the payload buffer (CHUNK, 1 MiB),
+	 * the request being taken apart already. */
+	uint32_t got = 0;
+	if (offset < (uint64_t)st.st_size) {
+		uint64_t left = (uint64_t)st.st_size - offset;
+		uint32_t want = left < length ? (uint32_t)left : length;
+		while (got < want) {
+			ssize_t k = pread(fd, payload + 4 + got, want - got, (off_t)(offset + got));
+			if (k < 0 && errno == EINTR)
+				continue;
+			if (k < 0) {
+				close(fd);
+				return ack(h, -1, "recording not readable");
+			}
+			if (!k)
+				break;   /* shorter now than when it was looked at */
+			got += (uint32_t)k;
+		}
+	}
+	close(fd);
+	fpvos_put_le32(payload, 0);
+	return reply(h, payload, 4 + got);
+}
+
 /* STOCK_ROOT (202): the SHA-256 of the stock system the unit keeps (the
  * Gnd485's stock bank), as 64 hex characters after the status, for the Flasher
  * to pick the Caddx image whose kernel and device tree go with it. A board
@@ -760,6 +970,11 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		if (file >= 0)
 			return ack(h, -1, "transfer active");
 		return stock_root_reply(h);
+	}
+	if ((cmd == 0xcd && !n) || cmd == 0xce) {
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		return cmd == 0xcd ? dvr_list(h) : dvr_read(h, n);
 	}
 	if (cmd == 0xc9) {
 		if (file >= 0)

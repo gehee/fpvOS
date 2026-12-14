@@ -47,7 +47,8 @@ class Client:
             result.extend(data)
         return result
 
-    def exchange(self, command, data=b''):
+    def exchange(self, command, data=b'', limit=4096):
+        """One request and its reply's body (LIMIT: the largest reply taken)."""
         sequence = self.sequence
         self.sequence += 1
         request = packet(command, data, sequence)
@@ -64,7 +65,7 @@ class Client:
         header = self.exact(36, deadline)
         fields = HEADER.unpack(header)
         if (fields[:3] != (0x4152544f, 0xcdc, 2) or fields[5] != command or
-                fields[6] != 2 or fields[9] != sequence or fields[8] > 4096):
+                fields[6] != 2 or fields[9] != sequence or fields[8] > limit):
             raise ValueError('invalid/mismatched response header')
         body = self.exact(fields[8], deadline)
         blank = bytearray(header)

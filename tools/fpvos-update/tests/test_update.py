@@ -84,7 +84,7 @@ class Tests(unittest.TestCase):
         compile_framework(cls.bin)
 
     VARIANTS = dict(idle=(['-DTRANSFER_IDLE_SECONDS=1'], False), gap=(['-DREFRESH_GAP_US=300000'], False),
-                    hook=([], True))
+                    hook=([], True), dvr=(['-DDVR_ANY_FOLDER', '-DKESTREL_SETTINGS="{bin}/kestrel-gnd.yaml"'], False))
 
     def variant(self, name):
         """A test build of the receiver (built once, beside the class's own)."""
@@ -95,7 +95,7 @@ class Tests(unittest.TestCase):
             if hook:
                 sources.append(self.bin / 'hook.c')
                 sources[0].write_text(DESTINATION_HOOK)
-            compile_receiver(self.bin, path.name, *flags, sources=sources)
+            compile_receiver(self.bin, path.name, *(f.replace('{bin}', str(self.bin)) for f in flags), sources=sources)
         return path
 
     def restart(self, variant=None):
@@ -802,6 +802,99 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         struct.pack_into('<I', changed, 508, zlib.crc32(changed[:512]))
         self.assertNotEqual(self.verify_package(changed), 0)
 
+
+    def dvr_card(self):
+        """A DVR card for DVR_LIST and DVR_READ: the dvr test build (any folder
+        will do, the settings beside it) restarted on a folder of recordings,
+        named by dvr_dir in kestrel-gnd's settings as kestrel-gnd reads them."""
+        card = self.dir / 'dvr'
+        card.mkdir()
+        (self.bin / 'kestrel-gnd.yaml').write_text(
+            f'# kestrel-gnd\ndvr_dir: /elsewhere\n  dvr_dir :  {card}  \r\nfps: 60\n')
+        self.addCleanup((self.bin / 'kestrel-gnd.yaml').unlink)
+        self.restart('dvr')
+        return card
+
+    def dvr_read(self, name, offset, length, limit=4 + 256 * 1024):
+        body = self.client.exchange(0xce, struct.pack('<QI', offset, length) + name + b'\0', limit=limit)
+        status = struct.unpack_from('<i', body)[0]
+        if status:
+            raise ValueError(body[4:].split(b'\0')[0].decode())
+        return bytes(body[4:])
+
+    def test_dvr_list_and_read_the_recordings(self):
+        """DVR_LIST (205) and DVR_READ (206), the Companion's DVR view: the
+        recordings in kestrel-gnd's dvr_dir, newest first, and their bytes;
+        nothing else there, nothing outside it, nothing during a transfer."""
+        with self.assertRaisesRegex(ValueError, 'no DVR card'):
+            self.client.ack(0xcd)   # /media/dvr, not a mounted card here
+        card = self.dvr_card()
+        self.assertEqual(self.client.exchange(0xcd), b'\0\0\0\0')
+        video = os.urandom(300 * 1024 + 7)
+        files = {'fpvOS_20261214_101500.mp4': (video, 1765707300),
+                 'fpvOS_20261214_101500.mp4.telemetry.jsonl': (b'{"t":0}\n', 1765707300),
+                 'fpvOS_20261214_120000.mp4': (b'later', 1765713600),
+                 'x' * 124 + '.mp4': (b'', 1000),
+                 '.fpvOS_hidden.mp4': (b'h', 2000), 'notes.txt': (b'n', 2000),
+                 'x' * 125 + '.mp4': (b'', 2000), 'bad\nname.mp4': (b'', 2000)}
+        for name, (data, mtime) in files.items():
+            (card / name).write_bytes(data)
+            os.utime(card / name, (mtime, mtime))
+        (card / 'folder.mp4').mkdir()
+        (card / 'link.mp4').symlink_to(card / 'fpvOS_20261214_120000.mp4')
+        (card / 'outside.mp4').symlink_to(self.dir / 'helper')
+        os.mkfifo(card / 'pipe.mp4')
+        body = self.client.exchange(0xcd)
+        self.assertEqual(struct.unpack_from('<i', body)[0], 0)
+        self.assertEqual(body[4:].decode(),
+                         'fpvOS_20261214_120000.mp4\t5\t1765713600\n'
+                         f'fpvOS_20261214_101500.mp4.telemetry.jsonl\t8\t1765707300\n'
+                         f'fpvOS_20261214_101500.mp4\t{len(video)}\t1765707300\n'
+                         f'{"x" * 124}.mp4\t0\t1000\n')
+
+        name = b'fpvOS_20261214_101500.mp4'
+        self.assertEqual(self.dvr_read(name, 0, 256 * 1024), video[:256 * 1024])
+        self.assertEqual(self.dvr_read(name, 256 * 1024, 256 * 1024), video[256 * 1024:])
+        self.assertEqual(self.dvr_read(name, 1000, 10), video[1000:1010])
+        self.assertEqual(self.dvr_read(name, len(video), 10), b'')
+        self.assertEqual(self.dvr_read(name, 1 << 40, 10), b'')
+        self.assertEqual(self.dvr_read(name + b'.telemetry.jsonl', 0, 100), b'{"t":0}\n')
+        for length in (0, 256 * 1024 + 1):
+            with self.assertRaisesRegex(ValueError, 'invalid read'):
+                self.dvr_read(name, 0, length)
+        for bad in (b'../dvr/' + name, b'dvr/' + name, b'..', b'.fpvOS_hidden.mp4', b'notes.txt',
+                    b'missing.mp4', b'link.mp4', b'outside.mp4', b'folder.mp4', b'pipe.mp4',
+                    b'x' * 125 + b'.mp4', b'bad\nname.mp4', b'a\0b.mp4', b''):
+            with self.assertRaisesRegex(ValueError, 'no such recording|invalid read'):
+                self.dvr_read(bad, 0, 10)
+        for bad in (struct.pack('<QI', 0, 10) + name, struct.pack('<QI', 0, 10) + b'\0', b'\0' * 12):
+            with self.assertRaisesRegex(ValueError, 'invalid read'):
+                self.client.ack(0xce, bad)
+        with self.assertRaises(ValueError):   # DVR_LIST takes no payload
+            self.client.ack(0xcd, b'x')
+
+        self.start(b'a transfer')
+        with self.assertRaisesRegex(ValueError, 'transfer active'):
+            self.client.ack(0xcd)
+        with self.assertRaisesRegex(ValueError, 'transfer active'):
+            self.client.ack(0xce, struct.pack('<QI', 0, 10) + name + b'\0')
+
+    def test_dvr_list_stops_at_60_kib(self):
+        """A card of more recordings than 60 KiB of lines: the newest that fit,
+        then "more" and how many were left out."""
+        card = self.dvr_card()
+        for i in range(440):
+            path = card / f'{i:03d}{"r" * 121}.mp4'
+            path.write_bytes(b'')
+            os.utime(path, (1765707300 + i, 1765707300 + i))
+        body = self.client.exchange(0xcd, limit=64 * 1024)
+        lines = body[4:].decode().split('\n')
+        self.assertEqual(lines[-1], '')
+        self.assertEqual(lines[-2], 'more\t8')
+        listed = lines[:-2]
+        self.assertEqual(len(listed), 432)    # 142-byte lines in 61440 bytes
+        self.assertLessEqual(sum(len(line) + 1 for line in listed), 60 * 1024)
+        self.assertEqual([line.split('\t')[0][:3] for line in listed], [f'{i:03d}' for i in range(439, 7, -1)])
 
 if __name__ == '__main__':
     unittest.main()
