@@ -84,7 +84,7 @@ case "${1:-all}" in
         case "${2:-all}" in
           kernel) make -C "$ROOT/output/draco" linux-reconfigure
                   make -C "$ROOT/output/draco" ar9311-mmc-rebuild ar9311-temp-rebuild ar-libre-rebuild ar9311-radio-rebuild ;;
-          all) make -C "$ROOT/output/draco" ;;
+          all) OPEN8030_PRIVATE_DIR="$EXT/package/open8030/private" make -C "$ROOT/output/draco" ;;
         esac ;;
       *) echo "usage: $0 draco [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
