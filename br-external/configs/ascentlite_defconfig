@@ -69,3 +69,8 @@ BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE=y
 # unit's AR8030 on USB. FunctionFS comes as a module (the stock kernel lacks it).
 BR2_PACKAGE_FPVOS_USB=y
 BR2_PACKAGE_ASCENT_LITE_FFS=y
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

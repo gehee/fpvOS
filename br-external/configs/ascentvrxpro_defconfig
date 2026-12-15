@@ -139,3 +139,8 @@ BR2_PACKAGE_FPVOS_USB=y
 # AnalogAscention: an analog 5.8 GHz receiver mode (RADIO > Analog Receiver in
 # kestrel-gnd, or analogascention-ctl start). Nothing runs until it is started.
 BR2_PACKAGE_ANALOGASCENTION=y
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

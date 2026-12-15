@@ -58,3 +58,8 @@ BR2_PACKAGE_FPVOS_UPDATE_P1_GOGGLE=y
 BR2_PACKAGE_FPVOS_RECOVERY=y
 BR2_PACKAGE_HOST_LZ4=y
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/p1-goggle/post-image.sh"
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

@@ -73,3 +73,8 @@ BR2_PACKAGE_HOST_LZ4=y
 # Updates and the return to stock from the fpvOS web flasher (backends/p1-aio).
 BR2_PACKAGE_FPVOS_UPDATE=y
 BR2_PACKAGE_FPVOS_UPDATE_P1_AIO=y
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

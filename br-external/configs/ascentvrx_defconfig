@@ -56,3 +56,8 @@ BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/
 # Bridge mode (fpvOS_usb): the AR8030 on USB for another device, until a restart
 BR2_PACKAGE_FPVOS_USB=y
 BR2_PACKAGE_FPVOS_USB_BOARD="ascent-vrx"
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"
