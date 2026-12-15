@@ -6,6 +6,7 @@ import importlib.util
 import os
 from pathlib import Path
 import pty
+import shutil
 import select
 import struct
 import subprocess
@@ -32,13 +33,13 @@ def compile_framework(destination):
         if name == 'verify':
             files.append(str(BACKEND / 'images.c'))
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
-                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
+                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
 
 
 def compile_receiver(destination, name, *flags, sources=()):
     """A receiver built as compile_framework's, with test-only FLAGS and SOURCES."""
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
-                    f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"',
+                    f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"',
                     *flags, '-I'+str(SRC), str(SRC / 'receiver.c'), str(destination / 'profile.c'),
                     *map(str, sources), '-o', str(destination / name)], check=True)
     return destination / name
@@ -135,6 +136,7 @@ class Tests(unittest.TestCase):
         (self.bin / "clean-boot").unlink(missing_ok=True)
         (self.bin / "location").unlink(missing_ok=True)
         (self.bin / "fpvos-version").unlink(missing_ok=True)
+        shutil.rmtree(self.bin / "sys-class", ignore_errors=True)
         self.temp.cleanup()
 
     def start(self, data, destination=CLIENT.VERIFY_DESTINATION, md5=None):
@@ -348,7 +350,7 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
             subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{self.bin / "clean-boot"}"',
                             f'-DUSB_MODE_FILE="{self.bin / "usb-mode"}"', f'-DLOCATION_FILE="{self.bin / "location"}"',
                             f'-DCLOCK_FILE="{self.bin / "clock"}"', f'-DRTC_DEVICE="{self.bin / "rtc"}"',
-                            f'-DSTOCK_ROOT_FILE="{self.bin / "stock-root"}"', f'-DVERSION_FILE="{self.bin / "fpvos-version"}"',
+                            f'-DSTOCK_ROOT_FILE="{self.bin / "stock-root"}"', f'-DVERSION_FILE="{self.bin / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{self.bin / "sys-class"}"',
                             '-I' + str(SRC), str(SRC / 'receiver.c'), str(self.bin / 'profile-clock.c'), '-o', str(receiver)], check=True)
         self.restart_with(receiver)
         helper = self.dir / 'helper'
@@ -548,6 +550,37 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         self.assertEqual(self.client.info()['sdk'], 'development')
         (self.bin / 'fpvos-version').write_text('x' * 80)
         self.assertEqual(self.client.info()['sdk'], 'x' * 31)
+
+    def sensor(self, kind, index, name, millidegrees):
+        """A fake sysfs thermal zone (KIND thermal) or hwmon device."""
+        if kind == 'thermal':
+            node, label, value = self.bin / f'sys-class/thermal/thermal_zone{index}', 'type', 'temp'
+        else:
+            node, label, value = self.bin / f'sys-class/hwmon/hwmon{index}', 'name', 'temp1_input'
+        node.mkdir(parents=True, exist_ok=True)
+        (node / label).write_text(name + '\n')
+        (node / value).write_text(f'{millidegrees}\n')
+
+    def test_device_info_reports_the_soc_temperature(self):
+        """FIND_DEVICE's bytes 100-103: the SoC's temperature in whole degrees
+        C, rounded, which the Companion shows beside the unit's name; 0 (shown
+        as nothing) without a sensor or with a reading no SoC gives."""
+        self.assertEqual(self.client.info()['cpu_temp'], 0)
+        # The VRX Pro (and any board without ar9311_temp): thermal_zone0,
+        # as kestrel-gnd reads it.
+        self.sensor('thermal', 0, 'soc-thermal', 41499)
+        self.sensor('thermal', 1, 'gpu-thermal', 70000)
+        self.assertEqual(self.client.info()['cpu_temp'], 41)
+        # The AR9311 boards: fpvOS's hwmon driver, found by name, no zone.
+        shutil.rmtree(self.bin / 'sys-class')
+        self.sensor('hwmon', 0, 'lt9611', 99000)
+        self.sensor('hwmon', 2, 'ar9311_temp', 47820)
+        self.assertEqual(self.client.info()['cpu_temp'], 48)
+        (self.bin / 'sys-class/hwmon/hwmon2/temp1_input').write_text('-1500\n')
+        self.assertEqual(self.client.info()['cpu_temp'], -2)
+        for junk in ('', 'abc\n', '150001\n', '-40001\n'):
+            (self.bin / 'sys-class/hwmon/hwmon2/temp1_input').write_text(junk)
+            self.assertEqual(self.client.info()['cpu_temp'], 0)
 
     def test_oversized_frame_disconnects_without_allocation(self):
         h = bytearray(CLIENT.packet(0x74))

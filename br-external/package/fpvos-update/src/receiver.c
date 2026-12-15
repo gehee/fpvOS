@@ -60,6 +60,10 @@
 #ifndef USB_MODE_FILE
 #define USB_MODE_FILE "/run/fpvos-usb/mode"
 #endif
+/* sysfs's classes, for the SoC temperature; a test build fakes them. */
+#ifndef SYS_CLASS_DIR
+#define SYS_CLASS_DIR "/sys/class"
+#endif
 /* Board hooks, for a board whose host tools speak its vendor's dialect (the
  * Ascent Lite's stock updater): absent, the receiver answers as fpvOS. */
 /* FIND_DEVICE's 300 bytes, DETAIL the mode text. */
@@ -617,6 +621,56 @@ static int next_header(unsigned char h[HEADER])
 	have = 0;
 	return 1;
 }
+/* A short sysfs file's first line into OUT: 0, or -1 if unreadable or empty. */
+static int read_sys_line(const char *path, char *out, size_t size)
+{
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ssize_t k = read(fd, out, size - 1);
+	close(fd);
+	if (k <= 0)
+		return -1;
+	out[k] = 0;
+	out[strcspn(out, "\r\n")] = 0;
+	return out[0] ? 0 : -1;
+}
+
+/* A millidegree file as whole degrees C, rounded: 0 when it is unreadable or
+ * outside kestrel-gnd's range (-40 to 150 C), so the Companion shows nothing
+ * rather than a wrong number. */
+static int32_t read_millidegrees(const char *path)
+{
+	char text[32], *end;
+	if (read_sys_line(path, text, sizeof(text)))
+		return 0;
+	errno = 0;
+	long m = strtol(text, &end, 10);
+	if (errno || end == text || *end || m < -40000 || m > 150000)
+		return 0;
+	return (int32_t)((m < 0 ? m - 500 : m + 500) / 1000);
+}
+
+/* FIND_DEVICE's bytes 100-103 (stock's CPU temperature, which the Companion
+ * shows beside the unit's name): the SoC's temperature in whole degrees C,
+ * from the sensor kestrel-gnd shows (its platform/temperature.hpp and BSPs):
+ * fpvOS's ar9311_temp hwmon on the AR9311 boards (their kernel has no
+ * thermal framework), thermal_zone0 elsewhere (the VRX Pro's SoC zone). A
+ * few short sysfs reads, each a register read in its driver: cheap enough
+ * for the Companion's poll every 10 s. */
+static int32_t soc_temperature(void)
+{
+	char path[160], name[32];
+	for (int i = 0; i < 16; i++) {
+		snprintf(path, sizeof(path), SYS_CLASS_DIR "/hwmon/hwmon%d/name", i);
+		if (!read_sys_line(path, name, sizeof(name)) && !strcmp(name, "ar9311_temp")) {
+			snprintf(path, sizeof(path), SYS_CLASS_DIR "/hwmon/hwmon%d/temp1_input", i);
+			return read_millidegrees(path);
+		}
+	}
+	return read_millidegrees(SYS_CLASS_DIR "/thermal/thermal_zone0/temp");
+}
+
 static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 {
 	uint32_t cmd = fpvos_get_le32(h + 12), seq = fpvos_get_le32(h + 24);
@@ -644,6 +698,7 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		}
 		snprintf((char *)b + 4, 32, "%s", version);
 		snprintf((char *)b + 36, 64, "fpvOS updater");
+		fpvos_put_le32(b + 100, (uint32_t)soc_temperature());
 		snprintf((char *)b + 104, 64, "fpvOS unsigned development updates");
 		FILE *identity = fopen("/etc/fpvos-installed-sha256", "r");
 		if (identity) {

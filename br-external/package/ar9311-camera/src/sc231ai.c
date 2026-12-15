@@ -27,6 +27,13 @@
  */
 #define SC231AI_MIN_VBLANK 30
 #define SC231AI_MAX_VTS 0x7fff
+/* The frame length a mode's VBLANK may take while streaming (kestrel-air's
+ * camera lock holds the camera to the ground's screen with it): a few lines
+ * shorter than the mode's own (a line is ~0.09% of 1080p60's frame) and more
+ * longer. The exposure stays short of the shortest.
+ */
+#define SC231AI_LOCK_SHORTER 4
+#define SC231AI_LOCK_LONGER 64
 
 static const s64 sc231ai_link_frequencies[] = { 378000000 };
 
@@ -141,11 +148,27 @@ static int sc231ai_set_control(struct v4l2_ctrl *ctrl)
 	int ret = 0, release;
 
 	if (ctrl->id != V4L2_CID_EXPOSURE && ctrl->id != V4L2_CID_HFLIP &&
-	    ctrl->id != V4L2_CID_VFLIP)
+	    ctrl->id != V4L2_CID_VFLIP && ctrl->id != V4L2_CID_VBLANK)
 		return -EINVAL;
 	ret = pm_runtime_get_if_in_use(dev);
 	if (ret <= 0)
 		return ret;
+
+	/* The frame length, held like the exposure so it lands on a frame
+	 * boundary: the camera lock moves it while streaming.
+	 */
+	if (ctrl->id == V4L2_CID_VBLANK) {
+		const unsigned int vts = sensor->mode->height + ctrl->val;
+
+		ret = sc231ai_write(sensor, 0x3812, 0x00);
+		if (!ret)
+			ret = sc231ai_write(sensor, 0x320e, vts >> 8);
+		if (!ret)
+			ret = sc231ai_write(sensor, 0x320f, vts & 0xff);
+		release = sc231ai_write(sensor, 0x3812, 0x30);
+		pm_runtime_put(dev);
+		return ret ? ret : release;
+	}
 
 	/* Mirror is bits 2:1 of 0x3221, flip bits 6:5. The sensor keeps its
 	 * BGGR phase in all four combinations (P1 bench, 2026-11-04: colour
@@ -192,7 +215,7 @@ static const struct v4l2_ctrl_ops sc231ai_control_ops = {
 static int sc231ai_write_timing(struct sc231ai *sensor)
 {
 	unsigned int hts = SC231AI_HTS;
-	unsigned int vts = sc231ai_mode_vts(sensor->mode, sensor->fps);
+	unsigned int vts = sensor->mode->height + sensor->vblank->val;
 	int ret;
 
 	ret = sc231ai_write(sensor, 0x320c, hts >> 8);
@@ -216,15 +239,20 @@ static int sc231ai_update_limits(struct sc231ai *sensor)
 	unsigned int hblank = SC231AI_HTS - m->width;
 	unsigned int vts = sc231ai_mode_vts(m, sensor->fps);
 	unsigned int vblank = vts - m->height;
+	unsigned int lo = max(vblank - SC231AI_LOCK_SHORTER, (unsigned int)SC231AI_MIN_VBLANK);
+	unsigned int hi = min(vblank + SC231AI_LOCK_LONGER, SC231AI_MAX_VTS - m->height);
+	unsigned int expo = m->height + lo - SC231AI_EXPOSURE_MARGIN;
 	int ret;
 
 	ret = __v4l2_ctrl_modify_range(sensor->hblank, hblank, hblank, 1, hblank);
 	if (!ret)
-		ret = __v4l2_ctrl_modify_range(sensor->vblank, vblank, vblank, 1, vblank);
+		ret = __v4l2_ctrl_modify_range(sensor->vblank, lo, hi, 1, vblank);
+	/* The mode's own length, until the camera lock moves it. */
+	if (!ret)
+		ret = __v4l2_ctrl_s_ctrl(sensor->vblank, vblank);
 	if (!ret)
 		ret = __v4l2_ctrl_modify_range(sensor->exposure_cluster[0], 1,
-					       vts - SC231AI_EXPOSURE_MARGIN, 1,
-					       vts - SC231AI_EXPOSURE_MARGIN);
+					       expo, 1, expo);
 	return ret;
 }
 
@@ -497,7 +525,7 @@ static int sc231ai_probe(struct i2c_client *client)
 	struct device *dev = &client->dev;
 	struct sc231ai *sensor;
 	struct v4l2_ctrl *ctrl;
-	unsigned int hblank, vts;
+	unsigned int hblank, vts, vblank_lo;
 	int ret, hi, lo;
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
@@ -554,15 +582,20 @@ static int sc231ai_probe(struct i2c_client *client)
 					   hblank, hblank, 1, hblank);
 	if (sensor->hblank)
 		sensor->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	sensor->vblank = v4l2_ctrl_new_std(&sensor->controls, NULL, V4L2_CID_VBLANK,
-					   vts - sensor->mode->height,
-					   vts - sensor->mode->height, 1,
+	/* Writable while streaming (the camera lock), in a range about the
+	 * mode's own length; sc231ai_update_limits sets it per mode.
+	 */
+	vblank_lo = max(vts - sensor->mode->height - SC231AI_LOCK_SHORTER,
+			(unsigned int)SC231AI_MIN_VBLANK);
+	sensor->vblank = v4l2_ctrl_new_std(&sensor->controls, &sc231ai_control_ops,
+					   V4L2_CID_VBLANK, vblank_lo,
+					   min(vts - sensor->mode->height + SC231AI_LOCK_LONGER,
+					       SC231AI_MAX_VTS - sensor->mode->height), 1,
 					   vts - sensor->mode->height);
-	if (sensor->vblank)
-		sensor->vblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	sensor->exposure_cluster[0] = v4l2_ctrl_new_std(&sensor->controls,
 		&sc231ai_control_ops, V4L2_CID_EXPOSURE,
-		1, vts - SC231AI_EXPOSURE_MARGIN, 1, vts - SC231AI_EXPOSURE_MARGIN);
+		1, sensor->mode->height + vblank_lo - SC231AI_EXPOSURE_MARGIN, 1,
+		sensor->mode->height + vblank_lo - SC231AI_EXPOSURE_MARGIN);
 	sensor->exposure_cluster[1] = v4l2_ctrl_new_std(&sensor->controls,
 		&sc231ai_control_ops, V4L2_CID_ANALOGUE_GAIN, 0, 219, 1, 0);
 	sensor->exposure_cluster[2] = v4l2_ctrl_new_std(&sensor->controls,

@@ -8,6 +8,11 @@ umask 077
 mkdir -p /run/fpvos-update
 chmod 700 /run/fpvos-update
 [ -f /run/fpvos-clean-boot ] || rm -f /run/fpvos-update/clean
+# FIND_DEVICE's SoC temperature on the AR9311 boards is fpvOS's ar9311_temp
+# (hwmon): loaded here too, so it is there in the clean system and on a board
+# whose boot leaves it to its app (the P1 Air's kestrel-air). Other boards
+# have no such module: nothing to load.
+[ -d /sys/module/ar9311_temp ] || modprobe ar9311_temp 2>/dev/null || :
 while :; do
     if [ -c "$tty" ]; then
         /usr/sbin/fpvos-update-receiver "$tty" /run/fpvos-update /usr/libexec/fpvos-update-backend || :

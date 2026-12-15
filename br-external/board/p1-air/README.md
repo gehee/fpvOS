@@ -532,9 +532,6 @@ during installation leaves stock selected until activation completes.
 - `kernel.img`: OTRA/uImage with LZ4-compressed guarded kernel and recovery.
 - `betafpv-p1-air.dtb`: source device tree.
 - `fpvos-p1-air.fwu`: kernel, board DTB and squashfs root filesystem.
-- `fpvos-p1-air-bridge.fwu`: the same with the root as the RAM cpio, for a unit
-  whose installed recovery predates the root from flash (two steps: the bridge,
-  then `fpvos-p1-air.fwu`).
 - `fpvos-update-p1-air`: standalone initial installer for stock clean mode.
 - `fpvos-p1-air-bootstrap.sh`: one-time stock clean-mode launcher.
 

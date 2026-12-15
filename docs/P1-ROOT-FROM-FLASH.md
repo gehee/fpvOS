@@ -42,18 +42,16 @@ the update service instead of starting the system without its screen.
 | File | What |
 | --- | --- |
 | `fpvos-<unit>.fwu` (vr04-hd, p1-hd-vrx, vr04-hd-pro), `fpvos-p1-air.fwu` | the new bundle: kernel, DTB, `rootfs.squashfs` |
-| `fpvos-<unit>-bridge.fwu`, `fpvos-p1-air-bridge.fwu` | the bridge: the same kernel and DTB, the root as `rootfs.cpio.gz` |
 
 A unit installed before this change has a recovery that takes only the cpio
-format, and refuses the new bundle before writing anything. The bridge is the
-way over: the old recovery installs it (its own, proven, install path), the
-new kernel starts, its recovery finds no install record and stays in the
-update service, and that recovery installs the new bundle. Downgrading works
-as before, through an older release's RAM recovery.
-
-The web flasher's P1 device profiles still name `rootfs.cpio.gz`, so it
-refuses the new bundles: nothing reaches a unit in the field until the flasher
-learns the two-step crossover.
+format, and refuses the new bundle before writing anything. In the field such
+a unit goes back to stock and is prepared again: the RAM recovery the flasher
+loads installs the new bundle. The builds make no bridge bundle. On a bench a
+bridge can still be made by hand (step 2): the same kernel and DTB with the
+root as `rootfs.cpio.gz`, which the old recovery installs (its own, proven,
+install path); the new kernel starts, its recovery finds no install record and
+stays in the update service, and that recovery installs the new bundle.
+Downgrading works as before, through an older release's RAM recovery.
 
 ## Testing it on a bench unit, safely
 
@@ -92,7 +90,11 @@ Note which bank holds stock (`fpvos-diag`, section GPT). Keep both files.
 
 ### 2. The bridge (writes the fpvOS bank, with today's installer)
 
+The build makes none; package the unit's own files with the root as the cpio:
+
 ```sh
+python3 tools/fpvos-update/package.py --board p1-gnd --release "$(cat output/p1-gnd/target/etc/fpvos-version)" \
+    --root-name rootfs.cpio.gz $IMG/p1-gnd-vr04-hd $IMG/fpvos-vr04-hd-bridge.fwu --replace
 $C install --no-reboot $IMG/fpvos-vr04-hd-bridge.fwu
 $C reboot
 $C info
