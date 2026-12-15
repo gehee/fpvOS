@@ -614,7 +614,7 @@
 
 		key-left {
 			label = "left";
-			gpios = <0x0b 0x32 0x01>;
+			gpios = <0x0b 0x36 0x01>;
 			linux,code = <0x69>;
 			debounce-interval = <0x32>;
 		};
@@ -642,7 +642,7 @@
 
 		key-right {
 			label = "right";
-			gpios = <0x0b 0x36 0x01>;
+			gpios = <0x0b 0x32 0x01>;
 			linux,code = <0x6a>;
 			debounce-interval = <0x32>;
 		};
