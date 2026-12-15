@@ -180,7 +180,8 @@
 				remote-endpoint = <&csi_in>;
 				clock-lanes = <0>;
 				data-lanes = <1 2>;
-				link-frequencies = /bits/ 64 <378000000>;
+				/* 432 MHz: the sensor's faster clock, its 720p100. */
+				link-frequencies = /bits/ 64 <378000000 432000000>;
 			};
 		};
 	};

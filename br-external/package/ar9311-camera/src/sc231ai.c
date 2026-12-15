@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* SmartSens SC231AI RAW10: 1920x1080 at up to 60 fps, and its centre 720
- * rows, 1920x720, at up to 90 fps (sc231ai-mode.h).
+ * rows, 1920x720, at up to 90 fps (sc231ai-mode.h), and at 100 on a faster
+ * pixel clock where the board's link takes it.
  * Controller-independent sensor driver; board wiring belongs in firmware.
  */
 #include <linux/clk.h>
@@ -18,7 +19,6 @@
 
 #define SC231AI_CODE MEDIA_BUS_FMT_SBGGR10_1X10
 #define SC231AI_HTS 2240
-#define SC231AI_PIXEL_RATE 151200000
 #define SC231AI_MCLK 24000000
 /* Exposure stays this many lines short of the frame, as in stock 1080p60. */
 #define SC231AI_EXPOSURE_MARGIN 11
@@ -35,10 +35,23 @@
 #define SC231AI_LOCK_SHORTER 4
 #define SC231AI_LOCK_LONGER 64
 
-static const s64 sc231ai_link_frequencies[] = { 378000000 };
+/* The sensor's two clocks: stock's, and one PLL step faster for rates whose
+ * frame does not fit stock's. 0x36ea's low bits are the PLL multiplier, 7 in
+ * stock's table: 24 MHz input, 151.2 MHz pixels, 2 lanes at 756 Mbit/s. At 8
+ * the pixels run at 172.8 MHz and the lanes at 864 Mbit/s, the same D-PHY
+ * range (P1 bench, 2026-12-12: 720p100, 6000 frames, none dropped, the
+ * picture whole). A 2240-pixel line is then 12.96 us. The 720 rows cannot
+ * reach 100 at stock's clock with a shorter line: below about 2160 pixels
+ * (14.2 us) every other line comes out merged with the next. The faster
+ * clock is used only where the board lists its link frequency.
+ */
+static const s64 sc231ai_link_frequencies[] = { 378000000, 432000000 };
+static const u32 sc231ai_pixel_rates[] = { 151200000, 172800000 };
+static const u8 sc231ai_pll_multipliers[] = { 0xc7, 0xc8 };	/* 0x36ea */
 
 /* The mode the sensor starts in, for a pipeline that sets no format:
- * 1080p60, 1080p50, 1080p30, 720p90 or 720p60.
+ * 1080p60, 1080p50, 1080p30, 720p100 (where the board has the faster link),
+ * 720p90 or 720p60.
  */
 static char *mode = "1080p60";
 module_param(mode, charp, 0444);
@@ -53,20 +66,40 @@ struct sc231ai_mode {
 
 static const struct sc231ai_mode sc231ai_modes[] = {
 	{ 1920, 1080, NULL, 0, { 60, 50, 30 } },
-	{ 1920, 720, sc231ai_720p, ARRAY_SIZE(sc231ai_720p), { 90, 60 } },
+	{ 1920, 720, sc231ai_720p, ARRAY_SIZE(sc231ai_720p), { 100, 90, 60 } },
 };
 
-/* The frame length for a rate, as stock stretches its one mode: the pixel
- * rate over the line length and the rate. 0 if the rate does not fit.
+/* The frame length for a rate at a clock: the pixel rate over the line
+ * length and the rate. 0 if the rate does not fit.
  */
-static unsigned int sc231ai_mode_vts(const struct sc231ai_mode *m, unsigned int fps)
+static unsigned int sc231ai_clock_vts(const struct sc231ai_mode *m, unsigned int fps,
+				      unsigned int clock)
 {
 	unsigned int vts;
 
 	if (!fps)
 		return 0;
-	vts = DIV_ROUND_CLOSEST(SC231AI_PIXEL_RATE, SC231AI_HTS * fps);
+	vts = DIV_ROUND_CLOSEST(sc231ai_pixel_rates[clock], SC231AI_HTS * fps);
 	return vts >= m->height + SC231AI_MIN_VBLANK && vts <= SC231AI_MAX_VTS ? vts : 0;
+}
+
+/* The clock a rate runs on: stock's where its frame fits, as stock stretches
+ * its one mode for lower rates; else the faster one, where the board has its
+ * link. -1 if neither.
+ */
+static int sc231ai_mode_clock(const struct sc231ai_mode *m, unsigned int fps, bool fast)
+{
+	if (sc231ai_clock_vts(m, fps, 0))
+		return 0;
+	return fast && sc231ai_clock_vts(m, fps, 1) ? 1 : -1;
+}
+
+static unsigned int sc231ai_mode_vts(const struct sc231ai_mode *m, unsigned int fps,
+				     bool fast)
+{
+	int clock = sc231ai_mode_clock(m, fps, fast);
+
+	return clock < 0 ? 0 : sc231ai_clock_vts(m, fps, clock);
 }
 
 struct sc231ai {
@@ -76,6 +109,8 @@ struct sc231ai {
 	struct v4l2_ctrl *exposure_cluster[3];
 	struct v4l2_ctrl *hflip, *vflip;
 	struct v4l2_ctrl *hblank, *vblank;
+	struct v4l2_ctrl *link_freq, *pixel_rate;
+	bool fast;			/* the board lists the faster link */
 	const struct sc231ai_mode *mode;
 	unsigned int fps;
 	struct mutex lock;
@@ -226,9 +261,10 @@ static int sc231ai_write_timing(struct sc231ai *sensor)
 	if (!ret)
 		ret = sc231ai_write(sensor, 0x320f, vts & 0xff);
 	if (!ret)
-		dev_info(sensor->sd.dev, "%ux%u at %u fps: line %u, frame %u\n",
+		dev_info(sensor->sd.dev, "%ux%u at %u fps: line %u, frame %u, %u MHz pixels\n",
 			 sensor->mode->width, sensor->mode->height, sensor->fps,
-			 hts, vts);
+			 hts, vts, sc231ai_pixel_rates[sc231ai_mode_clock(sensor->mode,
+			 sensor->fps, sensor->fast)] / 1000000);
 	return ret;
 }
 
@@ -237,14 +273,20 @@ static int sc231ai_update_limits(struct sc231ai *sensor)
 {
 	const struct sc231ai_mode *m = sensor->mode;
 	unsigned int hblank = SC231AI_HTS - m->width;
-	unsigned int vts = sc231ai_mode_vts(m, sensor->fps);
+	unsigned int vts = sc231ai_mode_vts(m, sensor->fps, sensor->fast);
 	unsigned int vblank = vts - m->height;
+	int clock = sc231ai_mode_clock(m, sensor->fps, sensor->fast);
 	unsigned int lo = max(vblank - SC231AI_LOCK_SHORTER, (unsigned int)SC231AI_MIN_VBLANK);
 	unsigned int hi = min(vblank + SC231AI_LOCK_LONGER, SC231AI_MAX_VTS - m->height);
 	unsigned int expo = m->height + lo - SC231AI_EXPOSURE_MARGIN;
 	int ret;
 
-	ret = __v4l2_ctrl_modify_range(sensor->hblank, hblank, hblank, 1, hblank);
+	/* The CSI receiver takes its D-PHY range from the link frequency. */
+	ret = __v4l2_ctrl_s_ctrl(sensor->link_freq, clock);
+	if (!ret)
+		ret = __v4l2_ctrl_s_ctrl_int64(sensor->pixel_rate, sc231ai_pixel_rates[clock]);
+	if (!ret)
+		ret = __v4l2_ctrl_modify_range(sensor->hblank, hblank, hblank, 1, hblank);
 	if (!ret)
 		ret = __v4l2_ctrl_modify_range(sensor->vblank, lo, hi, 1, vblank);
 	/* The mode's own length, until the camera lock moves it. */
@@ -276,8 +318,16 @@ static int sc231ai_stream(struct v4l2_subdev *sd, int enable)
 	if (ret < 0)
 		goto unlock;
 	for (i = 0; i < ARRAY_SIZE(sc231ai_1080p60); i++) {
-		ret = sc231ai_write(sensor, sc231ai_1080p60[i].address,
-				    sc231ai_1080p60[i].value);
+		u8 value = sc231ai_1080p60[i].value;
+
+		/* The PLL multiplier, written while the table holds the PLL
+		 * (0x36e9 0x80 before it, 0x23 after): it does not take a
+		 * write while running.
+		 */
+		if (sc231ai_1080p60[i].address == 0x36ea)
+			value = sc231ai_pll_multipliers[sc231ai_mode_clock(sensor->mode,
+							sensor->fps, sensor->fast)];
+		ret = sc231ai_write(sensor, sc231ai_1080p60[i].address, value);
 		if (ret)
 			goto power_off;
 		if (sc231ai_1080p60[i].address == 0x0103)
@@ -413,7 +463,7 @@ static int sc231ai_set_interval(struct v4l2_subdev *sd,
 	       DIV_ROUND_CLOSEST(interval->interval.denominator,
 				 interval->interval.numerator) : m->fps[0];
 	for (i = 0; i < ARRAY_SIZE(m->fps) && m->fps[i]; i++)
-		if (sc231ai_mode_vts(m, m->fps[i]) &&
+		if (sc231ai_mode_vts(m, m->fps[i], sensor->fast) &&
 		    (!best || abs((int)m->fps[i] - (int)want) < abs((int)best - (int)want)))
 			best = m->fps[i];
 	if (!best)
@@ -431,6 +481,7 @@ static int sc231ai_enum_interval(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state,
 				struct v4l2_subdev_frame_interval_enum *interval)
 {
+	struct sc231ai *sensor = to_sc231ai(sd);
 	const struct sc231ai_mode *m = NULL;
 	unsigned int i, n = 0;
 
@@ -443,7 +494,7 @@ static int sc231ai_enum_interval(struct v4l2_subdev *sd,
 	if (!m)
 		return -EINVAL;
 	for (i = 0; i < ARRAY_SIZE(m->fps) && m->fps[i]; i++) {
-		if (!sc231ai_mode_vts(m, m->fps[i]))
+		if (!sc231ai_mode_vts(m, m->fps[i], sensor->fast))
 			continue;
 		if (n++ == interval->index) {
 			interval->interval = (struct v4l2_fract) { 1, m->fps[i] };
@@ -473,7 +524,10 @@ static const struct v4l2_subdev_internal_ops sc231ai_internal_ops = {
 	.init_state = sc231ai_init_state,
 };
 
-static int sc231ai_endpoint(struct device *dev)
+/* 2 lanes at stock's link frequency, which the board must list; *fast says
+ * whether it lists the faster one too.
+ */
+static int sc231ai_endpoint(struct device *dev, bool *fast)
 {
 	struct v4l2_fwnode_endpoint ep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
 	struct fwnode_handle *node;
@@ -493,9 +547,13 @@ static int sc231ai_endpoint(struct device *dev)
 	    ep.bus.mipi_csi2.data_lanes[0] != 1 ||
 	    ep.bus.mipi_csi2.data_lanes[1] != 2)
 		goto free;
-	for (i = 0; i < ep.nr_of_link_frequencies; i++)
+	*fast = false;
+	for (i = 0; i < ep.nr_of_link_frequencies; i++) {
 		if (ep.link_frequencies[i] == sc231ai_link_frequencies[0])
 			ret = 0;
+		if (ep.link_frequencies[i] == sc231ai_link_frequencies[1])
+			*fast = true;
+	}
 free:
 	v4l2_fwnode_endpoint_free(&ep);
 	return ret;
@@ -512,7 +570,7 @@ static int sc231ai_parse_mode(struct sc231ai *sensor)
 		for (j = 0; j < ARRAY_SIZE(sc231ai_modes[i].fps); j++)
 			if (sc231ai_modes[i].height == height &&
 			    sc231ai_modes[i].fps[j] == fps &&
-			    sc231ai_mode_vts(&sc231ai_modes[i], fps)) {
+			    sc231ai_mode_vts(&sc231ai_modes[i], fps, sensor->fast)) {
 				sensor->mode = &sc231ai_modes[i];
 				sensor->fps = fps;
 				return 0;
@@ -524,18 +582,19 @@ static int sc231ai_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct sc231ai *sensor;
-	struct v4l2_ctrl *ctrl;
 	unsigned int hblank, vts, vblank_lo;
-	int ret, hi, lo;
+	bool fast;
+	int ret, hi, lo, clock;
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
 		return -EOPNOTSUPP;
-	ret = sc231ai_endpoint(dev);
+	ret = sc231ai_endpoint(dev, &fast);
 	if (ret)
 		return dev_err_probe(dev, ret, "requires 2 lanes at 378 MHz\n");
 	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
 	if (!sensor)
 		return -ENOMEM;
+	sensor->fast = fast;
 	ret = sc231ai_parse_mode(sensor);
 	if (ret)
 		return dev_err_probe(dev, ret, "mode %s: not a mode this sensor has\n", mode);
@@ -570,14 +629,18 @@ static int sc231ai_probe(struct i2c_client *client)
 
 	v4l2_ctrl_handler_init(&sensor->controls, 9);
 	sensor->controls.lock = &sensor->lock;
-	ctrl = v4l2_ctrl_new_int_menu(&sensor->controls, NULL, V4L2_CID_LINK_FREQ,
-				    0, 0, sc231ai_link_frequencies);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	v4l2_ctrl_new_std(&sensor->controls, NULL, V4L2_CID_PIXEL_RATE,
-			 SC231AI_PIXEL_RATE, SC231AI_PIXEL_RATE, 1, SC231AI_PIXEL_RATE);
+	clock = sc231ai_mode_clock(sensor->mode, sensor->fps, sensor->fast);
+	sensor->link_freq = v4l2_ctrl_new_int_menu(&sensor->controls, NULL,
+		V4L2_CID_LINK_FREQ, sensor->fast ? 1 : 0, clock, sc231ai_link_frequencies);
+	if (sensor->link_freq)
+		sensor->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	sensor->pixel_rate = v4l2_ctrl_new_std(&sensor->controls, NULL, V4L2_CID_PIXEL_RATE,
+		sc231ai_pixel_rates[0], sc231ai_pixel_rates[sensor->fast ? 1 : 0], 1,
+		sc231ai_pixel_rates[clock]);
+	if (sensor->pixel_rate)
+		sensor->pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	hblank = SC231AI_HTS - sensor->mode->width;
-	vts = sc231ai_mode_vts(sensor->mode, sensor->fps);
+	vts = sc231ai_mode_vts(sensor->mode, sensor->fps, sensor->fast);
 	sensor->hblank = v4l2_ctrl_new_std(&sensor->controls, NULL, V4L2_CID_HBLANK,
 					   hblank, hblank, 1, hblank);
 	if (sensor->hblank)
