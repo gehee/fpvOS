@@ -534,14 +534,26 @@ static int install(const char *source)
 		if (write_image(&parts[3], DATA_START, package, 1))
 			goto restore;
 	}
-	progress(60, 3, "writing device tree");
-	changed[1] = 1;
-	if (write_image(&parts[2], 0, dtb, 0))
-		goto restore;
-	progress(75, 3, "writing kernel");
-	changed[0] = 1;
-	if (write_image(&parts[1], 0, kernel, 0))
-		goto restore;
+	/* The device tree and kernel partitions are stock's too, one copy each:
+	 * while one is rewritten nothing on the NAND boots. One that already
+	 * holds the image (most updates change the root alone) is not touched,
+	 * which takes that window away. */
+	if (compare_range(&parts[2], 0, dtb)) {
+		progress(60, 3, "writing device tree");
+		changed[1] = 1;
+		if (write_image(&parts[2], 0, dtb, 0))
+			goto restore;
+	} else {
+		fprintf(stderr, "device tree unchanged on the NAND; not written\n");
+	}
+	if (compare_range(&parts[1], 0, kernel)) {
+		progress(75, 3, "writing kernel");
+		changed[0] = 1;
+		if (write_image(&parts[1], 0, kernel, 0))
+			goto restore;
+	} else {
+		fprintf(stderr, "kernel unchanged on the NAND; not written\n");
+	}
 	if (!kind && control_write(0))
 		goto restore;
 	progress(100, 4,
@@ -550,7 +562,10 @@ static int install(const char *source)
 	result = 0;
 	goto done;
 restore:
-	progress(0, -1, "write failed; restoring saved regions");
+	/* Still writing (state 3), not failed: if the installer is killed while
+	 * restoring, the receiver blocks the reboot (state -2) as for a kill
+	 * mid-write, rather than allow one into a half-restored kernel/DTB. */
+	progress(0, 3, "write failed; restoring saved regions");
 	for (unsigned i = 0; i < 3; i++)
 		if (changed[i]) {
 			unsigned part = i == 2 ? 3 : i + 1;

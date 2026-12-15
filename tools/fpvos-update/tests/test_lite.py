@@ -688,6 +688,34 @@ class Tests(unittest.TestCase):
         for n in (0, 1, 3, 5, 6, 8):
             self.assertEqual(u.mtd(n), before[n], f'mtd{n} changed')
 
+    def test_second_install_without_a_restart_selects_the_booted_bank_first(self):
+        """Installed, not restarted, installed again: the record names bank 0, the
+        one about to be rewritten. The booted bank 1 is selected again before
+        bank 0 is touched, so a power cut anywhere in the second install still
+        boots bank 1 or a whole bank 0."""
+        u = self.unit()
+        sections, image = self.image_for(u)
+        self.assertEqual(u.install(image), (0, 'installed in bank 0'))
+        self.assert_selected(u, 0)
+        installed = {n: u.mtd(n) for n in range(10)}
+        img = u.root / 'tmp/image'
+        # the record rewritten: an erase and a write per block of sel
+        record = 2 * (len(u.mtd(2)) // BLOCK)
+        for cut in (record, record + 1, record + 5, record + 30):
+            for n, data in installed.items():
+                u.put(n, data)
+            img.write_bytes(image)
+            r = subprocess.run([str(u.exe), 'install', str(img)],
+                               env=u.environ(FPVOS_LITE_HELPER='1', FPVOS_LITE_CUT_AFTER=str(cut)), capture_output=True)
+            self.assertEqual(r.returncode, 99, f'cut {cut}')
+            self.assert_selected(u, 1)
+        # uninterrupted, it ends with bank 0 written and selected again
+        for n, data in installed.items():
+            u.put(n, data)
+        self.assertEqual(u.install(image), (0, 'installed in bank 0'))
+        self.assert_bank(u, 0, sections)
+        self.assert_selected(u, 0)
+
     def test_booted_bank_unknown_refused(self):
         """Neither or both /run/bootsel files: no bank is known to be free."""
         u = self.unit()

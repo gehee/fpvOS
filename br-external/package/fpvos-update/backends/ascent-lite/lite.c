@@ -728,6 +728,25 @@ static int select_bank(int bank)
 	return good ? 0 : -1;
 }
 
+/* The bank the boot record names: the first intact record, as U-Boot and
+ * ar_bsel read it; -1 when none is. */
+static int selected_bank(void)
+{
+	struct mtd m;
+	int bank = -1;
+	if (mtd_open(&m, 2))
+		return -1;
+	for (unsigned b = 0; b < mtd_blocks(&m) && bank < 0; b++) {
+		if (mtd_bad(&m, b) || mtd_read(&m, b, back, m.writesize))
+			continue;
+		if (!memcmp(back, "BSEL", 4) && back[4] < 2 && back[5] == (0xff ^ back[4]) &&
+		    !memcmp(back + 6, "\xee\x98\x0c\x53", 4))
+			bank = back[4];
+	}
+	close(m.fd);
+	return bank;
+}
+
 /* Bank b's kernel, rootfs and app volume (stock's /proc/mtd). */
 static const int bank_mtd[2][SECTIONS] = {{0, 1, 3, 6, 8}, {0, 1, 4, 7, 9}};
 
@@ -922,6 +941,23 @@ static int install(const char *path)
 		close(m.fd);
 		if (!fits) {
 			status(0, -1, "install failed: the %s does not fit mtd%d", section_names[i], bank_mtd[bank][i]);
+			return 1;
+		}
+	}
+	/* The record names the booted bank while the other one is written. An
+	 * install with no restart since names the bank about to be rewritten:
+	 * the booted bank, which is running and so boots, is selected again
+	 * first, or a power cut mid-write would boot a half-written bank. */
+	int selected = selected_bank();
+	if (selected != booted) {
+		fprintf(stderr, "fpvos-update: the boot record names bank %d, not the booted %d: selecting bank %d before writing bank %d\n",
+			selected, booted, booted, bank);
+		status(4, 3, "selecting bank %d while bank %d is written", booted, bank);
+		if (select_bank(booted)) {
+			if (failure[0])
+				status(0, -1, "install failed: %s", failure);
+			else
+				status(0, -1, "install failed: the boot bank record did not write");
 			return 1;
 		}
 	}

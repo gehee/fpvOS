@@ -11,6 +11,8 @@ static int failed;
 static int read_fault;
 ssize_t __real_pwrite(int, const void *, size_t, off_t);
 static int erased_blocks;
+static int erased_part[4];
+static int capture_restoring;
 static int bad_part = -1;
 static loff_t bad_offset;
 static int mutation;
@@ -59,6 +61,16 @@ int __wrap_ioctl(int fd, unsigned long cmd, ...)
     if (cmd == ECCGETSTATS) { mutate_staging(); memset(arg, 0, sizeof(struct mtd_ecc_stats)); return 0; }
     if (cmd == MEMERASE) {
         erased_blocks++;
+        erased_part[part]++;
+        /* the first erase after the fault is the restoration's: keep the
+         * status the installer reported for it */
+        if (capture_restoring && failed == 1) {
+            capture_restoring = 0;
+            char s[128] = {0};
+            FILE *in = fopen(WORK "/status", "r"), *out = fopen("status-restoring", "w");
+            assert(in && out && fgets(s, sizeof(s), in) && fputs(s, out) >= 0);
+            fclose(in); fclose(out);
+        }
         struct erase_info_user *e = arg;
         assert(part != 0 && e->length == BLOCK && e->start % BLOCK == 0);
         assert(e->start + e->length <= parts[part].size);
@@ -99,6 +111,14 @@ int main(int argc, char **argv)
         assert(install(argv[2]) == -1 && erased_blocks == 0);
         return 0;
     }
+    if (!strcmp(argv[1], "again")) {
+        /* an update whose kernel and device tree the NAND already holds */
+        assert(install(argv[2]) == 0);
+        memset(erased_part, 0, sizeof(erased_part));
+        assert(install(argv[2]) == 0);
+        assert(erased_part[1] == 0 && erased_part[2] == 0 && erased_part[3] > 0);
+        return 0;
+    }
     staged = argv[2];
     if (!strncmp(argv[1], "mutate", 6)) mutation = atoi(argv[1] + 6);
     if (!strncmp(argv[1], "bad", 3)) {
@@ -122,7 +142,7 @@ int main(int argc, char **argv)
         bad_part = 3;
         bad_offset = strstr(argv[1], "tail") ? parts[3].size - BLOCK : 0;
     }
-    if (!strncmp(argv[1], "fail", 4)) fail_part = atoi(argv[1] + 4);
+    if (!strncmp(argv[1], "fail", 4)) { fail_part = atoi(argv[1] + 4); capture_restoring = 1; }
     int result = install(argv[2]);
     assert(fail_part < 0 ? result == 0 : (result == -1 && failed));
     return 0;

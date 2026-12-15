@@ -67,6 +67,22 @@ class NandTests(unittest.TestCase):
                 self.assertEqual(self.hashes(), self.before)
                 self.assertIn('previous affected regions restored', (self.dir / 'work/status').read_text())
 
+    def test_restoring_is_reported_as_writing(self):
+        """Killed while restoring, the receiver blocks the reboot only if the last
+        report was "writing" (state 3): the restoration reports that."""
+        for part in (3, 2, 1):
+            with self.subTest(part=part):
+                self.run_sim(f'fail{part}')
+                self.assertEqual((self.dir / 'status-restoring').read_text().split(' ', 2)[:2], ['0', '3'])
+
+    def test_kernel_and_dtb_already_on_the_nand_are_not_rewritten(self):
+        """The second install of the same bundle erases neither shared partition:
+        a root-only update has no window where nothing boots."""
+        result = self.run_sim('again')
+        self.assertIn(b'kernel unchanged on the NAND', result.stderr)
+        self.assertIn(b'device tree unchanged on the NAND', result.stderr)
+        self.assertIn('100 4', (self.dir / 'work/status').read_text())
+
     def test_torn_control_preserves_previous_record(self):
         self.run_sim('control')
         self.assertEqual(self.hashes()[:3], self.before[:3])
