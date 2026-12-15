@@ -29,6 +29,9 @@ directions repeat when you hold them.
 | **REC** | start or stop recording, from any screen | | | | |
 | **BIND** | start a bind, press again to cancel | | | | |
 
+Your radio's keys can drive all of this too, with its beeps coming back as
+buzzes: see [RC Buttons](RC_BUTTONS.md) (driving the menus from your radio).
+
 ## The live view
 
 With no aircraft the goggle shows the **fpvOS** wordmark and *Ready*. When the
