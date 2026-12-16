@@ -6,9 +6,10 @@
 #   scripts/native-runtime.sh draco      # HGLRC Draco, board patch included
 # kestrel-gnd at KESTREL_PIN and ar_libre at AR_LIBRE_VERSION (from
 # KESTREL_SITE and AR_LIBRE_SITE, GitHub unless set), built natively for
-# AArch64 in scripts/native-runtime/Dockerfile (emulated on another host).
-# The menu's version label is fpvOS's release - the VERSION file, or
-# KESTREL_GND_VERSION_LABEL - and the binary reports the real build time, so
+# AArch64 in scripts/native-runtime/Dockerfile (emulated on another host) with
+# SOURCE_DATE_EPOCH at kestrel-gnd's commit time, so the same pins give the
+# same file. The menu's version label is fpvOS's release - the VERSION file,
+# or KESTREL_GND_VERSION_LABEL - and the binary reports that build time, so
 # the UI names what it is. kestrel-native checks it against
 # br-external/package/kestrel-native/runtime.hash; after moving a pin, run
 # this for both boards and put the sums it prints there.
@@ -58,6 +59,7 @@ done
 KG_REV=$(git -C "$WORK/kestrel-gnd" rev-parse HEAD)
 AR_REV=$(git -C "$WORK/ar_libre" rev-parse HEAD)
 FPVOS_VERSION=${KESTREL_GND_VERSION_LABEL:-$(sh "$ROOT/scripts/fpvos-version" "$ROOT" | cut -d+ -f1)}
+EPOCH=$(git -C "$WORK/kestrel-gnd" log -1 --format=%ct HEAD)
 
 # The idle screen's font and background are the VRX Pro's.
 ASSETS=$ROOT/br-external/board/ascent-vrx-pro/rootfs-overlay
@@ -68,8 +70,8 @@ cp "$ASSETS/usr/share/fonts/truetype/chakra-petch/ChakraPetch-SemiBold.ttf" \
 docker build -q --platform linux/arm64 -t "$IMAGE" \
 	--build-arg UID="$(id -u)" --build-arg GID="$(id -g)" "$(dirname "$DOCKERFILE")" > /dev/null
 # The build directory starts empty every time: nothing from an earlier pin.
-docker run --rm --platform linux/arm64 -v "$WORK:/w" -e KG_LABEL="$FPVOS_VERSION" \
-	-e BOARD="$BOARD" -e KG_REV="$KG_REV" ${NATIVE_RUNTIME_DOCKER_ARGS:-} "$IMAGE" bash -euo pipefail -c '
+docker run --rm --platform linux/arm64 -v "$WORK:/w" -e SOURCE_DATE_EPOCH="$EPOCH" \
+	-e KG_LABEL="$FPVOS_VERSION" -e BOARD="$BOARD" -e KG_REV="$KG_REV" ${NATIVE_RUNTIME_DOCKER_ARGS:-} "$IMAGE" bash -euo pipefail -c '
 	rm -rf /w/build /w/runtime.squashfs
 	cc -O2 -Wall -pthread -c /w/ar_libre/lib/arlink.c -o /w/arlink.o
 	rm -f /w/libar8030_client.a && ar rcsD /w/libar8030_client.a /w/arlink.o
