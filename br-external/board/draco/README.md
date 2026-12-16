@@ -4,7 +4,8 @@ Build with `./build.sh draco`; output goes to `output/draco/images`.
 The receiver image includes Linux 6.18, Kestrel Ground, hardware decoding,
 HDMI output, eight buttons, SD recording, internal settings/pairing storage,
 USB networking, root SSH (`root:root`), and the updater/recovery service.
-These are integrated and build-tested; Draco hardware acceptance is pending.
+These are integrated, build-tested and verified on a Draco B07: HDMI
+video, the radio link and the keys.
 Do not select a P1 target in a flasher.
 
 ## Board support
@@ -76,6 +77,10 @@ after our kernel boots. The vendor release contains no SPL, so shared SoC
 identity alone does not establish its loader behavior.
 
 ## First installation from B07
+
+The install relies on stock's clean-boot hook: the Companion's Draco
+profile (stock detection, the unit choice, its own recovery bundle) is in
+review at fpvOS_companion, and until it lands this flow is manual.
 
 Keep a complete off-device flash backup and stable power. Remove the SD card
 for this first test. Use the newly built updater together with this image;
