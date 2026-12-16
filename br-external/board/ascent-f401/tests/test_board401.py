@@ -90,6 +90,20 @@ check("dts i2c4 has no resets property",
       "periph_reset 20" not in dts_code)
 check("dts SoC rtc disabled (PCF8563 is the clock)",
       re.search(r"&rtc \{\s*status = \"disabled\";", dts_code) is not None)
+# Supply: ar9311_temp hwmon in0 on SAR ADC ch 1 with the CX10's own
+# measured divider ratio; no borrowed VRX vin-fit, and &adc (IIO)
+# disabled so the temp driver is the ADC's only sampler.
+check("dts supply vin channel/ratio on soc_temp",
+      "artosyn,vin-channel = <1>;" in dts_code and
+      "artosyn,vin-ratio-permille = <15216>;" in dts_code)
+check("dts has no vin-fit (board-485 coefficients)",
+      "vin-fit" not in dts_code)
+check("dts adc disabled (soc_temp owns the SAR ADC)",
+      re.search(r"&adc \{\s*status = \"disabled\";", dts_code) is not None)
+check("defconfig ar9311_temp enabled",
+      "BR2_PACKAGE_AR9311_TEMP=y" in defconfig)
+check("fragment has no IIO SAR ADC",
+      "CONFIG_ARTOSYN_ADC=y" not in fragment)
 
 # Fragment: BT.1120 panel + unbound bridge, no HDMI bridge, PCF8563.
 for needle in ["CONFIG_DRM_PANEL_ASCENT_F401_BT1120=y",

@@ -57,10 +57,11 @@ CONFIG_RTC_HCTOSYS_DEVICE="rtc0"
 CONFIG_RTC_INTF_DEV=y
 CONFIG_RTC_DRV_PCF8563=y
 
-# SAR ADC built in for the battery channel (ch 1; divider/fit still
-# unmeasured, so readings are approximate).
-CONFIG_IIO=y
-CONFIG_ARTOSYN_ADC=y
+# No IIO SAR ADC: the supply (ch 1) is sampled by ar9311_temp
+# through &soc_temp's vin properties, and &adc stays disabled so
+# the two drivers never share the ADC window, as on the VRX.
+# CONFIG_IIO is not set
+# CONFIG_ARTOSYN_ADC is not set
 
 # MMC built in so the SDIO radio and SD hosts probe early, incl.
 # vqmmc/pwrseq sequencing, matching the working CX10 kernel base.
