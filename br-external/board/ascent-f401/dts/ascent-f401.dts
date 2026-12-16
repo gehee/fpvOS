@@ -27,8 +27,8 @@
  *   match VRX's number, but it was read from CX10 scripts, not copied).
  * - No VRX supply-fit coefficients (board 485) on &soc_temp. Stock CX10
  *   has no battery fit table at all (battery is SoC ADC ch 1, mV direct
- *   via HAL); the temp driver's vin-fit is for the supply, not the
- *   temperature, and CX10's divider/fit is unknown. See &soc_temp below.
+ *   via HAL); the CX10 supply uses its own measured divider ratio
+ *   instead. See &soc_temp below.
  */
 
 /dts-v1/;
@@ -106,17 +106,29 @@
 	status = "okay";
 };
 
-/* SoC temperature (ar9311_temp driver, hwmon temp1_input). No
- * supply channel is given here, so the temp driver never samples
- * the SAR ADC behind the ADC driver (the windows overlap at
- * 0xa108000). The VRX vin-fit is board-485 specific and must not
- * be copied; stock CX10 has no battery fit table (battery is SoC
- * ADC ch 1, mV direct via the stock HAL; divider/fit unknown).
+/* SoC temperature and supply (ar9311_temp driver, hwmon
+ * temp1_input and in0_input). The supply is SAR ADC channel 1
+ * (stock CX10 battery channel, mV direct via the stock HAL; no
+ * stock fit table exists, and the VRX vin-fit is board-485
+ * specific and must not be copied). The divider ratio was
+ * measured on hardware against a multimeter: an earlier ratio
+ * of 14771 permille read 7.865 V where the supply measured
+ * 8.102 V, so 14771 * 8.102 / 7.865 = 15216 permille. That
+ * calibration was taken through a userspace SAR ADC reader, not
+ * through this driver's hwmon path, so treat the ratio as
+ * approximate until in0_input is checked against a meter on
+ * this DT; the menu voltage offset covers residual error.
+ * &adc below stays disabled so this driver is the SAR ADC's
+ * only sampler, as on the VRX: the two windows overlap at
+ * 0xa108000 and nothing else on this board uses the IIO ADC
+ * (the keys are the I2C-1 0x54 ladder).
  * NOTE: the driver computes T = (code * 5320 - 1373400) / 10000,
  * but the CX10 stock fit is temp_C = code * 0.532 - 136.76, about
  * 0.58 degrees C higher; that offset lives in the driver. */
 &soc_temp {
 	status = "okay";
+	artosyn,vin-channel = <1>;
+	artosyn,vin-ratio-permille = <15216>;
 };
 
 &vpu {
@@ -509,15 +521,15 @@ sd_vqmmc: regulator-sd-vqmmc {
 	status = "okay";
 };
 
-/* SAR ADC block (artosyn,adc). The CX10 battery is SoC ADC ch 1,
- * but its divider/fit is unmeasured, so no vin-divider node can be
- * filled in from evidence (other boards' dividers are
- * board-specific; do not copy). The keys are NOT on this ADC
- * (I2C-1 0x54 front-panel ADC), so no adc-keys node either.
- * &soc_temp deliberately carries no supply channel, so the temp
- * driver never samples the ADC behind this driver. */
+/* SAR ADC block (artosyn,adc): deliberately disabled. The CX10
+ * supply (SoC ADC ch 1) is sampled by ar9311_temp through
+ * &soc_temp above, whose window overlaps this block's at
+ * 0xa108000; enabling both would put two drivers on the same
+ * ADC. The keys are NOT on this ADC (I2C-1 0x54 front-panel
+ * ADC), so no adc-keys node either, and no vin-divider node:
+ * the divider lives in &soc_temp's vin-ratio-permille. */
 &adc {
-	status = "okay";
+	status = "disabled";
 };
 
 / {

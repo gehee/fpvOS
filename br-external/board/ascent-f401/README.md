@@ -51,8 +51,16 @@ one, and the keys are the I2C-1 0x54 ladder, not the SoC ADC).
   The reader is kestrel-gnd's gnd401 block (separate repo).
 - Clock: external PCF8563 on i2c1 0x51, verified keeping time
   across power-off. The SoC RTC never ticks and is disabled.
-- Battery: SoC ADC ch 1; divider/fit unmeasured, so voltage
-  readings are approximate. No other board's fit is copied.
+- Battery/supply: SoC ADC ch 1, read by ar9311_temp as hwmon
+  in0_input (`artosyn,vin-channel = <1>`,
+  `artosyn,vin-ratio-permille = <15216>` on `&soc_temp`). The
+  ratio was calibrated on hardware against a multimeter
+  (14771 permille read 7.865 V at a measured 8.102 V;
+  14771 * 8.102 / 7.865 = 15216), but through a userspace SAR
+  ADC reader, so it is approximate until in0_input is checked
+  against a meter on this DT. No other board's fit is copied.
+  `&adc` (IIO) stays disabled so ar9311_temp is the SAR ADC's
+  only sampler, as on the VRX.
 - Radio: pin-mux differs from the VRX in 10 of 29 pins
   (`radio.md`, `radio-pinmux.json`, `radio.json` derived from the
   stock ground config; the MACs in it are vendor placeholders,
@@ -75,7 +83,7 @@ with the third-party kernel/rootfs base — link, boot, clock,
 pairing persistence and recording on real CX10 hardware.
 
 Not verified: own-build colours (garbled, above), GM8827C I2C,
-battery fit, the updater install path end to end with an in-tree
+supply ratio through the hwmon path (above), the updater install path end to end with an in-tree
 build (the backend's `BOARD_TYPE=Gnd` gate is weaker than the
 VRX's and its `stock_mtd_prefix` form is unconfirmed on the live
 cmdline), bridge mode over USB, TX power table (none shipped;
