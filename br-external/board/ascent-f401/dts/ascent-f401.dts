@@ -180,8 +180,7 @@
 	 * bridge I2C init is not required for a normal picture: the
 	 * third-party build that displays normally on this hardware
 	 * has no bridge node and sends no init, and neither does the
-	 * stock DTB. The gm8827c driver (kernel patch 0050) stays
-	 * built in but unbound until the real bus/address is
+	 * stock DTB. 	 * built in but unbound until the real bus/address is
 	 * identified. PDWN is driven by S45 (GPIO20, see &gpio). */
 };
 
@@ -537,7 +536,7 @@ sd_vqmmc: regulator-sd-vqmmc {
 		compatible = "pwm-backlight";
 		pwms = <&pwm0 5 20000>;
 		brightness-levels = <0 1900 3800 5700 7600 9500 11400 13300 15200 17100 19000>;
-		default-brightness-level = <10>;
+		default-brightness-level = <0>;
 	};
 };
 

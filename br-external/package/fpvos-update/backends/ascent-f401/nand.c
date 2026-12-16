@@ -5,7 +5,10 @@
  * called out in board/ascent-f401/README.md: stock app.version says
  * BOARD_TYPE=Gnd (not a board-unique value), and stock_mtd_prefix is
  * kept verbatim although the CX10 stock DTB bootargs carries no
- * mtdparts string, so the live /proc/cmdline form is unverified.
+ * mtdparts string. That exact string has been seen in the
+ * U-Boot-supplied /proc/cmdline on this unit (under an fpvOS kernel;
+ * U-Boot overwrites the DTB bootargs); a live read under stock itself
+ * is still outstanding, so the gate is not loosened.
  * Only kernel, DTB, and the inactive userapp region. only kernel, DTB, and the inactive userapp region.
  * The boot chain, GPT, active vendor rootfs and vendor data are never writable
  * through this program. First implementation refuses existing bad blocks.
@@ -445,11 +448,11 @@ static int boot(void)
 	if (export_range(&parts[3], DATA_START, len, WORK "/boot.fwu") ||
 	    verify(WORK "/boot.fwu", ROOT_IMAGES) ||
 	    compare_range(&parts[1], 0, ROOT_IMAGES "/kernel.img") ||
-	    compare_range(&parts[2], 0, ROOT_IMAGES "/ascent-gnd485.dtb"))
+	    compare_range(&parts[2], 0, ROOT_IMAGES "/ascent-f401.dtb"))
 		return 11;
 
 	unlink(ROOT_IMAGES "/kernel.img");
-	unlink(ROOT_IMAGES "/ascent-gnd485.dtb");
+	unlink(ROOT_IMAGES "/ascent-f401.dtb");
 	return 0;
 }
 /* Own a private snapshot before verification. A receiver restart may unlink or
@@ -493,7 +496,7 @@ static int install(const char *source)
 	int changed[3] = {0}, result = -1;
 	snprintf(package, sizeof(package), "%s/package.fwu", dir);
 	snprintf(kernel, sizeof(kernel), "%s/kernel.img", dir);
-	snprintf(dtb, sizeof(dtb), "%s/ascent-gnd485.dtb", dir);
+	snprintf(dtb, sizeof(dtb), "%s/ascent-f401.dtb", dir);
 	for (unsigned i = 0; i < 3; i++)
 		snprintf(backups[i], sizeof(backups[i]), "%s/before-%u", dir, i);
 	if (snapshot_package(source, package) || verify(package, dir))

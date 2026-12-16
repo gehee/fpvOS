@@ -105,14 +105,21 @@ check("defconfig ar9311_temp enabled",
 check("fragment has no IIO SAR ADC",
       "CONFIG_ARTOSYN_ADC=y" not in fragment)
 
-# Fragment: BT.1120 panel + unbound bridge, no HDMI bridge, PCF8563.
+# Fragment: BT.1120 panel, no HDMI bridge, no GM8827C driver, PCF8563.
 for needle in ["CONFIG_DRM_PANEL_ASCENT_F401_BT1120=y",
-               "CONFIG_DRM_GM8827C=y", "CONFIG_RTC_DRV_PCF8563=y",
+               "CONFIG_RTC_DRV_PCF8563=y",
                "CONFIG_GPIO_SYSFS=y", "CONFIG_I2C_CHARDEV=y"]:
     check(f"fragment {needle}", needle in fragment)
 check("fragment has no LT9611", "LT9611" not in strip_comments(fragment))
+check("fragment has no GM8827C driver",
+      "CONFIG_DRM_GM8827C" not in fragment)
+check("defconfig vo-aacenc for DVR audio",
+      "BR2_PACKAGE_VO_AACENC=y" in defconfig)
+check("dts backlight default off until sequenced",
+      "default-brightness-level = <0>;" in dts_code)
 
-# Backend profile: board 401, partition-capped bundle, no restore yet.
+# Backend profile: board 401, partition-capped bundle, restore bundle
+# declared (stock kernel+DTB; round trip not yet hardware-verified).
 profile = json.loads(read(ROOT / "br-external/package/fpvos-update"
                                "/backends/ascent-f401/profile.json"))
 check("profile board_id/hardware",
@@ -122,6 +129,16 @@ check("profile bundle within fpvos partition limit",
       profile["bundle_limits"][0] <= 21757952)
 check("profile limits kernel/dtb/rootfs",
       profile["limits"] == [6291456, 393216, 16777216])
+check("profile restore declared",
+      profile["counts"] == [3, 2] and
+      profile["restore_sources"] == ["kernel.before.bin", "dtb.before.bin"] and
+      profile["bundle_limits"][1] == 6685184)
+backend = ROOT / "br-external/package/fpvos-update/backends/ascent-f401"
+for src in ["images.c", "nand.c"]:
+    check(f"backend {src} has no gnd485",
+          "gnd485" not in read(backend / src).lower())
+check("backend expects the DTS root compatible",
+      '"caddx,ascent-f401"' in read(backend / "images.c"))
 
 # Evidence files parse and stay honest.
 keys = json.loads(read(BOARD / "keys.json"))
@@ -138,6 +155,8 @@ check("radio.json MACs are placeholders", "66000000" in radio)
 s45 = read(BOARD / "rootfs-overlay/etc/init.d/S45ascent-f401-panel")
 check("S45 PDWN GPIO20", "PDWN_GPIO=20" in s45)
 check("S45 bias 0x3e", "0x3e" in s45)
+check("S45 gpio base not found fails, no fallback 0",
+      "echo 0" not in s45 and "no Artosyn gpiochip" in s45)
 check("S45 no force-init / persist experiment flags",
       "force-bridge-init" not in s45 and "strap105" not in s45
       and "pdwn-gpio" not in s45)

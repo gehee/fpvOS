@@ -43,8 +43,7 @@ one, and the keys are the I2C-1 0x54 ladder, not the SoC ADC).
 - GM8827C I2C: **bus/address unidentified.** i2c4/0x39 was tried
   on hardware and excluded (writes ACK, readback 0, ID 0x0000,
   picture unchanged). Kernel patch 0050 carries the stock
-  15-entry init table (`gm8827c-init.json`, derived data) behind
-  a chip-ID gate, but no DTS node binds it. The build that
+  15-entry init table (`gm8827c-init.json`, derived data)   a chip-ID gate, but no DTS node binds it. The build that
   displays normally sends no bridge init at all.
 - Keys: front-panel ADC ladder on I2C-1 0x54, 8 keys, ±89 mV
   windows (`keys.json`). The SoC-ADC ladder is dead code in stock.

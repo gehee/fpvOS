@@ -23,7 +23,7 @@ static int dtb_valid(const unsigned char *b, size_t n, unsigned kind)
 	size_t pos = structure, end = structure + structure_size;
 	unsigned depth = 0, roots = 0;
 	int compatible = 0;
-	const char *expected = kind ? "artosyn,proxima-9311" : "caddx,ascent-gnd485";
+	const char *expected = kind ? "artosyn,proxima-9311" : "caddx,ascent-f401";
 	while (pos + 4 <= end) {
 		uint32_t token = fpvos_get_be32(b + pos);
 		pos += 4;
