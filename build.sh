@@ -10,7 +10,7 @@
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
 #   ./build.sh p1-gnd [config|kernel|all|recovery]  # BETAFPV P1 goggles, goggles Pro + VRX, one image (.fwu each, experimental); recovery = slim HID-upload kernel
-#   ./build.sh draco [config|kernel|all] # HGLRC Draco experimental NAND image
+#   ./build.sh draco [config|kernel|all|recovery] # HGLRC Draco experimental NAND image; recovery = slim HID-upload kernel
 #   ./build.sh skyzone-steadydigital-flash [config|kernel|all|recovery] # Skyzone SteadyDigital flashable NAND image (.fwu); recovery = slim HID-upload kernel
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
@@ -86,7 +86,10 @@ case "${1:-all}" in
                   make -C "$ROOT/output/draco" ar9311-mmc-rebuild ar9311-temp-rebuild ar-libre-rebuild ar9311-radio-rebuild ;;
           all) OPEN8030_PRIVATE_DIR="$EXT/package/open8030/private" make -C "$ROOT/output/draco" ;;
         esac ;;
-      *) echo "usage: $0 draco [config|kernel|all]" >&2; exit 1 ;;
+      # The slim upload recovery kernel the HID loader boots
+      # (images/kernel-recovery.img), from a copy of the build's kernel.
+      recovery) "$EXT/board/draco/recovery-kernel.sh" "$ROOT/output/draco" ;;
+      *) echo "usage: $0 draco [config|kernel|all|recovery]" >&2; exit 1 ;;
     esac ;;
 
   p1-goggle)
