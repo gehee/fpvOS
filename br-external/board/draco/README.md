@@ -38,7 +38,6 @@ user defaults merged in stock order. Each boot merges that device's
 stopped while the UI and USB remain available. The protocol role changes
 from stock AP to DEV to match fpvOS air units, and Kestrel manages pairing
 in its own persistent state. Existing stock pairing is not imported.
-Kestrel is explicitly told the loaded radio firmware is stock.
 
 This does **not** supply an Open8030 Draco RF profile. Open8030-specific
 features such as spectator mode are not claimed. A verified RF profile can
