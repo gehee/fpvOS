@@ -3,16 +3,15 @@
 # the CX10 has no LT9611, so CONFIG_DRM_LONTIUM_LT9611 is deliberately
 # absent. Display is 16-bit BT.1120 VO -> GM8827C (TTL-to-LVDS) ->
 # LCD, DSI disabled (profile ascent-f401-bt1120, kernel patch 0049,
-# incl. the fixed-mode panel driver). The GM8827C I2C config driver
-# (0050) is built in but unbound: its bus/address is unidentified
-# (i2c4/0x39 was tried on hardware and excluded).
+# incl. the fixed-mode panel driver). No GM8827C I2C driver: its
+# bus/address is unidentified (i2c4/0x39 was tried on hardware and
+# excluded), so there is nothing to bind.
 CONFIG_MTD=y
 CONFIG_MTD_SPI_NAND=y
 # CONFIG_MTD_PARTITIONED_MASTER is not set
 CONFIG_USB_DWC2_PERIPHERAL=y
 CONFIG_DRM=y
 CONFIG_DRM_ARTOSYN=y
-CONFIG_DRM_GM8827C=y
 CONFIG_DRM_PANEL_ASCENT_F401_BT1120=y
 CONFIG_DRM_DISPLAY_CONNECTOR=y
 # CONFIG_DRM_FBDEV_EMULATION is not set

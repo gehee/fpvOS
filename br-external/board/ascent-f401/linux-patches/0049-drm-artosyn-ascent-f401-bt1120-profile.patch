@@ -274,7 +274,7 @@ far as it is understood, not a claim of correct colours.
 +		/* Colour bring-up evidence: read back the format
 +		 * registers actually latched (CSC_EN
 +		 * at 0x1f20 must read 0). */
-+		dev_info(vo->drm.dev,
++		dev_dbg(vo->drm.dev,
 +			 "f401 bt1120: DPI_CTRL=0x%08x DVP_OUT_CTRL=0x%08x CSC_EN=0x%08x CSC_CLAMP0=0x%08x DITHER_CTRL=0x%08x\n",
 +			 readl(vo->regs + VO_DPI_CTRL),
 +			 readl(vo->regs + VO_DVP_OUT_CTRL),
@@ -323,7 +323,7 @@ far as it is understood, not a claim of correct colours.
 + * command sequence in stock firmware: LCD rails, the i2c4 0x3e
 + * +/-6.0 V bias IC, backlight and bridge PDWN are sequenced by
 + * userspace replaying stock run.sh (S45ascent-f401-panel), and the
-+ * GM8827C register table is sent by the standalone gm8827c I2C
++ * No GM8827C I2C init is sent (bus/address unidentified).
 + * driver only after its 0x4401 ID check passes (D1 unverified).
 + *
 + * The nominal CEA-16 1080p60 mode advertised here makes

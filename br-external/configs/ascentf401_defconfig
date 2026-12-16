@@ -31,6 +31,9 @@ BR2_PACKAGE_AR9311_MEDIA_TEST=y
 BR2_PACKAGE_AR9311_GE2D=y
 BR2_PACKAGE_AR9311_TEMP=y
 BR2_PACKAGE_KESTREL_NATIVE=y
+# DVR fmt3 audio (kestrel-gnd) encodes its AAC track with vo-aacenc;
+# without it the shipped image records video only.
+BR2_PACKAGE_VO_AACENC=y
 BR2_PACKAGE_AR9311_FIRMWARE=y
 # The CX10 stock 18.21.17 decoder blob (chagall.bin, 998,144 bytes,
 # SHA-256 99bc74cd...fd8ac) is byte-identical to the VRX blob,
@@ -68,7 +71,7 @@ BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/linux.fragment"
 # ascent-vrx/linux-patches carries only 0009, the bank-aware MTD
 # partition parser the F401 DTS declares; referencing it avoids a
-# diverging copy. ascent-f401/linux-patches carries 0049/0050.
+# diverging copy. ascent-f401/linux-patches carries 0049.
 BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-vrx/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/linux-patches"
 BR2_LINUX_KERNEL_IMAGE=y
 BR2_LINUX_KERNEL_DTS_SUPPORT=y

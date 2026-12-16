@@ -37,9 +37,12 @@ find_gpio_base() {
             cat "$chip/base"; return 0
         fi
     done
-    echo 0
+    return 1
 }
-GPIO_BASE=$(find_gpio_base)
+if ! GPIO_BASE=$(find_gpio_base); then
+    log "FAIL no Artosyn gpiochip found; panel sequence skipped"
+    exit 0
+fi
 
 gpio_set() {
     pin=$((GPIO_BASE + $1))
