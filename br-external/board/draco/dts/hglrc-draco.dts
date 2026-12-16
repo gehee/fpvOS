@@ -168,10 +168,13 @@
 			compatible = "artosyn,protemp";
 			reg = <0x00 0xa108000 0x00 0x21c>;
 			status = "okay";
-			io-channels = <0x08 0x00>;
-			io-channel-names = "vin";
+			/* The supply (RX SUPPLY): the board's voltage divider on the
+			 * SAR ADC's channel 0, x20.200 - ar9311_temp gives it as
+			 * in0_input. The vendor DT's io-channels and
+			 * vin-offset-microvolt are the same wiring in the vendor
+			 * kernel's properties; this driver reads neither. */
+			artosyn,vin-channel = <0x00>;
 			artosyn,vin-ratio-permille = <0x4ee8>;
-			artosyn,vin-offset-microvolt = <0xe5588>;
 		};
 
 		i2c@1200000 {
