@@ -25,17 +25,24 @@ start() {
     done
     # Cold-boot race: the first modeset can leave the LT9611 unlocked (EDID
     # reads all-FF, "video check" reports hactive_a=0). Re-arm the receiver
-    # until the display pipeline actually locks.
-    (
-        i=0
-        while [ "$i" -lt 12 ]; do
-            sleep 15
-            i=$((i + 1))
-            if dmesg 2>/dev/null | grep -qE "video check: hactive_a=[1-9]"; then break; fi
-            p=$(pidof kestrel-gnd 2>/dev/null || true)
-            if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi
-        done
-    ) >/dev/null 2>&1 &
+    # until the display pipeline actually locks. Only units whose bridge can
+    # miss the cold-boot lock ask for it (KESTREL_NATIVE_HDMI_REARM=1 in
+    # their /etc/default/kestrel-native, as the Draco's does): this script is
+    # shared, and a panel or a monitor-less box would otherwise have the
+    # receiver killed twelve times on every boot.
+    [ ! -r /etc/default/kestrel-native ] || . /etc/default/kestrel-native
+    if [ "${KESTREL_NATIVE_HDMI_REARM:-0}" = 1 ]; then
+        (
+            i=0
+            while [ "$i" -lt 12 ]; do
+                sleep 15
+                i=$((i + 1))
+                if dmesg 2>/dev/null | grep -qE "video check: hactive_a=[1-9]"; then break; fi
+                p=$(pidof kestrel-gnd 2>/dev/null || true)
+                if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi
+            done
+        ) >/dev/null 2>&1 &
+    fi
 }
 stop() {
     if running; then
