@@ -1,8 +1,34 @@
+From 97483e4006e02c5b51dc73ff6edbe1c69961dbb2 Mon Sep 17 00:00:00 2001
+From: mh1412 <mh1412@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:25:20 -0500
+Subject: [PATCH] Draco: HGLRC Draco GND (B07) board support
+
+mh1412's original Draco BSP port - the board descriptor, the build flags and
+the Open8030 radio-firmware option - rebased onto e650033d, the kestrel-gnd
+commit the fpvOS tree pins, and adapted to the current board-descriptor
+struct (the Board type grew fields since his pin, among them the radio's
+remote port, so draco's positional initializer carries an empty one). The
+fpvOS runtime (runtime.hash) was rebuilt with it and the image verified on a
+real unit.
+
+Co-Authored-By: Corey-Harding <Corey-Harding@users.noreply.github.com>
+---
+ app/ascent_main.cpp       |  7 +++++++
+ bsp/board.cpp             |  2 ++
+ bsp/bsp.hpp               |  2 ++
+ bsp/draco.cpp             | 12 ++++++++++++
+ bsp/p1_goggle.cpp         |  3 ++-
+ cmake/features.cmake      | 15 +++++++++++----
+ kestrel_gnd_features.h.in |  2 ++
+ platform/p1_panel.cpp     |  4 ++--
+ 8 files changed, 40 insertions(+), 7 deletions(-)
+ create mode 100644 bsp/draco.cpp
+
 diff --git a/app/ascent_main.cpp b/app/ascent_main.cpp
-index 50a6114..a07823b 100644
+index c23686c..30e166e 100644
 --- a/app/ascent_main.cpp
 +++ b/app/ascent_main.cpp
-@@ -205,6 +205,12 @@ Options options(int argc, char **argv) {
+@@ -234,6 +234,12 @@ Options options(int argc, char **argv) {
              o.platform.force_display = true;
          else if (arg == "--no-radio")
              o.radio = false;
@@ -15,7 +41,7 @@ index 50a6114..a07823b 100644
          else if (arg == "--show-menu")
              o.menu = true;
          else if (arg == "--trace-dir")
-@@ -247,6 +253,7 @@ Options options(int argc, char **argv) {
+@@ -276,6 +282,7 @@ Options options(int argc, char **argv) {
                   "  --preferences FILE  Older UI preferences, moved into --settings once\n"
                   "  --show-menu --vector --no-radio --seconds N\n"
                   "  --pairing FILE      Persistent native pairing file\n"
@@ -37,18 +63,18 @@ index bb4a40b..1d5090f 100644
      return ascent();
  #else
 diff --git a/bsp/bsp.hpp b/bsp/bsp.hpp
-index f8f36c9..19a0a89 100644
+index 4ecd670..8d295e6 100644
 --- a/bsp/bsp.hpp
 +++ b/bsp/bsp.hpp
-@@ -112,6 +112,7 @@ struct Board {
-     // a unit without the hwmon device or the PWM controller has none.
-     SupplyHwmon supply_hwmon[2];
-     Beeper      beeper;
+@@ -127,6 +127,7 @@ struct Board {
+     // for CRSF or SBUS, and the same pin as a GPIO, to time PPM's edges.
+     // All null where the box has none.
+     RemotePort  remote;
 +    const char *evdev_name = "";
  };
  
  // Counts on `adc` to millivolts at the pin.
-@@ -129,6 +130,7 @@ const Board &vrx_pro();
+@@ -144,6 +145,7 @@ const Board &vrx_pro();
  const Board &pc();
  const Board &ascent();
  const Board &p1_goggle();
@@ -58,10 +84,10 @@ index f8f36c9..19a0a89 100644
  const Board &board();
 diff --git a/bsp/draco.cpp b/bsp/draco.cpp
 new file mode 100644
-index 0000000..c11243c
+index 0000000..91d094a
 --- /dev/null
 +++ b/bsp/draco.cpp
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +#include "bsp/bsp.hpp"
 +namespace bsp {
 +// GPIO keys, voltage divider and temperature are exposed by Linux.
@@ -70,6 +96,7 @@ index 0000000..c11243c
 +    {{"", 0, 1}, 1, 0, 1}, {"", "ar9311_temp", "temp1_input"}, {""},
 +    {{"", "", 0}, {"", "", 0}},
 +    {{"", 0, 0, 0, 0}, {"", 0, 1}, 0, 0, {"", 0, 0, 0, 0}},
++    {},
 +    "draco-keys"};
 +const Board &draco() { return kDraco; }
 +}
@@ -161,3 +188,6 @@ index 8f6affb..4987a9a 100644
          // Only the run that owns the keypad drives the beeper: a second
          // instance stays quiet. The stock goggles beep once as they come up;
          // so do these - once per process: a session recreated in place (a new
+-- 
+2.56.1
+
