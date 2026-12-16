@@ -1,0 +1,257 @@
+From: fpvOS developers
+Subject: [PATCH] media: nt99235: the frame length writable while streaming
+
+kestrel-air's camera lock (Refresh Sync LEAD) holds the camera to the
+receiver's screen by moving the sensor's frame length a line at a time,
+through V4L2_CID_VBLANK, as fpvOS's sc231ai takes it. The NT99235's is
+SMIA frame_length_lines (0x0340/0x0341), which the vendor's AE commit
+list rewrites with the exposure under the same group hold.
+
+VBLANK becomes writable, from 4 lines shorter than the mode's own frame
+to 64 longer, written under the group hold; each stream and each mode
+starts at the mode's own. The exposure ceiling is the shortest frame
+less the vendor's 2 lines (1119 at 1080p60, was 1123), so an exposure
+never stretches a frame the lock has set. dump_smia also reads the
+sensor's minimum frame length and frame blanking.
+
+diff --git a/overlay/drivers/media/artosyn/nt99235.c b/overlay/drivers/media/artosyn/nt99235.c
+--- a/overlay/drivers/media/artosyn/nt99235.c
++++ b/overlay/drivers/media/artosyn/nt99235.c
+@@ -76,6 +76,24 @@
+ #define NT99235_REG_AGAIN_0		0x0206
+ #define NT99235_REG_AGAIN_1		0x0207
+ 
++/*
++ * fpvOS: the frame length, SMIA's frame_length_lines at 0x0340/0x0341, which
++ * every mode table writes. The vendor's AE commit list carries it beside the
++ * exposure and gain (0x0202, 0x0203, 0x0206, 0x0207, 0x0340, 0x0341, under
++ * the same group hold), so the sensor takes it while streaming.
++ *
++ * kestrel-air's camera lock holds the camera to the receiver's screen with it,
++ * through V4L2_CID_VBLANK, as with fpvOS's sc231ai: a few lines shorter than
++ * the mode's own (a line is ~0.09% of 1080p60's frame) and more longer. The
++ * exposure stays NT99235_EXPOSURE_MARGIN short of the shortest frame, the
++ * vendor's vts - 2, so it never stretches a frame the lock has set.
++ */
++#define NT99235_REG_FRAME_LENGTH_HI	0x0340
++#define NT99235_REG_FRAME_LENGTH_LO	0x0341
++#define NT99235_LOCK_SHORTER		4
++#define NT99235_LOCK_LONGER		64
++#define NT99235_EXPOSURE_MARGIN		2
++
+ /*
+  * Analogue gain is an index into a 97-entry quantisation table in the vendor
+  * library, not a linear register value. The control carries the raw sensor code,
+@@ -100,7 +118,7 @@
+  * Vendor's observed indoor starting point, in lines. Deliberately near the
+  * ceiling: the sensor runs at power-on defaults otherwise and the resulting
+  * frame is black, so erring bright makes a first capture legible. Clamped to
+- * the mode's vts - 2 in any case.
++ * the mode's longest exposure in any case (fpvOS: nt99235_exposure_max).
+  */
+ #define NT99235_EXPOSURE_DEFAULT	1123
+ #define NT99235_EXPOSURE_MIN		1
+@@ -508,6 +526,30 @@ static const struct nt99235_mode nt99235_modes[] = {
+ 		     nt99235_regs_1280x720p90),
+ };
+ 
++/* fpvOS: a mode's own vertical blanking, the range the camera lock may move
++ * it in, and the longest exposure that fits the shortest of those frames.
++ */
++static u32 nt99235_vblank_def(const struct nt99235_mode *mode)
++{
++	return mode->vts - mode->height;
++}
++
++static u32 nt99235_vblank_min(const struct nt99235_mode *mode)
++{
++	return nt99235_vblank_def(mode) - NT99235_LOCK_SHORTER;
++}
++
++static u32 nt99235_vblank_max(const struct nt99235_mode *mode)
++{
++	return min_t(u32, nt99235_vblank_def(mode) + NT99235_LOCK_LONGER,
++		     U16_MAX - mode->height);
++}
++
++static u32 nt99235_exposure_max(const struct nt99235_mode *mode)
++{
++	return mode->height + nt99235_vblank_min(mode) - NT99235_EXPOSURE_MARGIN;
++}
++
+ /*
+  * Bayer order is unconfirmed: it is not recoverable from the vendor library
+  * (the ISP is told the order out of band) and is cheapest to settle by looking
+@@ -802,6 +844,9 @@ static const struct nt99235_cap_reg nt99235_smia_caps[] = {
+ 	{ 0x1000, 1, "integration_time_capability" },
+ 	{ 0x1004, 2, "coarse_integration_time_min" },
+ 	{ 0x1006, 2, "coarse_integration_time_max_margin" },
++	/* fpvOS: how short the camera lock may make a frame. */
++	{ 0x1140, 2, "min_frame_length_lines" },
++	{ 0x114a, 2, "min_frame_blanking_lines" },
+ 	{ 0x1100, 1, "digital_gain_capability" },
+ };
+ 
+@@ -842,7 +887,7 @@ static void nt99235_dump_smia_caps(struct nt99235 *nt99235)
+  */
+ static int nt99235_commit_exposure(struct nt99235 *nt99235, u32 lines, u32 gain)
+ {
+-	u16 max = nt99235->mode->vts - 2;
++	u16 max = nt99235_exposure_max(nt99235->mode);
+ 	int ret;
+ 
+ 	if (lines > max)
+@@ -870,6 +915,28 @@ static int nt99235_commit_exposure(struct nt99235 *nt99235, u32 lines, u32 gain)
+ 	return ret;
+ }
+ 
++/*
++ * fpvOS: the frame length, held like the exposure so it lands on a frame
++ * boundary (the camera lock moves it while streaming).
++ */
++static int nt99235_commit_frame_length(struct nt99235 *nt99235, u32 lines)
++{
++	int ret;
++
++	ret = nt99235_write(nt99235, NT99235_REG_GROUP_HOLD, 1);
++	if (ret)
++		return ret;
++
++	ret = nt99235_write(nt99235, NT99235_REG_FRAME_LENGTH_HI, (lines >> 8) & 0xff);
++	if (!ret)
++		ret = nt99235_write(nt99235, NT99235_REG_FRAME_LENGTH_LO, lines & 0xff);
++
++	if (nt99235_write(nt99235, NT99235_REG_GROUP_HOLD, 0) && !ret)
++		ret = -EIO;
++
++	return ret;
++}
++
+ /*
+  * Apply the current module-parameter values to a bound, powered sensor, and
+  * keep the V4L2 controls showing the same thing.
+@@ -935,7 +1002,7 @@ static const struct kernel_param_ops nt99235_param_ops = {
+ 
+ module_param_cb(exposure, &nt99235_param_ops, &exposure, 0644);
+ MODULE_PARM_DESC(exposure,
+-		 "integration time in lines, clamped to the mode's frame length minus 2; writable while streaming");
++		 "integration time in lines, clamped to the mode's shortest frame length minus 2; writable while streaming");
+ 
+ module_param_cb(gain, &nt99235_param_ops, &gain, 0644);
+ MODULE_PARM_DESC(gain,
+@@ -945,6 +1012,7 @@ static int nt99235_s_ctrl(struct v4l2_ctrl *ctrl)
+ {
+ 	struct nt99235 *nt99235 =
+ 		container_of(ctrl->handler, struct nt99235, ctrl_handler);
++	int ret = 0;
+ 
+ 	/*
+ 	 * Only touch the sensor when it is powered. Controls set while it is
+@@ -959,11 +1027,16 @@ static int nt99235_s_ctrl(struct v4l2_ctrl *ctrl)
+ 		nt99235_commit_exposure(nt99235, nt99235->exposure->val,
+ 					nt99235->again->val);
+ 		break;
++	case V4L2_CID_VBLANK:
++		/* fpvOS: the camera lock. */
++		ret = nt99235_commit_frame_length(nt99235,
++						  nt99235->mode->height + ctrl->val);
++		break;
+ 	}
+ 
+ 	pm_runtime_put(nt99235->dev);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static const struct v4l2_ctrl_ops nt99235_ctrl_ops = {
+@@ -1033,6 +1106,15 @@ static int nt99235_start_stream(struct nt99235 *nt99235)
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * fpvOS: each stream starts at the mode's own frame length, which its
++	 * table has just written; the control follows (the camera lock moves it
++	 * from there, and a lock from a stream before is gone).
++	 */
++	ret = v4l2_ctrl_s_ctrl(nt99235->vblank, nt99235_vblank_def(nt99235->mode));
++	if (ret)
++		return ret;
++
+ 	/* The vendor programs the table and issues stream-on from two separate
+ 	 * framework phases, so the sensor PLL and MCU settle for tens of
+ 	 * milliseconds before streaming; back-to-back writes are a case the
+@@ -1201,6 +1283,9 @@ static int nt99235_set_pad_format(struct v4l2_subdev *sd,
+ 	*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
+ 
+ 	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
++		/* fpvOS: the controls below are changed under their own lock. */
++		guard(mutex)(nt99235->ctrl_handler.lock);
++
+ 		nt99235->mode = mode;
+ 
+ 		/* The link frequency follows the lane count, so the reported
+@@ -1214,14 +1299,18 @@ static int nt99235_set_pad_format(struct v4l2_subdev *sd,
+ 				NT99235_LINE_PIXELS - mode->width,
+ 				NT99235_LINE_PIXELS - mode->width, 1,
+ 				NT99235_LINE_PIXELS - mode->width);
+-		if (nt99235->vblank)
++		if (nt99235->vblank) {
+ 			__v4l2_ctrl_modify_range(nt99235->vblank,
+-				mode->vts - mode->height, mode->vts - mode->height,
+-				1, mode->vts - mode->height);
++				nt99235_vblank_min(mode), nt99235_vblank_max(mode),
++				1, nt99235_vblank_def(mode));
++			__v4l2_ctrl_s_ctrl(nt99235->vblank,
++					   nt99235_vblank_def(mode));
++		}
+ 		if (nt99235->exposure)
+ 			__v4l2_ctrl_modify_range(nt99235->exposure,
+-				NT99235_EXPOSURE_MIN, mode->vts - 2, 1,
+-				min_t(u32, nt99235->exposure->val, mode->vts - 2));
++				NT99235_EXPOSURE_MIN, nt99235_exposure_max(mode), 1,
++				min_t(u32, nt99235->exposure->val,
++				      nt99235_exposure_max(mode)));
+ 	}
+ 
+ 	return 0;
+@@ -1388,19 +1477,19 @@ static int nt99235_init_controls(struct nt99235 *nt99235)
+ 	if (pixel_rate)
+ 		pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
+-	/* fpvOS: the mode's blanking, read-only, for line and frame timing. */
++	/* fpvOS: the mode's blanking, for line and frame timing; the vertical
++	 * writable while streaming (the camera lock), about the mode's own.
++	 */
+ 	nt99235->hblank = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_HBLANK,
+ 		NT99235_LINE_PIXELS - nt99235->mode->width,
+ 		NT99235_LINE_PIXELS - nt99235->mode->width, 1,
+ 		NT99235_LINE_PIXELS - nt99235->mode->width);
+ 	if (nt99235->hblank)
+ 		nt99235->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+-	nt99235->vblank = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_VBLANK,
+-		nt99235->mode->vts - nt99235->mode->height,
+-		nt99235->mode->vts - nt99235->mode->height, 1,
+-		nt99235->mode->vts - nt99235->mode->height);
+-	if (nt99235->vblank)
+-		nt99235->vblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	nt99235->vblank = v4l2_ctrl_new_std(handler, &nt99235_ctrl_ops,
++		V4L2_CID_VBLANK, nt99235_vblank_min(nt99235->mode),
++		nt99235_vblank_max(nt99235->mode), 1,
++		nt99235_vblank_def(nt99235->mode));
+ 
+ 	/*
+ 	 * Writable, unlike the two above. Nothing else sets exposure or gain on
+@@ -1410,9 +1499,10 @@ static int nt99235_init_controls(struct nt99235 *nt99235)
+ 	 */
+ 	nt99235->exposure =
+ 		v4l2_ctrl_new_std(handler, &nt99235_ctrl_ops, V4L2_CID_EXPOSURE,
+-				  NT99235_EXPOSURE_MIN, nt99235->mode->vts - 2,
++				  NT99235_EXPOSURE_MIN,
++				  nt99235_exposure_max(nt99235->mode),
+ 				  1, min_t(u32, exposure,
+-					   nt99235->mode->vts - 2));
++					   nt99235_exposure_max(nt99235->mode)));
+ 
+ 	nt99235->again =
+ 		v4l2_ctrl_new_std(handler, &nt99235_ctrl_ops,
