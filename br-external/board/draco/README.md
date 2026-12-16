@@ -28,16 +28,14 @@ storage services. Board wiring stays in `dts/hglrc-draco.dts`:
   a writable SD card and never falls back to RAM when the card is absent.
 
 The firmware package downloads the pinned official HGLRC B07 image and
-checks both the archive and extracted members. It installs the low-memory
-Wave5 firmware and Draco's stock AR8030 radio image/configuration. No vendor
+checks the archive. It installs the low-memory Wave5 firmware. No vendor
 binary is committed to Git.
 
-The radio uses Draco's RF pin setup and power tables, with channel/customer/
-user defaults merged in stock order. Each boot merges that device's
-`/factory/ar8030_pwr.json`; missing or invalid calibration leaves the radio
-stopped while the UI and USB remain available. The protocol role changes
-from stock AP to DEV to match fpvOS air units, and Kestrel manages pairing
-in its own persistent state. Existing stock pairing is not imported.
+The radio uses Draco's RF pin setup and power tables. Each boot merges that
+device's `/factory/ar8030_pwr.json`; missing or invalid calibration leaves
+the radio stopped while the UI and USB remain available. The protocol role
+changes from stock AP to DEV to match fpvOS air units, and Kestrel manages
+pairing in its own persistent state. Existing stock pairing is not imported.
 
 This does **not** supply an Open8030 Draco RF profile. Open8030-specific
 features such as spectator mode are not claimed. A verified RF profile can
