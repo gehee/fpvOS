@@ -21,14 +21,6 @@ choice
 config BR2_PACKAGE_AR9311_RADIO_OPEN8030
 	bool "Open8030"
 	select BR2_PACKAGE_OPEN8030
-
-config BR2_PACKAGE_AR9311_RADIO_DRACO_STOCK
-	bool "HGLRC Draco B07 stock radio"
-	depends on BR2_PACKAGE_AR9311_FIRMWARE_DRACO_B07
-	help
-	  Use the exact radio image and RF configuration extracted from B07.
-	  The host driver remains ar_libre. A verified Open8030 Draco profile
-	  can replace this independently of the Linux host support.
 endchoice
 
 config BR2_PACKAGE_AR9311_RADIO_CALIBRATION
