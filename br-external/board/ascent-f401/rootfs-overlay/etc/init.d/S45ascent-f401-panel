@@ -1,0 +1,195 @@
+#!/bin/sh
+# CX10 / F401 LCD power sequencing, replaying the stock 18.21.17
+# normal-boot order: straps UPDN(105)/SHLR(106)/ROM(108) at their
+# stock levels 0/0/1, rails low, VCC_EN(19) -> VS_EN(17) -> bias IC
+# i2c4 0x3e regs 0x00/0x01 = 0x14 (VPOS 6.0 V / VNEG -6.0 V, set
+# after VS_EN so the bias IC is powered) -> RST(109) -> STBYB(107)
+# with 0.1/0.1/0.1/0.3 s sleeps, PWM5 backlight, then GM8827C PDWN
+# release on GPIO20 (stock normal-boot script; a clean-mode script
+# labels GPIO68 instead, see the DTS -- GPIO68 is not driven).
+#
+# The sequenced pins are deliberately NOT gpio-hogged in the DTS: a
+# hog claims the line in-kernel, sysfs export fails EBUSY and the
+# panel stays unpowered.
+#
+# Called from inittab after S46kestrel-state and before media-start
+# and the S60 modeset. Every step is best-effort and logged to
+# /tmp/cx10-panel.log so a black screen can be diagnosed from the
+# log alone; boot never blocks on display failures.
+#
+# The GM8827C bridge gets no I2C init here: its bus/address is
+# unidentified (i2c4/0x39 was tried on hardware and excluded), and
+# the build that displays normally on this hardware sends none.
+set -u
+
+LOG=/tmp/cx10-panel.log
+log() {
+    echo "ascent-f401-panel: $*"
+    echo "$(cat /proc/uptime 2>/dev/null | cut -d' ' -f1) $*" >> "$LOG" 2>/dev/null || true
+}
+
+PDWN_GPIO=20
+
+find_gpio_base() {
+    for chip in /sys/class/gpio/gpiochip*; do
+        [ -d "$chip" ] || continue
+        if grep -qiE 'a10a000|artosyn' "$chip/label" 2>/dev/null; then
+            cat "$chip/base"; return 0
+        fi
+    done
+    echo 0
+}
+GPIO_BASE=$(find_gpio_base)
+
+gpio_set() {
+    pin=$((GPIO_BASE + $1))
+    if [ ! -d "/sys/class/gpio/gpio$pin" ]; then
+        if ! echo "$pin" > /sys/class/gpio/export 2>/dev/null; then
+            log "FAIL GPIO$1 ($3) export (sysfs gpio$pin, base $GPIO_BASE) -- hogged/claimed?"
+            return 1
+        fi
+    fi
+    if ! echo out > "/sys/class/gpio/gpio$pin/direction" 2>/dev/null; then
+        log "FAIL GPIO$1 ($3) direction=out"
+        return 1
+    fi
+    if ! echo "$2" > "/sys/class/gpio/gpio$pin/value" 2>/dev/null; then
+        log "FAIL GPIO$1 ($3) value=$2"
+        return 1
+    fi
+    rb=$(cat "/sys/class/gpio/gpio$pin/value" 2>/dev/null || echo '?')
+    log "OK GPIO$1 ($3) =$2 readback=$rb"
+    [ "$rb" = "$2" ]
+}
+
+find_i2c4_bus() {
+    for dev in /sys/bus/i2c/devices/i2c-*; do
+        [ -d "$dev" ] || continue
+        if readlink -f "$dev/device" 2>/dev/null | grep -q '1208000'; then
+            basename "$dev" | sed 's/^i2c-//'; return 0
+        fi
+    done
+    echo ""
+}
+
+configure_bias() {
+    bus=$(find_i2c4_bus)
+    if [ -z "$bus" ]; then
+        log "FAIL bias: i2c4 (0x1208000) adapter not found"
+        return 1
+    fi
+    log "bias: i2c4 is /dev/i2c-$bus"
+    if ! command -v i2cget >/dev/null 2>&1 || ! command -v i2cset >/dev/null 2>&1; then
+        log "FAIL bias: i2c-tools missing (i2cget/i2cset not found)"
+        return 1
+    fi
+    if [ ! -c "/dev/i2c-$bus" ]; then
+        log "FAIL bias: /dev/i2c-$bus missing"
+        return 1
+    fi
+    # Stock uses i2cget/i2cset -f (force) on bus 4; match it.
+    rc=0
+    for reg in 0x00 0x01; do
+        cur=$(i2cget -y -f "$bus" 0x3e "$reg" 2>/dev/null || echo "ERR")
+        log "bias 0x3e reg $reg before=$cur (want 0x14)"
+        if [ "$cur" != "0x14" ]; then
+            if i2cset -y -f "$bus" 0x3e "$reg" 0x14 2>/dev/null; then
+                log "bias 0x3e reg $reg write 0x14 OK"
+            else
+                log "FAIL bias 0x3e reg $reg write 0x14"
+                rc=1
+            fi
+        fi
+        rb=$(i2cget -y -f "$bus" 0x3e "$reg" 2>/dev/null || echo "ERR")
+        log "bias 0x3e reg $reg readback=$rb"
+        [ "$rb" = "0x14" ] || rc=1
+    done
+    return $rc
+}
+
+set_backlight() {
+    for b in /sys/class/backlight/*; do
+        [ -d "$b" ] || continue
+        name=$(basename "$b")
+        max=$(cat "$b/max_brightness" 2>/dev/null || echo 10)
+        if echo "$max" > "$b/brightness" 2>/dev/null; then
+            [ -w "$b/bl_power" ] && echo 0 > "$b/bl_power" 2>/dev/null || true
+            log "OK backlight $name brightness=$(cat "$b/brightness" 2>/dev/null) max=$max"
+            return 0
+        fi
+        log "FAIL backlight $name brightness write"
+    done
+    log "WARN no /sys/class/backlight device; trying direct PWM sysfs fallback (pwmchip0 ch5)"
+    chip=""
+    for c in /sys/class/pwm/pwmchip*; do
+        [ -d "$c" ] || continue
+        chip=$c; break
+    done
+    if [ -z "$chip" ]; then
+        log "FAIL backlight fallback: no /sys/class/pwm/pwmchip*"
+        return 1
+    fi
+    if [ ! -d "$chip/pwm5" ]; then
+        echo 5 > "$chip/export" 2>/dev/null || {
+            log "FAIL backlight fallback: export pwm5 on $chip"
+            return 1
+        }
+        i=0; while [ ! -d "$chip/pwm5" ] && [ $i -lt 20 ]; do sleep 0.1 2>/dev/null || sleep 1; i=$((i+1)); done
+    fi
+    p="$chip/pwm5"
+    echo 20000 > "$p/period" 2>/dev/null || { log "FAIL pwm5 period"; return 1; }
+    echo 19000 > "$p/duty_cycle" 2>/dev/null || { log "FAIL pwm5 duty_cycle"; return 1; }
+    echo 1 > "$p/enable" 2>/dev/null || { log "FAIL pwm5 enable"; return 1; }
+    log "OK backlight fallback $p period=$(cat "$p/period" 2>/dev/null) duty=$(cat "$p/duty_cycle" 2>/dev/null) enable=$(cat "$p/enable" 2>/dev/null)"
+}
+
+case "${1:-start}" in
+start)
+    : > "$LOG" 2>/dev/null || true
+    log "start: LCD power sequence, PDWN=GPIO$PDWN_GPIO, gpio_base=$GPIO_BASE"
+    # LCD straps at stock levels, before any panel rail moves.
+    gpio_set 105 0 STRAP-UPDN || true
+    gpio_set 106 0 STRAP-SHLR || true
+    gpio_set 108 1 STRAP-ROM || true
+    # Initial low states, PDWN included, no initial sleep.
+    gpio_set 109 0 RST || true
+    gpio_set 107 0 STBYB || true
+    gpio_set 17 0 VS_EN || true
+    gpio_set 19 0 VCC_EN || true
+    gpio_set "$PDWN_GPIO" 0 PDWN || true
+    gpio_set 19 1 VCC_EN || true; sleep 0.1 2>/dev/null || sleep 1
+    gpio_set 17 1 VS_EN || true; sleep 0.1 2>/dev/null || sleep 1
+    bias_ok=0
+    configure_bias && bias_ok=1 || log "WARN bias configure incomplete after VS_EN (continuing)"
+    gpio_set 109 1 RST || true; sleep 0.1 2>/dev/null || sleep 1
+    gpio_set 107 1 STBYB || true; sleep 0.3 2>/dev/null || sleep 1
+    log "bias: final state ok=$bias_ok"
+    set_backlight || log "WARN backlight incomplete (continuing)"
+    gpio_set "$PDWN_GPIO" 1 PDWN || true
+    log "done: straps/rails/bias/backlight/PDWN(GPIO$PDWN_GPIO) sequence finished"
+    ;;
+stop)
+    log "stop: PDWN=GPIO$PDWN_GPIO"
+    gpio_set "$PDWN_GPIO" 0 PDWN || true
+    gpio_set 107 0 STBYB || true
+    gpio_set 109 0 RST || true
+    gpio_set 17 0 VS_EN || true
+    gpio_set 19 0 VCC_EN || true
+    ;;
+status)
+    echo "PDWN=GPIO$PDWN_GPIO gpio_base=$GPIO_BASE"
+    echo "--- $LOG ---"
+    cat "$LOG" 2>/dev/null || echo "(no panel log; S45 start has not run?)"
+    bus=$(find_i2c4_bus)
+    echo "i2c4 bus: /dev/i2c-${bus:-NOTFOUND}"
+    if [ -n "$bus" ]; then
+        echo -n "bias 0x3e reg00: "; i2cget -y "$bus" 0x3e 0x00 2>/dev/null || echo unreadable
+        echo -n "bias 0x3e reg01: "; i2cget -y "$bus" 0x3e 0x01 2>/dev/null || echo unreadable
+    fi
+    ls /sys/class/backlight/ 2>/dev/null || echo "no /sys/class/backlight"
+    ls /dev/dri/ 2>/dev/null || echo "no /dev/dri"
+    ;;
+*)
+    echo "Usage: $0 {start|stop|status}" >&2; exit 2 ;;
+esac
+exit 0

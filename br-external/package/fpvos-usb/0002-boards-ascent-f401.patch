@@ -1,0 +1,103 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] boards/ascent-f401: add the Caddx Ascent Goggles CX10
+
+Board directory for the CX10 (F401 V2.0, AR9311) so the fpvOS
+ascent-f401 defconfig can select BR2_PACKAGE_FPVOS_USB_BOARD=
+"ascent-f401": fpvos-usb.mk requires boards/<board>/ with
+fpvos-usb.conf and the radio-stop/chip-load/radio-start hooks.
+
+The hooks are byte-identical to ascent-vrx's (generic AR9311 flow:
+unbind dwmmc/arlink/pwrseq, rebind, modprobe arlink; /lib/firmware
+open8030 image/config; S60kestrel-gnd stop/start), as p1-gnd's
+already are. The conf mirrors ascent-vrx's with BOARD=ascent-f401
+and the CX10 product name; UDC=8000000.usb matches the stock CX10
+DTB's usb@08000000. SAVED_MODE is left unset as on the VRX,
+unconfirmed on CX10 hardware; bridge mode is not hardware-verified
+on the CX10 yet.
+
+Carried as a package patch until fpvOS_usb carries the board
+directory itself.
+---
+diff --git a/boards/ascent-f401/fpvos-usb.conf b/boards/ascent-f401/fpvos-usb.conf
+new file mode 100644
+--- /dev/null
++++ b/boards/ascent-f401/fpvos-usb.conf
+@@ -0,0 +1,14 @@
++# Caddx Ascent Goggles CX10 (AR9311, fpvOS): the gadget S40ar9311-usb sets up (NCM +
++# ACM), on the SoC's own controller. KEEP is the serial port the updater
++# answers on.
++GADGET=fpvos
++UDC=8000000.usb
++KEEP=acm.usb0
++CHIP_DEV=/dev/arlink0
++# The board id the bridge shows the host (docs/protocol.md, "Board ids").
++BOARD=ascent-f401
++# Its name in bridge mode, "Ascent Goggles CX10 - fpvOS [bridge]".
++PRODUCT=Ascent Goggles CX10 - fpvOS
++# No SAVED_MODE: the CX10 keeps nothing of its own across a restart (its
++# settings live on the SD card, when there is one), so it starts in normal
++# mode again. (Same as the VRX; unconfirmed on CX10 hardware.)
+diff --git a/boards/ascent-f401/chip-load b/boards/ascent-f401/chip-load
+new file mode 100755
+--- /dev/null
++++ b/boards/ascent-f401/chip-load
+@@ -0,0 +1,35 @@
++#!/bin/sh
++# chip-load DIR IMAGE [CONFIG]: reload the AR8030 with IMAGE (from
++# DIR) through arlink.ko: the image the host uploaded in bridge mode (its
++# config already in it), or on the way back the unit's own with its CONFIG.
++#
++# A chip running firmware never goes back to its boot ROM on its own, and the
++# radio power sequencer drives the reset line only when it first powers the
++# card (it keeps the RAM across SDIO removal on purpose). So: the SD host is
++# unbound first (arlink.ko never goes away under a live chip), the sequencer
++# is unbound and bound again (its probe asserts reset), then the host is bound
++# again (power-on releases reset, the chip comes up in its boot ROM), and
++# arlink.ko uploads IMAGE (and CONFIG over the image's own).
++set -eu
++dir=${1:?} image=${2:?} config=${3:-}
++mmc=/sys/bus/platform/drivers/dwmmc_artosyn
++host=1b00000.mmc
++pwrseq=/sys/bus/platform/drivers/ar9311-radio-pwrseq
++dev=
++for d in "$pwrseq"/*; do
++	[ -L "$d" ] && [ -e "$d/driver" ] || continue
++	dev=${d##*/}
++done
++[ -n "$dev" ] || { echo "chip-load: no radio power sequencer bound" >&2; exit 1; }
++
++[ ! -e "$mmc/$host" ] || echo "$host" > "$mmc/unbind"
++! grep -q '^arlink ' /proc/modules || rmmod arlink
++echo "$dev" > "$pwrseq/unbind"
++echo "$dev" > "$pwrseq/bind"
++echo "$host" > "$mmc/bind"
++printf %s "$dir" > /sys/module/firmware_class/parameters/path
++modprobe arlink fw_name="$image" cfg_name="$config"
++i=0
++while [ ! -c /dev/arlink0 ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
++[ -c /dev/arlink0 ] || { dmesg | grep -iE 'arlink|mmc0' | tail -8 >&2; exit 1; }
++dmesg | grep -E 'arlink.*(uploaded|running)' | tail -2
+diff --git a/boards/ascent-f401/radio-start b/boards/ascent-f401/radio-start
+new file mode 100755
+--- /dev/null
++++ b/boards/ascent-f401/radio-start
+@@ -0,0 +1,9 @@
++#!/bin/sh
++# Back from bridge mode: the unit's own firmware and calibrated config (made
++# at boot by S44ar9311-radio) in its chip again, then kestrel-gnd.
++set -eu
++firmware=open8030.img
++config=open8030.json
++[ ! -r /etc/default/ar9311-radio ] || . /etc/default/ar9311-radio
++/usr/libexec/fpvos-usb/chip-load /lib/firmware "$firmware" "$config"
++[ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd start
+diff --git a/boards/ascent-f401/radio-stop b/boards/ascent-f401/radio-stop
+new file mode 100755
+--- /dev/null
++++ b/boards/ascent-f401/radio-stop
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# Bridge mode: the radio becomes the host's. Kestrel closes the chip as it
++# stops (closing the client deinitializes the radio).
++set -eu
++[ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd stop

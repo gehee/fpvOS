@@ -15,6 +15,9 @@ FPVOS_UPDATE_INSTALL_IMAGES = YES
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX),y)
 FPVOS_UPDATE_BOARD = ascent-vrx
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401),y)
+FPVOS_UPDATE_BOARD = ascent-f401
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 FPVOS_UPDATE_BOARD = p1-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
@@ -97,6 +100,10 @@ $(eval $(generic-package))
 # package name from the last parsed makefile's directory.
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-vrx/backend.mk
+endif
+
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-f401/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
