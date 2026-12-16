@@ -12,7 +12,9 @@ say() {
     echo "thermal hold: $1"
     echo "<4>kestrel-air: thermal hold: $1" 2>/dev/null >/dev/kmsg || :
 }
-ar9311-camera-unload
+# The radio is the larger load: a camera driver that will not unload (one
+# still open) costs the camera's share, not the hold.
+ar9311-camera-unload || say "the camera drivers still loaded"
 /etc/init.d/S44ar9311-radio off
 modprobe ar9311_temp 2>/dev/null || :
 temp=
@@ -22,7 +24,10 @@ done
 say "camera and radio off until the SoC is below $resume C"
 t= waited=0
 while :; do
-    if [ -n "$temp" ] && t=$(cat "$temp" 2>/dev/null); then
+    # A reading that is not a number is none (empty would test as cool).
+    t=$(cat "$temp" 2>/dev/null) || t=
+    case ${t#-} in ''|*[!0-9]*) t= ;; esac
+    if [ -n "$t" ]; then
         if [ "$t" -ge 110000 ]; then
             say "SoC at $((t / 1000)) C: rebooting"
             reboot
