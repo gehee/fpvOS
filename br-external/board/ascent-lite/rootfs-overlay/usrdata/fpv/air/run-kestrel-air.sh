@@ -11,6 +11,14 @@
 # reboot. What happened is also kept in $air/crash.log, which a reboot does not
 # wipe, unlike /tmp/air.log.
 #
+# Heat protection's radio stage (kestrel-air's docs/architecture.md): a
+# kestrel-air that exits with status 75 has written to $KA_THERMAL_HOLD the
+# temperature to wait for. The radio's reset is held (arlink.ko out, GPIO7_3
+# low, as fpvOS_usb's chip-load pulses it; the board has no switch for its
+# supply), kestrel-air --thermal-wait reads the SoC until it is below that,
+# keeping the 110 C reboot, and the unit reboots: its camera cannot start in
+# a second kestrel-air. Not a crash, so not counted.
+#
 # `run-kestrel-air.sh no-radio` (start.sh, when /dev/arlink0 did not appear
 # even after arlink.ko was loaded again): kestrel-air is not run, and the unit
 # reboots as if it had crashed, under the same count.
@@ -18,6 +26,8 @@ air=/usrdata/fpv/air
 count=$air/crashes
 log=$air/crash.log
 max=3
+hold=/tmp/air-thermal-hold
+rst=59     # the AR8030's reset, GPIO7_3 (fpvOS_usb's boards/ascent-lite/chip-load)
 
 note() {
 	echo "air: $*" >> /tmp/air.log
@@ -36,14 +46,28 @@ else
 	timer=$!
 
 	start=$(cut -d. -f1 /proc/uptime)
+	rm -f $hold
 	# --imu wakes the unit's IMU and carries its samples in the video as SEI
-	LD_LIBRARY_PATH=$air/lib ./kestrel-air --imu
+	KA_THERMAL_HOLD=$hold LD_LIBRARY_PATH=$air/lib ./kestrel-air --imu
 	rc=$?
 	kill $timer 2>/dev/null
 	up=$(( $(cut -d. -f1 /proc/uptime) - start ))
 	note "kestrel-air exited, status $rc, after ${up} s"
 
 	case $rc in 0|130|143) exit 0 ;; esac
+	if [ $rc = 75 ] && [ -s $hold ]; then
+		resume=$(cat $hold)
+		note "heat: the radio held in reset until the SoC is below $resume C"
+		! grep -q '^arlink ' /proc/modules || rmmod arlink || note "heat: arlink.ko would not unload"
+		[ -d /sys/class/gpio/gpio$rst ] || echo $rst > /sys/class/gpio/export
+		echo out > /sys/class/gpio/gpio$rst/direction && echo 0 > /sys/class/gpio/gpio$rst/value
+		LD_LIBRARY_PATH=$air/lib ./kestrel-air --thermal-wait "$resume"
+		note "heat: cool again: rebooting for the camera and the radio"
+		echo 0 > $count
+		sync
+		reboot
+		exit 0
+	fi
 fi
 
 n=$(cat $count 2>/dev/null || echo 0)
