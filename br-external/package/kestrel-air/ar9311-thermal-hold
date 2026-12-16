@@ -1,0 +1,42 @@
+#!/bin/sh
+# Heat protection's radio stage (kestrel-air's docs/architecture.md): with
+# kestrel-air stopped for heat, the camera drivers unloaded and the radio held
+# in reset until the SoC is below RESUME_C, then the radio loaded again for the
+# launcher to start kestrel-air. At 110 C it reboots, as kestrel-air does.
+# Measured on a P1 Air: the radio in reset is 50-60 mA less again.
+#   ar9311-thermal-hold RESUME_C
+set -eu
+resume=$1
+case $resume in ''|*[!0-9]*) echo "thermal hold: bad temperature '$resume'" >&2; exit 1 ;; esac
+say() {
+    echo "thermal hold: $1"
+    echo "<4>kestrel-air: thermal hold: $1" 2>/dev/null >/dev/kmsg || :
+}
+ar9311-camera-unload
+/etc/init.d/S44ar9311-radio off
+modprobe ar9311_temp 2>/dev/null || :
+temp=
+for h in /sys/class/hwmon/hwmon*; do
+    [ "$(cat "$h/name" 2>/dev/null)" != ar9311_temp ] || temp=$h/temp1_input
+done
+say "camera and radio off until the SoC is below $resume C"
+t= waited=0
+while :; do
+    if [ -n "$temp" ] && t=$(cat "$temp" 2>/dev/null); then
+        if [ "$t" -ge 110000 ]; then
+            say "SoC at $((t / 1000)) C: rebooting"
+            reboot
+            sleep 10
+        fi
+        [ "$t" -ge $((resume * 1000)) ] || break
+    elif [ "$waited" -ge 120 ]; then
+        # No reading to wait on: the radio back after a while, so that the
+        # unit can still be found.
+        t=
+        break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+done
+say "${t:+SoC at $((t / 1000)) C: }the radio on again after ${waited} s"
+/etc/init.d/S44ar9311-radio on

@@ -16,9 +16,18 @@ if [ "$PERSISTENT_STATE" = 1 ] &&
 fi
 . /usr/lib/ar9311-camera-env
 : "${SENSOR_MODULE:?}" "${TUNING:?}" "${WB_RED:?}" "${WB_BLUE:?}" "${WB_STATS_ORDER:?}"
-[ -c /dev/arlink0 ] || { echo 'Start/provision the radio first' >&2; exit 1; }
 exec 9>/run/ar9311-camera.lock
 flock -n 9 || { echo 'Camera already in use' >&2; exit 1; }
+# Heat protection's radio stage (kestrel-air's docs/architecture.md): a
+# kestrel-air that exited to switch the radio off wrote here the temperature to
+# wait for. The camera and the radio stay off until then; the file goes once
+# the radio is back, so a hold cut short is held again.
+export KA_THERMAL_HOLD=/run/kestrel-air/thermal-hold
+if [ -s "$KA_THERMAL_HOLD" ]; then
+    ar9311-thermal-hold "$(cat "$KA_THERMAL_HOLD")"
+    rm -f "$KA_THERMAL_HOLD"
+fi
+[ -c /dev/arlink0 ] || { echo 'Start/provision the radio first' >&2; exit 1; }
 # Workers inherit the lock; the supervisor reaps survivors after a crash.
 # The sensor as it is loaded, 1080p60 at first; kestrel-air reloads it in
 # another mode when its settings ask for one.
