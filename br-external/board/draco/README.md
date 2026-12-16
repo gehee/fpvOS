@@ -37,10 +37,14 @@ the radio stopped while the UI and USB remain available. The protocol role
 changes from stock AP to DEV to match fpvOS air units, and Kestrel manages
 pairing in its own persistent state. Existing stock pairing is not imported.
 
-This does **not** supply an Open8030 Draco RF profile. Open8030-specific
-features such as spectator mode are not claimed. A verified RF profile can
-replace the stock radio independently of the Linux drivers. The initial
-radio interoperability target is an fpvOS air unit, not stock HGLRC pairing.
+The radio runs Open8030's Skyzone SteadyDigital profile - the same
+c401_pro generation board init (pin list, RF front-end tail, bank-2 I/O
+domain) Draco's stock radio uses - with Draco's own hardware file carrying
+the stock B07 power table (closeloop, 5-32 dBm). Verified on a Draco B07 on
+2026-12-14: bound to a Caddx Ascent Lite+ and streamed live video at MCS 8,
+20 MHz, SNR about 16 dB with no lost frames. Open8030-specific features such
+as spectator mode are not claimed. The initial radio interoperability target
+is an fpvOS air unit, not stock HGLRC pairing.
 
 Kestrel builds from its pinned upstream source plus the Draco integration
 patch under `package/kestrel-native/patches/draco`. The runtime pin includes
