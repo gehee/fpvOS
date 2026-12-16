@@ -106,6 +106,7 @@ units flies with any of these receivers and goggles, whatever the brand.
 | | **Ascent Lite** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/100, 864p120, 1080p60/100 |
 | | **Ascent VRX Pro** | receiver | microSD card | HDMI, up to 1080p120 |
 | | **Ascent VRX** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 or 720p120 |
+| | **Ascent Goggles CX10** | goggles | — (experimental board target, see `br-external/board/ascent-f401/README.md`) | internal 1080p screen; clean-build colours not yet correct |
 | BETAFPV | **P1 Air** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/90/100, 1080p60 |
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Flasher](https://gehee.github.io/fpvOS_flasher/) | screen, up to 1080p60 or 720p60 |

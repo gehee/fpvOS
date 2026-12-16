@@ -17,6 +17,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX
 	  Fixed NAND layout, readback and rollback, clean-mode selection and
 	  original vendor kernel/DTB restoration for Gnd485.
 
+config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401
+	bool "Caddx Ascent Goggles CX10 NAND (Gnd401, AR9311)"
+	depends on BR2_FPVOS_BOARD_ASCENT_F401
+	help
+	  Fixed NAND layout, readback and rollback and clean-mode
+	  selection for Gnd401. The live GPT has been read (GPT0
+	  generation 1, active bank userapp0); the install path has
+	  not been verified end to end with an in-tree build.
+
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	bool "Caddx Ascent Lite / Lite+ (in place of the stock updater)"
 	depends on BR2_arm
