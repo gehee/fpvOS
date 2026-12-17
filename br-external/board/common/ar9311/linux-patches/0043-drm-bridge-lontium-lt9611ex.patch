@@ -43,7 +43,7 @@ were checked on that unit, the video path was not.
  obj-$(CONFIG_DRM_MEGACHIPS_STDPXXXX_GE_B850V3_FW) += megachips-stdpxxxx-ge-b850v3-fw.o
 --- a/drivers/gpu/drm/bridge/lontium-lt9611ex.c
 +++ b/drivers/gpu/drm/bridge/lontium-lt9611ex.c
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,462 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Lontium LT9611EX DSI to HDMI bridge.
@@ -103,6 +103,8 @@ were checked on that unit, the video path was not.
 +	struct gpio_desc *reset_gpio;
 +	/* One mailbox exchange, and the page selector, at a time. */
 +	struct mutex lock;
++	/* Taken outside lock: enabled, and the output it asks for. */
++	struct mutex output_lock;
 +	bool enabled;
 +	bool connected;
 +};
@@ -231,9 +233,11 @@ were checked on that unit, the video path was not.
 +	 * Whether the firmware keeps its output on across a replug is not
 +	 * known: ask again for a screen that appears while the bridge is on.
 +	 */
++	mutex_lock(&lt->output_lock);
 +	if (connected && !lt->connected && lt->enabled)
 +		lt9611ex_output(lt, true);
 +	lt->connected = connected;
++	mutex_unlock(&lt->output_lock);
 +
 +	return connected ? connector_status_connected : connector_status_disconnected;
 +}
@@ -270,8 +274,29 @@ were checked on that unit, the video path was not.
 +lt9611ex_bridge_edid_read(struct drm_bridge *bridge, struct drm_connector *connector)
 +{
 +	struct lt9611ex *lt = bridge_to_lt9611ex(bridge);
++	const struct drm_edid *drm_edid;
++	bool lit;
++	int tries;
 +
-+	return drm_edid_read_custom(connector, lt9611ex_get_edid_block, lt);
++	/*
++	 * The firmware has the EDID only while its output is on: once "WH1:D"
++	 * has turned it off (the display disabled, as a receiver is between
++	 * sessions) "RH3:" answers zeros, and the screen's modes and identity
++	 * are lost at the next probe. Checked on the Nano VRX. So the output
++	 * is turned on for the read and off again after it.
++	 */
++	mutex_lock(&lt->output_lock);
++	lit = !lt->enabled && !lt9611ex_output(lt, true);
++	drm_edid = drm_edid_read_custom(connector, lt9611ex_get_edid_block, lt);
++	/* Should the firmware need a moment to fetch it once lit. */
++	for (tries = 0; !drm_edid && lit && tries < 3; tries++) {
++		msleep(50);
++		drm_edid = drm_edid_read_custom(connector, lt9611ex_get_edid_block, lt);
++	}
++	if (lit)
++		lt9611ex_output(lt, false);
++	mutex_unlock(&lt->output_lock);
++	return drm_edid;
 +}
 +
 +static void lt9611ex_bridge_atomic_enable(struct drm_bridge *bridge,
@@ -279,8 +304,10 @@ were checked on that unit, the video path was not.
 +{
 +	struct lt9611ex *lt = bridge_to_lt9611ex(bridge);
 +
++	mutex_lock(&lt->output_lock);
 +	lt->enabled = true;
 +	lt9611ex_output(lt, true);
++	mutex_unlock(&lt->output_lock);
 +}
 +
 +static void lt9611ex_bridge_atomic_disable(struct drm_bridge *bridge,
@@ -288,8 +315,10 @@ were checked on that unit, the video path was not.
 +{
 +	struct lt9611ex *lt = bridge_to_lt9611ex(bridge);
 +
++	mutex_lock(&lt->output_lock);
 +	lt->enabled = false;
 +	lt9611ex_output(lt, false);
++	mutex_unlock(&lt->output_lock);
 +}
 +
 +static int lt9611ex_bridge_attach(struct drm_bridge *bridge,
@@ -394,6 +423,7 @@ were checked on that unit, the video path was not.
 +	lt->dev = dev;
 +	lt->client = client;
 +	mutex_init(&lt->lock);
++	mutex_init(&lt->output_lock);
 +	i2c_set_clientdata(client, lt);
 +
 +	lt->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
