@@ -86,8 +86,9 @@ case "${1:-all}" in
           all) make -C "$ROOT/output/draco" ;;
         esac ;;
       # The slim upload recovery kernel the HID loader boots
-      # (images/kernel-recovery.img), from a copy of the build's kernel.
-      recovery) "$EXT/board/common/ar9311/recovery-kernel.sh" "$ROOT/output/draco" "$EXT/board/draco" draco Draco fpvos-draco-recovery ;;
+      # (images/kernel-recovery.img), from a copy of the build's kernel, with
+      # the SteadyDigital's recovery fragment (the Draco shares its kernel).
+      recovery) "$EXT/board/common/ar9311/recovery-kernel.sh" "$ROOT/output/draco" "$EXT/board/skyzone-steadydigital" draco Draco fpvos-draco-recovery ;;
       *) echo "usage: $0 draco [config|kernel|all|recovery]" >&2; exit 1 ;;
     esac ;;
 
