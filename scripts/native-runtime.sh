@@ -3,7 +3,6 @@
 # fpvOS's own pins:
 #   scripts/native-runtime.sh ascent     # Ascent VRX, Skyzone SteadyDigital
 #   scripts/native-runtime.sh p1goggle   # BETAFPV P1 goggles
-#   scripts/native-runtime.sh draco      # HGLRC Draco, board patch included
 # kestrel-gnd at KESTREL_PIN and ar_libre at AR_LIBRE_VERSION (from
 # KESTREL_SITE and AR_LIBRE_SITE, GitHub unless set), built natively for
 # AArch64 in scripts/native-runtime/Dockerfile (emulated on another host) with
@@ -19,8 +18,8 @@
 # Needs Docker (and binfmt/QEMU for arm64 on another architecture).
 set -euo pipefail
 
-BOARD=${1:?usage: $0 ascent|p1goggle|draco}
-case "$BOARD" in ascent|p1goggle|draco) ;; *) echo "$0: board is ascent, p1goggle or draco, not $BOARD" >&2; exit 2;; esac
+BOARD=${1:?usage: $0 ascent|p1goggle}
+case "$BOARD" in ascent|p1goggle) ;; *) echo "$0: board is ascent or p1goggle, not $BOARD" >&2; exit 2;; esac
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$ROOT/br-external/package
 
@@ -51,11 +50,6 @@ fetch() {  # DIR SITE REV
 }
 fetch "$WORK/kestrel-gnd" "$KG_SITE" "$KG_REV"
 fetch "$WORK/ar_libre" "$AR_SITE" "$AR_REV"
-# Board integration patches are applied only to that board's pinned source.
-for patch in "$PKG/kestrel-native/patches/$BOARD"/*.patch; do
-    [ -f "$patch" ] || continue
-    git -C "$WORK/kestrel-gnd" apply "$patch"
-done
 KG_REV=$(git -C "$WORK/kestrel-gnd" rev-parse HEAD)
 AR_REV=$(git -C "$WORK/ar_libre" rev-parse HEAD)
 FPVOS_VERSION=${KESTREL_GND_VERSION_LABEL:-$(sh "$ROOT/scripts/fpvos-version" "$ROOT" | cut -d+ -f1)}
@@ -88,8 +82,4 @@ docker run --rm --platform linux/arm64 -v "$WORK:/w" -e SOURCE_DATE_EPOCH="$EPOC
 mv "$WORK/runtime.squashfs" "$OUT"
 SUM=$(sha256sum "$OUT" | cut -d' ' -f1)
 printf 'kestrel-gnd %s\nar_libre %s\nenvironment %s\nsha256 %s\n' "$KG_REV" "$AR_REV" "$ENV_ID" "$SUM" > "$OUTDIR/runtime-$BOARD.pins"
-if compgen -G "$PKG/kestrel-native/patches/$BOARD/*.patch" >/dev/null; then
-    PATCH_SUM=$(cat "$PKG/kestrel-native/patches/$BOARD/"*.patch | sha256sum | cut -d' ' -f1)
-    printf 'board-patches %s\n' "$PATCH_SUM" >> "$OUTDIR/runtime-$BOARD.pins"
-fi
 printf '%s  %s  (kestrel-gnd %s, ar_libre %s, board %s)\n' "$SUM" "$OUT" "${KG_REV:0:8}" "${AR_REV:0:7}" "$BOARD"

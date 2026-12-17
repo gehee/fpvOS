@@ -27,9 +27,9 @@ start() {
     # reads all-FF, "video check" reports hactive_a=0). Re-arm the receiver
     # until the display pipeline actually locks. Only units whose bridge can
     # miss the cold-boot lock ask for it (KESTREL_NATIVE_HDMI_REARM=1 in
-    # their /etc/default/kestrel-native, as the Draco's does): this script is
-    # shared, and a panel or a monitor-less box would otherwise have the
-    # receiver killed twelve times on every boot.
+    # their /etc/default/kestrel-native): this script is shared, and a panel
+    # or a monitor-less box would otherwise have the receiver killed twelve
+    # times on every boot.
     [ ! -r /etc/default/kestrel-native ] || . /etc/default/kestrel-native
     if [ "${KESTREL_NATIVE_HDMI_REARM:-0}" = 1 ]; then
         (
