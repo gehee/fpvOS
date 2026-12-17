@@ -63,16 +63,19 @@ class UnitTree(unittest.TestCase):
         (cls.d / 'main.c').write_text(MAIN)
         pkg = ROOT / 'br-external/package/fpvos-update'
         subprocess.run(['cc', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(cls.d), '-I' + str(pkg / 'src'),
-                        '-DP1_UNIT_TREE="unit"', str(pkg / 'backends/p1-gnd/images.c'), str(cls.d / 'main.c'), '-o', str(cls.d / 'valid')], check=True)
+                        '-DP1_UNIT_TREE="unit"', '-DP1_STOCK_MARKER="stock-bootstrap"', str(pkg / 'backends/p1-gnd/images.c'), str(cls.d / 'main.c'), '-o', str(cls.d / 'valid')], check=True)
 
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def valid(self, unit, *bundle):
-        """Whether a unit whose tree says UNIT takes a bundle tree BUNDLE."""
+    def valid(self, unit, *bundle, stock_bootstrap=False):
+        """Whether a unit whose tree says UNIT takes a bundle tree BUNDLE
+        (STOCK_BOOTSTRAP: in the stock bootstrap's RAM root, its marker there)."""
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
+            if stock_bootstrap:
+                (d / 'stock-bootstrap').write_text('P1_GND\n')
             if unit is not None:
                 (d / 'unit').write_bytes(b''.join(c.encode() + b'\0' for c in unit))
             (d / 'dtb').write_bytes(tree(*bundle))
@@ -105,6 +108,20 @@ class UnitTree(unittest.TestCase):
             self.assertTrue(self.valid(recovery, *unit), unit)
         self.assertFalse(self.valid(recovery, 'betafpv,p1-air', 'artosyn,proxima-9311'))
         self.assertFalse(self.valid(recovery, *recovery))       # never installed itself
+
+    def test_the_stock_bootstrap_takes_any_units_tree(self):
+        """On stock's kernel the tree is stock's, none of ours (as found on a
+        P1 HD VRX on 2.1.4, 2026-12-16): like the RAM recovery, the stock
+        bootstrap takes any ground unit's bundle; the bundle chosen names the unit."""
+        for stock in (('artosyn,proxima-9311',), (), None):
+            for unit in self.UNITS:
+                self.assertTrue(self.valid(stock, *unit, stock_bootstrap=True), (stock, unit))
+                self.assertFalse(self.valid(stock, *unit), (stock, unit))   # not without its marker
+            self.assertFalse(self.valid(stock, 'betafpv,p1-air', 'artosyn,proxima-9311', stock_bootstrap=True))
+        # On one of our trees the marker changes nothing: the unit's own only.
+        for unit in self.UNITS:
+            for other in self.UNITS:
+                self.assertEqual(self.valid(unit, *other, stock_bootstrap=True), other is unit, (unit, other))
 
     def test_another_boards_tree_is_refused(self):
         self.assertFalse(self.valid(self.GOGGLES, 'betafpv,p1-air', 'artosyn,proxima-9311'))

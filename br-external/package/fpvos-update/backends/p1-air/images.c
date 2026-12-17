@@ -7,8 +7,12 @@
 #include <libfdt.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #ifndef P1_UNIT_TREE
 #define P1_UNIT_TREE "/proc/device-tree/compatible"
+#endif
+#ifndef P1_STOCK_MARKER
+#define P1_STOCK_MARKER "/etc/fpvos-stock-bootstrap"
 #endif
 /* The board's device tree: P1_COMPATIBLE. A backend covering several units
  * (the P1 ground units: P1_COMPATIBLE the goggles' tree, P1_COMPATIBLE_ALT the
@@ -34,12 +38,19 @@ static int board_tree(const unsigned char *data)
     FILE *f = fopen(P1_UNIT_TREE, "rb");
     size_t n = f ? fread(unit, 1, sizeof(unit)-1, f) : 0;
     if (f) fclose(f);
+    int any = 0;
 #ifdef P1_COMPATIBLE_ANY
-    if (n && !strcmp(unit, P1_COMPATIBLE_ANY))
+    any = n && !strcmp(unit, P1_COMPATIBLE_ANY);
+#endif
+#if P1_STOCK_BOOTSTRAP
+    /* The stock bootstrap (its RAM root carries the marker) runs on stock's
+     * kernel and tree, none of ours: like the RAM recovery it takes any. */
+    any |= (!n || !unit_tree(unit)) && !access(P1_STOCK_MARKER, F_OK);
+#endif
+    if (any)
         return !fdt_node_check_compatible(data, 0, P1_COMPATIBLE) ||
                !fdt_node_check_compatible(data, 0, P1_COMPATIBLE_ALT) ||
                !fdt_node_check_compatible(data, 0, P1_COMPATIBLE_ALT2);
-#endif
     if (!n || !unit_tree(unit)) return 0;
     return !fdt_node_check_compatible(data, 0, unit);
 #else
