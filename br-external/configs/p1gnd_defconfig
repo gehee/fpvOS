@@ -60,6 +60,7 @@ BR2_PACKAGE_FPVOS_USB=y
 BR2_PACKAGE_FPVOS_USB_BOARD="p1-gnd"
 # The SoC temperature (hwmon ar9311_temp), for the receiver's canopy
 BR2_PACKAGE_AR9311_TEMP=y
+BR2_PACKAGE_AR9311_SCALER=y
 # Compiler cache: a fresh output recompiles only what changed (the toolchain
 # wrapper keys entries by the toolchain config, not its mtime). Location:
 # $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
