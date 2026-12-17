@@ -25,8 +25,12 @@ static int stock;
 /* The stock firmware the stock bootstrap runs on: sdk_version.json's product
  * and the versions it was tested on (a backend's config.h may name others). */
 #ifndef P1_STOCK_PRODUCT
-#define P1_STOCK_PRODUCT "P1_SKY"
-#define P1_STOCK_VERSIONS { "1.0.44.rel" }
+/* Every stock P1 Air release surveyed (1.0.44, 2.0.5, 2.0.6, 2.1.2): the same
+ * start_clean_system.sh (sha256 dc802e48...), boot arguments and NAND map. Quoted
+ * as sdk_version.json has them, so a longer version never matches. The P1 AIO
+ * says P1_SKY too: its NOR map and squashfs root are refused above. */
+#define P1_STOCK_PRODUCT "\"P1_SKY\""
+#define P1_STOCK_VERSIONS { "\"1.0.44.rel\"", "\"2.0.5.rel\"", "\"2.0.6.rel\"", "\"2.1.2.rel\"" }
 #endif
 static const char stock_map[] = "mtdparts=spi32766.1:256k@0(spl0),256k(spl1),256k(spl2),256k(spl3),256k(gpt0),256k(gpt1),512K(vendor),6M(factory),384K(env0),384K(env1),768K(uboot0),768K(uboot1),6M(kernel0),6M(kernel1),384K(dtb0),384K(dtb1),45M(userapp0),45M(userapp1),6M(usr_data),6M(usr_log)";
 

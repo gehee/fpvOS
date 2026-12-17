@@ -17,9 +17,9 @@ done
 for binding in /sys/kernel/config/usb_gadget/*/UDC; do
     [ ! -e "$binding" ] || [ -z "$(cat "$binding")" ] || exit 1
 done
-umount /tmp/usrlog
-umount /factory
-umount /usrdata
+for mount in /tmp/usrlog /factory /usrdata; do
+    ! mountpoint -q "$mount" || umount "$mount"
+done
 sync
 if [ ! -d /sys/kernel/config/usb_gadget ]; then mount -t configfs none /sys/kernel/config; fi
 gadget=/sys/kernel/config/usb_gadget/fpvos-bootstrap
@@ -45,7 +45,8 @@ echo 8000000.usb >"$gadget/UDC"
 ip address add 192.168.2.1/24 dev usb0
 ip link set usb0 up
 # Stock SSH is retained for diagnostics with its existing credentials/host key.
-/bin/dropbear
+# (stock's clean mode starts none in web mode; none twice: a second could not bind port 22)
+pidof dropbear >/dev/null || /bin/dropbear
 mount --bind /dev "$root/dev"
 mount --bind /proc "$root/proc"
 mount --bind /sys "$root/sys"

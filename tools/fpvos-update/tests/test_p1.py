@@ -142,9 +142,15 @@ class P1Tests(unittest.TestCase):
     def tearDownClass(cls): cls.temp.cleanup()
 
     # The stock firmware the stock bootstrap may run on: (product, version) as
-    # sdk_version.json says them. The P1 Air's is the 1.0.44 it was built on.
-    stock_accepted = (('P1_SKY', '1.0.44.rel'),)
-    stock_refused = (('P1_SKY', '2.1.2.rel'), ('P1_GND_COMMON', '2.1.4.rel'))
+    # sdk_version.json says them. The P1 Air's: every stock release surveyed,
+    # all with the same clean-mode script and NAND map.
+    stock_accepted = tuple(('P1_SKY', v) for v in ('1.0.44.rel', '2.0.5.rel', '2.0.6.rel', '2.1.2.rel'))
+    stock_refused = (('P1_SKY', '2.0.8.rel'), ('P1_SKY', '2.1.2.rel.1'), ('P1_SKY', '12.1.2.rel'), ('P1_SKY_AIO', '2.1.2.rel'),
+                     ('P1_GND_COMMON', '2.1.4.rel'))
+    # The P1 AIO's NOR map (stock 2.1.2, 2026-11-29): P1_SKY 2.1.2 too, never taken for an Air
+    AIO_MAP = ('mtdparts=artosyn_qspi:64k@0(romcode),256k(spl0),256k(spl1),64k(gpt),384K(vendor),512K(factory),512K(usr_data),'
+               '256K(env0),256K(env1),640K(uboot0),640K(uboot1),3712K(kernel0),3712K(kernel1),256K(dtb0),256K(dtb1),'
+               '8384K(userapp0),8384K(userapp1)')
     STOCK_MAP = ('mtdparts=spi32766.1:256k@0(spl0),256k(spl1),256k(spl2),256k(spl3),256k(gpt0),256k(gpt1),512K(vendor),'
                  '6M(factory),384K(env0),384K(env1),768K(uboot0),768K(uboot1),6M(kernel0),6M(kernel1),384K(dtb0),384K(dtb1),'
                  '45M(userapp0),45M(userapp1),6M(usr_data),6M(usr_log)')
@@ -178,6 +184,7 @@ class P1Tests(unittest.TestCase):
                 self.assertEqual(self.stock(product, version, release='6.18.36'), -1)
                 self.assertEqual(self.stock(product, version, model='BETAFPV P1 Nano VRX (AR9311)', release='4.9.38'), -1)
                 self.assertEqual(self.stock(product, version, mtdparts=self.STOCK_MAP.replace('45M(userapp1)', '44M(userapp1)')), -1)
+                self.assertEqual(self.stock(product, version, mtdparts=self.AIO_MAP), -1)
         for product, version in self.stock_refused:
             with self.subTest(refused=(product, version)):
                 self.assertEqual(self.stock(product, version), -1)
