@@ -5,36 +5,45 @@ The receiver image includes Linux 6.18, Kestrel Ground, hardware decoding,
 HDMI output, eight buttons, SD recording, internal settings/pairing storage,
 USB networking, root SSH (`root:root`), and the updater/recovery service.
 These are integrated, build-tested and verified on a Draco B07: HDMI
-video, the radio link and the keys.
+video, the radio binding and streaming, every front-panel key, the supply
+readout, and the radio arming on subsequent boots.
 Do not select a P1 target in a flasher.
+
+The port is a SteadyDigital variant: the shared `ascent` runtime, the shared
+inittab, the shared SD-profile radio code and the shared recovery-kernel
+script, with the board's differences in `dts/hglrc-draco.dts` (a delta on the
+shared `ar9311.dtsi`, like SteadyDigital's), its defconfig and its small
+`rootfs-overlay`.
 
 ## Board support
 
-The port reuses the shared AR9311 drivers, media pipeline, supervisor and
-storage services. Board wiring stays in `dts/hglrc-draco.dts`:
-
-- Direct RGB/DPI to an IT66121 at I2C0 address 0x4c; reset GPIO43,
-  connector HPD GPIO67. DSI is disabled. The explicit
-  `draco-dpi-1080p60` profile uses CEA-16 timing and the pixel PLL sequence
-  recovered from B07's `dc_power_on` and clock routines, rather than the
-  Ascent DSI timing. Additional resolutions are not enabled.
-- Eight active-low GPIO buttons (3–10), exposed as `draco-keys` with
-  semantic evdev codes. Kestrel shares its evdev panel implementation with
-  P1 but selects Draco's input device; no P1 ADC or LED wiring is inherited.
+- DSI to an LT9611 HDMI bridge at I2C0 address 0x3b, the same part, quirks
+  and 1080p60 attributes as the SteadyDigital's and the Ascent Gnd485's
+  (`ascent-hdmi` profile). Reset GPIO107; no bridge IRQ is wired, the
+  connector status is polled.
+- Eight active-low GPIO keys (GPIO48-55), exposed as `draco-keys`
+  (gpio-keys, 10 ms poll, 50 ms debounce) with semantic evdev codes. The
+  runtime's panel for them is kestrel-gnd#41 (ascent panel); until that
+  lands and the runtime pin moves, keys need a locally rebuilt runtime.
 - AR8030 SDIO on MMC0, reset GPIO23; SD storage on MMC1 with GPIO100 rail.
   GPIO66 enables the 5 V rail, matching B07 startup.
-- ADC1 input-voltage divider and SoC temperature monitoring.
+- Supply voltage and SoC temperature through `ar9311-temp`: the board's
+  divider on the SAR ADC's channel 0, x20.200, reported as `in0_input`.
+  The IIO ADC stack stays off.
 - The original factory volume mounts read-only. `usr_data` supplies
   `/var/lib/kestrel` through the shared UBIFS state service. Recording uses
   a writable SD card and never falls back to RAM when the card is absent.
 
-The firmware package downloads the pinned official HGLRC B07 image and
-checks the archive. It installs the low-memory Wave5 firmware. No vendor
+The firmware package installs the decoder from the pinned Ascent 17.5.15
+release - the same `chagall.bin` the SteadyDigital and the Ascent use, from
+the driver's own default. The Draco-specific B07 low-memory download is gone;
+it returns if the pinned decoder proves wrong on this hardware. No vendor
 binary is committed to Git.
 
-The radio uses Draco's RF pin setup and power tables. Each boot merges that
-device's `/factory/ar8030_pwr.json`; missing or invalid calibration leaves
-the radio stopped while the UI and USB remain available. The protocol role
+The radio uses Draco's RF pin setup and power tables. Factory calibration
+is optional (`BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL`): a boot merges
+`/factory/ar8030_pwr.json` when it exists, and the verified unit has none
+at all - the radio runs from the built-in B07 power table. The protocol role
 changes from stock AP to DEV to match fpvOS air units, and Kestrel manages
 pairing in its own persistent state. Existing stock pairing is not imported.
 
@@ -47,16 +56,20 @@ the stock B07 power table (closeloop, 5-32 dBm). Verified on a Draco B07 on
 as spectator mode are not claimed. The initial radio interoperability target
 is an fpvOS air unit, not stock HGLRC pairing.
 
-Kestrel builds from its pinned upstream source plus the Draco integration
-patch under `package/kestrel-native/patches/draco`. The runtime pin includes
-the patch digest, preventing reuse of a stale runtime after a patch change.
+Kestrel builds from the pinned upstream source with no board patch: the
+shared `ascent` runtime, the same pins as the Ascent VRX and the
+SteadyDigital.
 
 ## Flash layout and recovery
 
-`fpvos-draco.fwu` contains the OTRA-wrapped recovery kernel, Draco DTB and
-SquashFS root. `fpvos-update-draco` and `fpvos-draco-bootstrap.sh` provide
-initial installation from official B07 stock Linux. This writes internal
+`fpvos-draco.fwu` contains the OTRA-wrapped installed kernel - with the
+embedded recovery initramfs - the Draco DTB and the SquashFS root. The
+static updater, with its bootstrap hook compiled in, provides initial
+installation from official B07 stock Linux. This writes internal
 NAND; it is not a RAM-only boot and must not be written directly to raw MTD.
+`./build.sh draco recovery` builds the slim upload recovery kernel
+(`images/kernel-recovery.img`) the flasher boots through the HID loader, from
+the shared AR9311 recovery script.
 
 The backend validates the measured Draco layout: 128 MiB NAND, 128 KiB erase,
 2 KiB pages, 128-byte OOB, GPT backup LBA 0x3f7ff / last usable 0x3f7de,
@@ -70,9 +83,10 @@ assigned to stock or fpvOS. SPL, vendor data, factory, bootloaders and usr_log
 are protected. The stock-bank operation changes selection; it does not
 reconstruct stock firmware from a download.
 
-**An independent Draco recovery or RAM-boot path is not yet validated.** A
-preserved stock bank cannot recover a kernel that fails before USB without
-a way to select that bank. Embedded recovery covers root-image failures only
+**The RAM recovery path is validated:** the verification flashes installed
+through the flasher's clean-mode flow - the slim recovery kernel uploaded
+over HID and installed from RAM. A preserved stock bank cannot recover a
+kernel that fails before USB without a way to select that bank. Embedded recovery covers root-image failures only
 after our kernel boots. The vendor release contains no SPL, so shared SoC
 identity alone does not establish its loader behavior.
 
@@ -86,15 +100,16 @@ Keep a complete off-device flash backup and stable power. Remove the SD card
 for this first test. Use the newly built updater together with this image;
 older test packages reject Draco's measured GPT or silently fail preflight.
 
-1. Build with `./build.sh draco`. Retain `fpvos-draco.fwu`,
-   `fpvos-update-draco`, and `fpvos-draco-bootstrap.sh` together.
+1. Build with `./build.sh draco`. Retain `fpvos-draco.fwu` and the static
+   updater (`output/draco/target/usr/sbin/fpvos-update`) together.
 2. Copy the updater to stock Linux as `/tmp/fpvos-update`, make it executable,
    and run `/tmp/fpvos-update nand preflight` as root. Success prints
    `Draco NAND layout verified (read-only; no installation performed)`.
    Stop on failure. Preflight does not need `/run` and makes no flash changes.
-3. Copy the updater to `/usrdata/fpvos-update` and the bootstrap script to
-   `/usrdata/fpvos-bootstrap.sh`, both mode 0700. Confirm there is no existing
-   `/usrdata/sirius-clean-system-flag`.
+3. Copy the updater to `/usrdata/fpvos-update` and
+   `br-external/package/fpvos-update/backends/draco/bootstrap.sh` to
+   `/usrdata/fpvos-bootstrap.sh`, both mode 0700. Confirm there is no
+   existing `/usrdata/sirius-clean-system-flag`.
 4. Write `web:/usrdata/fpvos-bootstrap.sh` followed by a newline to that flag,
    sync, and reboot. Stock consumes the flag and starts the temporary updater
    with USB serial identity `fpvos-draco`. The bootstrap normally unmounts
@@ -111,14 +126,14 @@ Stock SSH may require `-o HostKeyAlgorithms=+ssh-rsa
 -o PubkeyAcceptedAlgorithms=+ssh-rsa`; copying to stock also needs `scp -O`.
 Use the tester's known stock credentials, not the fpvOS root password.
 
-## Remaining hardware checks
+## Bench status (2026-12-17)
 
-The IT66121 driver does not automatically support IT66122; confirm the
-physical chip ID. Its driver allows polling without an interrupt, although
-its upstream binding requires an IRQ. GPIO67 is connector HPD, not an
-assumed bridge interrupt. Fixed regulator nodes describe chip requirements;
-board rails, DPI pinmux and the recovered PLL programming still need a cold
-boot test. LED and buzzer wiring has not been established and is not guessed.
-Radio initialization, calibrated power and video interoperability likewise
-need physical validation; extraction and successful compilation cannot
-prove those behaviors.
+Verified on the unit: the radio arms and the display comes up on subsequent
+boots without the S60 re-arm loop (its `/etc/default/kestrel-native` is
+gone), so the dts-level LT9611 treatment is what brings HDMI up; the pinned
+Ascent 17.5.15 decoder streams - bound to a Caddx Ascent Lite+ at MCS 8,
+20 MHz, SNR about 16 dB with no lost frames; every key including REC,
+through the #41 panel in a locally rebuilt runtime (the shipped runtime
+carries the keys once #41 merges and the pin moves); the supply readout
+(`vin: channel 0, reference code 433, x20.200`); and the clean-mode
+flasher installation, twice.

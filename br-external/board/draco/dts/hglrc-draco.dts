@@ -1,722 +1,454 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* HGLRC Draco VRX receiver (AR9311 + AR8030 over SDIO).
+ * Wiring from the unit's stock device tree and its startup scripts:
+ * radio reset GPIO23, SD power GPIO68 and I/O rail GPIO100, eight
+ * active-low keys on GPIO48-55 - the SteadyDigital's seven-key layout
+ * plus a dedicated RECORD key, and its own CONNECT pair key - 5 V
+ * enable GPIO66, the SAR ADC's analog rail on GPIO105, DSI to a
+ * Lontium LT9611 HDMI bridge on I2C0 0x3b (reset GPIO107).
+ * Same SPL, A/B flash layout and CPU handoff as the Skyzone SteadyDigital.
+ */
 /dts-v1/;
+#include "ar9311.dtsi"
+#include <dt-bindings/input/input.h>
 
 / {
-	#address-cells = <0x02>;
-	#size-cells = <0x02>;
-	interrupt-parent = <0x01>;
 	model = "HGLRC Draco VRX (AR9311)";
 	compatible = "hglrc,draco-vrx", "artosyn,proxima-9311";
 
-	adc@a108000 {
-		compatible = "artosyn,adc";
-		reg = <0x00 0xa108000 0x00 0x30 0x00 0xa108200 0x00 0x1c>;
-		reg-names = "control", "data";
-		#io-channel-cells = <0x01>;
-		samp-count = <0x40>;
-		status = "okay";
-		artosyn,discard-samples = <0x03>;
-		artosyn,trim-samples;
-		artosyn,calibration-points = <0x00 0x00 0x00 0xed 0x1f6 0x01 0xad 0x178 0x2d9 0x5e8>;
-		phandle = <0x08>;
-	};
-
-	cpus {
-		#address-cells = <0x02>;
-		#size-cells = <0x00>;
-
-		cpu@0 {
-			device_type = "cpu";
-			compatible = "arm,cortex-a53";
-			reg = <0x00 0x00>;
-			enable-method = "ar-spin-table";
-		};
-
-		cpu@1 {
-			device_type = "cpu";
-			compatible = "arm,cortex-a53";
-			reg = <0x00 0x01>;
-			enable-method = "ar-spin-table";
-			cpu-release-addr = <0x00 0x100000>;
-		};
-	};
-
-	timer {
-		compatible = "arm,armv8-timer";
-		interrupts = <0x01 0x0d 0x08 0x01 0x0e 0x08 0x01 0x0b 0x08 0x01 0x0a 0x08>;
-		clock-frequency = <0x16e3600>;
-		always-on;
-	};
-
-	clock-150m {
-		compatible = "fixed-clock";
-		#clock-cells = <0x00>;
-		clock-frequency = <0x8f0d180>;
-		phandle = <0x06>;
-	};
-
-	clock-24m {
-		compatible = "fixed-clock";
-		#clock-cells = <0x00>;
-		clock-frequency = <0x16e3600>;
-		phandle = <0x07>;
-	};
-
-	interrupt-controller@201000 {
-		compatible = "arm,gic-400";
-		#interrupt-cells = <0x03>;
-		#address-cells = <0x00>;
-		interrupt-controller;
-		reg = <0x00 0x201000 0x00 0x1000 0x00 0x202000 0x00 0x2000 0x00 0x204000 0x00 0x2000 0x00 0x206000 0x00 0x2000>;
-		interrupts = <0x01 0x09 0x04>;
-		phandle = <0x01>;
-	};
-
-	soc {
-		compatible = "simple-bus";
-		#address-cells = <0x02>;
-		#size-cells = <0x02>;
-		ranges;
-
-		sram@1f0000 {
-			compatible = "mmio-sram";
-			reg = <0x00 0x1f0000 0x00 0x10000>;
-			phandle = <0x02>;
-		};
-
-		video-codec@a080000 {
-			compatible = "artosyn,ar9311-wave521c";
-			reg = <0x00 0xa080000 0x00 0x10000 0x00 0xa106000 0x00 0x210 0x00 0xa102000 0x00 0x20 0x00 0xa104018 0x00 0x04>;
-			reg-names = "vpu", "media-crg", "isolation", "codec-clock";
-			interrupts = <0x00 0x44 0x04>;
-			sram = <0x02>;
-			status = "okay";
-			memory-region = <0x03>;
-			firmware-name = "artosyn/chagall_lowmem.bin";
-		};
-
-		syscon@a106018 {
-			compatible = "artosyn,ar9311-dc-crg", "syscon";
-			reg = <0x00 0xa106018 0x00 0x04>;
-			phandle = <0x04>;
-		};
-
-		compositor@881f000 {
-			compatible = "artosyn,ar9311-ge2d";
-			reg = <0x00 0x881f000 0x00 0x100>;
-			interrupts = <0x00 0x4f 0x04>;
-			artosyn,dc-syscon = <0x04>;
-			status = "okay";
-		};
-
-		display@8810000 {
-			compatible = "artosyn,ar9311-vo";
-			reg = <0x00 0x8810000 0x00 0xf000 0x00 0xa10404c 0x00 0x04 0x00 0xa106018 0x00 0x04 0x00 0x881ff00 0x00 0x04 0x00 0x8850000 0x00 0x1000>;
-			reg-names = "vo", "pixel-clock", "dc-crg", "qos", "dpi-pll";
-			artosyn,dc-syscon = <0x04>;
-			interrupts = <0x00 0x46 0x04>;
-			status = "okay";
-			artosyn,display-profile = "ascent-hdmi";
-
-			port {
-
-				vo_out: endpoint {
-					remote-endpoint = <&dsi_in>;
-				};
-			};
-		};
-
-		dsi@8850000 {
-			compatible = "artosyn,ar9311-dsi";
-			reg = <0x00 0x8850000 0x00 0x1000>;
-			clocks = <0x06>;
-			clock-names = "pclk";
-			status = "okay";
-			artosyn,display-profile = "ascent-hdmi";
-
-			ports {
-				#address-cells = <0x01>;
-				#size-cells = <0x00>;
-
-				port@0 {
-					reg = <0x00>;
-
-					dsi_in: endpoint {
-						remote-endpoint = <&vo_out>;
-					};
-				};
-
-				port@1 {
-					reg = <0x01>;
-
-					dsi_out: endpoint {
-						remote-endpoint = <&bridge_in>;
-					};
-				};
-			};
-		};
-
-		clock-controller@a100000 {
-			compatible = "artosyn,ar9311-cgu";
-			reg = <0x00 0xa100000 0x00 0x20 0x00 0xa104000 0x00 0x210 0x00 0xa108000 0x00 0x420>;
-			clocks = <0x07>;
-			#clock-cells = <0x01>;
-			status = "okay";
-			phandle = <0x09>;
-		};
-
-		temperature@a108000 {
-			compatible = "artosyn,protemp";
-			reg = <0x00 0xa108000 0x00 0x21c>;
-			status = "okay";
-			/* The supply (RX SUPPLY): the board's voltage divider on the
-			 * SAR ADC's channel 0, x20.200 - ar9311_temp gives it as
-			 * in0_input. The vendor DT's io-channels and
-			 * vin-offset-microvolt are the same wiring in the vendor
-			 * kernel's properties; this driver reads neither. */
-			artosyn,vin-channel = <0x00>;
-			artosyn,vin-ratio-permille = <0x4ee8>;
-		};
-
-		i2c@1200000 {
-			compatible = "snps,designware-i2c";
-			reg = <0x00 0x1200000 0x00 0x2000>;
-			interrupts = <0x00 0x20 0x04>;
-			clocks = <0x06>;
-			clock-names = "i2c_clk";
-			clock-frequency = <0x61a80>;
-			i2c-sda-hold-time-ns = <0x12c>;
-			i2c-sda-falling-time-ns = <0x12c>;
-			i2c-scl-falling-time-ns = <0x12c>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "okay";
-			lt9611@3b {
-				compatible = "lontium,lt9611";
-				reg = <0x3b>;
-				lontium,page-select-quirk;
-				lontium,ascent-hdmi-quirk;
-				reset-gpios = <0x0b 0x6b 0x00>;
-				vdd-supply = <0x0d>;
-				vcc-supply = <0x0c>;
-
-				ports {
-					#address-cells = <0x01>;
-					#size-cells = <0x00>;
-
-					port@0 {
-						reg = <0x00>;
-
-						bridge_in: endpoint {
-							remote-endpoint = <&dsi_out>;
-						};
-					};
-
-					port@2 {
-						reg = <0x02>;
-
-						bridge_out: endpoint {
-							remote-endpoint = <&hdmi_in>;
-						};
-					};
-				};
-			};
-		};
-
-		mipi-csi@8880000 {
-			compatible = "artosyn,mipi";
-			reg = <0x00 0x8880000 0x00 0x10000>;
-			interrupts = <0x00 0x3c 0x04 0x00 0x3d 0x04>;
-			clocks = <0x09 0x0d 0x09 0x0f>;
-			clock-names = "csi", "pcs";
-			status = "disabled";
-		};
-
-		vif@8870000 {
-			compatible = "artosyn,vif";
-			reg = <0x00 0x8870000 0x00 0x10000>;
-			interrupts = <0x00 0x3e 0x04>;
-			clocks = <0x09 0x07>;
-			clock-names = "axi";
-			status = "disabled";
-		};
-
-		isp@8c00000 {
-			compatible = "artosyn,isp";
-			reg = <0x00 0x8c00000 0x00 0x200000>;
-			interrupts = <0x00 0x47 0x04>;
-			clocks = <0x09 0x05 0x09 0x06>;
-			clock-names = "isp", "isp_hdr";
-			status = "disabled";
-		};
-
-		cvisp@8e00000 {
-			compatible = "artosyn,cvisp";
-			reg = <0x00 0x8e00000 0x00 0x10000>;
-			clocks = <0x09 0x09>;
-			clock-names = "rsz";
-			status = "disabled";
-		};
-
-		i2c@1202000 {
-			compatible = "snps,designware-i2c";
-			reg = <0x00 0x1202000 0x00 0x2000>;
-			interrupts = <0x00 0x21 0x04>;
-			clocks = <0x06>;
-			clock-names = "i2c_clk";
-			clock-frequency = <0x61a80>;
-			i2c-sda-hold-time-ns = <0x12c>;
-			i2c-sda-falling-time-ns = <0x12c>;
-			i2c-scl-falling-time-ns = <0x12c>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "okay";
-		};
-
-		i2c@1204000 {
-			compatible = "snps,designware-i2c";
-			reg = <0x00 0x1204000 0x00 0x2000>;
-			interrupts = <0x00 0x22 0x04>;
-			clocks = <0x06>;
-			clock-names = "i2c_clk";
-			clock-frequency = <0x61a80>;
-			i2c-sda-hold-time-ns = <0x12c>;
-			i2c-sda-falling-time-ns = <0x12c>;
-			i2c-scl-falling-time-ns = <0x12c>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "okay";
-		};
-
-		i2c@1208000 {
-			compatible = "snps,designware-i2c";
-			reg = <0x00 0x1208000 0x00 0x2000>;
-			interrupts = <0x00 0x24 0x04>;
-			clocks = <0x06>;
-			clock-names = "i2c_clk";
-			clock-frequency = <0x61a80>;
-			i2c-sda-hold-time-ns = <0x12c>;
-			i2c-sda-falling-time-ns = <0x12c>;
-			i2c-scl-falling-time-ns = <0x12c>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "okay";
-		};
-
-		i2c@1206000 {
-			compatible = "snps,designware-i2c";
-			reg = <0x00 0x1206000 0x00 0x2000>;
-			interrupts = <0x00 0x23 0x04>;
-			clocks = <0x06>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "okay";
-			clock-frequency = <0x61a80>;
-			resets = <0x0a 0x13>;
-			reset-names = "reset";
-			i2c-sda-hold-time-ns = <0x12c>;
-			i2c-sda-falling-time-ns = <0x12c>;
-			i2c-scl-falling-time-ns = <0x12c>;
-		};
-
-		pwm@1000000 {
-			compatible = "artosyn,ar9301-pwm";
-			reg = <0x00 0x1000000 0x00 0x2000>;
-			clocks = <0x06>;
-			#pwm-cells = <0x02>;
-			status = "disabled";
-		};
-
-		spi@1102000 {
-			compatible = "snps,dw-apb-ssi";
-			reg = <0x00 0x1102000 0x00 0x2000>;
-			interrupts = <0x00 0x27 0x04>;
-			clocks = <0x06>;
-			reg-io-width = <0x04>;
-			num-cs = <0x04>;
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			status = "disabled";
-		};
-
-		clock-controller@a104034 {
-			compatible = "artosyn,ar9311-qspi-clock";
-			reg = <0x00 0xa104034 0x00 0x02>;
-			#clock-cells = <0x00>;
-			status = "okay";
-			phandle = <0x11>;
-		};
-
-		spi@1e00000 {
-			compatible = "artosyn,ar9301-qspi";
-			#address-cells = <0x01>;
-			#size-cells = <0x00>;
-			reg = <0x00 0x1e00000 0x00 0x1000>;
-			reg-names = "qspi_base";
-			clocks = <0x11>;
-			status = "okay";
-
-			flash@0 {
-				compatible = "spi-nand";
-				reg = <0x00>;
-				spi-max-frequency = <0x17d7840>;
-
-				partitions {
-					compatible = "fixed-partitions";
-					#address-cells = <0x01>;
-					#size-cells = <0x01>;
-
-					partition@0 {
-						label = "stock-spl";
-						reg = <0x00 0x100000>;
-						read-only;
-					};
-
-					partition@100000 {
-						label = "boot-state";
-						reg = <0x100000 0x80000>;
-					};
-
-					partition@180000 {
-						label = "stock-vendor";
-						reg = <0x180000 0x80000>;
-						read-only;
-					};
-
-					partition@200000 {
-						label = "factory";
-						reg = <0x200000 0x600000>;
-						read-only;
-					};
-
-					partition@800000 {
-						label = "stock-bootloaders";
-						reg = <0x800000 0x240000>;
-						read-only;
-					};
-
-					partition@a40000 {
-						label = "kernel0";
-						reg = <0xa40000 0x600000>;
-					};
-
-					partition@1040000 {
-						label = "kernel1";
-						reg = <0x1040000 0x600000>;
-					};
-
-					partition@1640000 {
-						label = "dtb0";
-						reg = <0x1640000 0x60000>;
-					};
-
-					partition@16a0000 {
-						label = "dtb1";
-						reg = <0x16a0000 0x60000>;
-					};
-
-					partition@1700000 {
-						label = "userapp0";
-						reg = <0x1700000 0x2d00000>;
-					};
-
-					partition@4400000 {
-						label = "userapp1";
-						reg = <0x4400000 0x2d00000>;
-					};
-
-					partition@7100000 {
-						label = "usr_data";
-						reg = <0x7100000 0x600000>;
-					};
-
-					partition@7700000 {
-						label = "usr_log";
-						reg = <0x7700000 0x600000>;
-						read-only;
-					};
-				};
-			};
-		};
-
-		gpio@a10a000 {
-			compatible = "artosyn,ar9311-gpio", "artosyn,gpio";
-			reg = <0x00 0xa10a000 0x00 0x2000>;
-			gpio-controller;
-			#gpio-cells = <0x02>;
-			status = "okay";
-			phandle = <0x0b>;
-
-			power-5v-hog {
-				gpio-hog;
-				gpios = <0x42 0x00>;
-				output-high;
-				line-name = "stock-5v-enable";
-			};
-
-			sd-io-rail-hog {
-				gpio-hog;
-				gpios = <0x64 0x00>;
-				output-high;
-				line-name = "sd-io-rail";
-			};
-
-			adc-enable-hog {
-				gpio-hog;
-				gpios = <0x69 0x00>;
-				output-high;
-				line-name = "stock-adc-enable";
-			};
-		};
-
-		clock-controller@a104020 {
-			compatible = "artosyn,ar9311-mmc-clock";
-			reg = <0x00 0xa104020 0x00 0x10 0x00 0xa108088 0x00 0x08 0x00 0xa1080c0 0x00 0x08>;
-			#clock-cells = <0x01>;
-			status = "okay";
-			artosyn,clock-config = <0x87 0x02 0x80 0x00>;
-			phandle = <0x12>;
-		};
-
-		mmc@1b00000 {
-			compatible = "artosyn,proxima-dw-mshc";
-			reg = <0x00 0x1b00000 0x00 0x1000>;
-			interrupts = <0x00 0x30 0x04>;
-			clocks = <0x06 0x12 0x00>;
-			clock-names = "biu", "ciu";
-			status = "okay";
-			clock-frequency = <0x5f5e100>;
-			max-frequency = <0x2faf080>;
-			bus-width = <0x04>;
-			cap-sd-highspeed;
-			cap-sdio-irq;
-			broken-cd;
-			no-mmc;
-			no-sd;
-			no-1-8-v;
-			mmc-pwrseq = <0x13>;
-		};
-
-		mmc@1c00000 {
-			compatible = "artosyn,proxima-dw-mshc";
-			reg = <0x00 0x1c00000 0x00 0x1000>;
-			interrupts = <0x00 0x31 0x04>;
-			clocks = <0x06 0x12 0x01>;
-			clock-names = "biu", "ciu";
-			status = "okay";
-			clock-frequency = <0x5f5e100>;
-			max-frequency = <0x2faf080>;
-			card-detect-delay = <0xc8>;
-			bus-width = <0x04>;
-			cap-sd-highspeed;
-			disable-wp;
-			no-1-8-v;
-			no-mmc;
-			no-sdio;
-			vmmc-supply = <0x14>;
-			full-pwr-cycle;
-		};
-
-		usb@8000000 {
-			compatible = "artosyn,ar9311-usb", "snps,dwc2";
-			reg = <0x00 0x8000000 0x00 0x40000>;
-			interrupts = <0x00 0x4a 0x04>;
-			g-np-tx-fifo-size = <0x20>;
-			g-rx-fifo-size = <0x300>;
-			g-tx-fifo-size = <0x300 0x200 0x200 0x20 0x10 0x10 0x10 0x10 0x10 0x10>;
-			status = "okay";
-			dr_mode = "peripheral";
-		};
-
-		serial@1500000 {
-			compatible = "snps,dw-apb-uart";
-			reg = <0x00 0x1500000 0x00 0x400>;
-			interrupts = <0x00 0x0b 0x04>;
-			clocks = <0x06>;
-			reg-shift = <0x02>;
-			reg-io-width = <0x04>;
-			status = "okay";
-		};
-
-		serial@1504000 {
-			compatible = "snps,dw-apb-uart";
-			reg = <0x00 0x1504000 0x00 0x400>;
-			interrupts = <0x00 0x0d 0x04>;
-			clocks = <0x06>;
-			reg-shift = <0x02>;
-			reg-io-width = <0x04>;
-			status = "disabled";
-		};
-
-		watchdog@1600000 {
-			compatible = "artosyn,ar9311-wdt", "snps,dw-wdt";
-			reg = <0x00 0x1600000 0x00 0x1000>;
-			interrupts = <0x00 0x25 0x04>;
-			clocks = <0x07>;
-			snps,watchdog-tops = <0x10000 0x20000 0x40000 0x80000 0x100000 0x200000 0x400000 0x800000 0x1000000 0x2000000 0x4000000 0x8000000 0x10000000 0x20000000 0x40000000 0x80000000>;
-			status = "okay";
-		};
-
-		syscon@1a00000 {
-			compatible = "artosyn,ar9311-peripheral-syscon", "syscon";
-			reg = <0x00 0x1a00000 0x00 0x04>;
-			phandle = <0x16>;
-		};
-	};
-
 	aliases {
-		serial0 = "/soc/serial@1500000";
-		i2c3 = "/soc/i2c@1206000";
+		serial0 = &uart0;
+		i2c0 = &i2c0;
+		i2c4 = &i2c4;
 	};
 
 	chosen {
 		stdout-path = "serial0:1152000n8";
-		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 mem=148M rdinit=/init";
+		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 rdinit=/init";
 	};
 
+	/* 256 MiB in total. Stock gives Linux 148 MiB and the media pool the
+	 * rest; the reservations below keep that split - the codec pool starts
+	 * exactly at the 148 MiB mark.
+	 */
 	memory@20000000 {
 		device_type = "memory";
-		reg = <0x00 0x20000000 0x00 0x10000000>;
+		reg = <0 0x20000000 0 0x10000000>;
 	};
 
 	reserved-memory {
-		#address-cells = <0x02>;
-		#size-cells = <0x02>;
+		#address-cells = <2>;
+		#size-cells = <2>;
 		ranges;
 
-		media@29400000 {
-			compatible = "shared-dma-pool";
-			reg = <0x00 0x29400000 0x00 0x6b00000>;
+		/* Retained across warm resets, not power loss. */
+		ramoops@29300000 {
+			compatible = "ramoops";
+			reg = <0 0x29300000 0 0x00100000>;
+			record-size = <0x20000>;
+			console-size = <0x40000>;
+			pmsg-size = <0x20000>;
 			no-map;
-			phandle = <0x03>;
 		};
 
+		/* Stock's media region; only the codec (decoder and encoder) owns it. */
+		codec_pool: dma-pool@29400000 {
+			compatible = "shared-dma-pool";
+			reg = <0 0x29400000 0 0x06b00000>;
+			no-map;
+		};
+
+		/* The U-Boot RAM loader parks the secondary CPU here (as on P1). */
 		loader@2ff00000 {
-			reg = <0x00 0x2ff00000 0x00 0x100000>;
+			reg = <0 0x2ff00000 0 0x00100000>;
 			no-map;
 		};
 	};
 
-	draco-keys {
-		compatible = "gpio-keys-polled";
-		poll-interval = <0x0a>;
-		label = "draco-keys";
+	/* The SPL reads this word at reset; bit 0 requests its USB loader. */
+	reboot-scratch@a106138 {
+		compatible = "syscon", "simple-mfd";
+		reg = <0 0x0a106138 0 4>;
+		reboot-mode {
+			compatible = "syscon-reboot-mode";
+			offset = <0>;
+			mode-normal = <2>;
+			mode-bootloader = <3>;
+		};
+	};
 
+	/* GPIO interrupts are not wired into Linux yet: poll. */
+	keys {
+		compatible = "gpio-keys-polled";
+		label = "draco-keys";
+		poll-interval = <10>;
 		key-pair {
 			label = "pair";
-			gpios = <0x0b 0x30 0x01>;
-			linux,code = <0xda>;
-			debounce-interval = <0x32>;
+			gpios = <&gpio 48 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_CONNECT>;
+			debounce-interval = <50>;
 		};
-
 		key-up {
 			label = "up";
-			gpios = <0x0b 0x31 0x01>;
-			linux,code = <0x67>;
-			debounce-interval = <0x32>;
+			gpios = <&gpio 49 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_UP>;
+			debounce-interval = <50>;
 		};
-
-		key-left {
-			label = "left";
-			gpios = <0x0b 0x36 0x01>;
-			linux,code = <0x69>;
-			debounce-interval = <0x32>;
-		};
-
-		key-back {
-			label = "back";
-			gpios = <0x0b 0x33 0x01>;
-			linux,code = <0x9e>;
-			debounce-interval = <0x32>;
-		};
-
-		key-record {
-			label = "record";
-			gpios = <0x0b 0x34 0x01>;
-			linux,code = <0xa7>;
-			debounce-interval = <0x32>;
-		};
-
-		key-down {
-			label = "down";
-			gpios = <0x0b 0x35 0x01>;
-			linux,code = <0x6c>;
-			debounce-interval = <0x32>;
-		};
-
 		key-right {
 			label = "right";
-			gpios = <0x0b 0x32 0x01>;
-			linux,code = <0x6a>;
-			debounce-interval = <0x32>;
+			gpios = <&gpio 50 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RIGHT>;
+			debounce-interval = <50>;
 		};
-
+		key-back {
+			label = "back";
+			gpios = <&gpio 51 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_BACK>;
+			debounce-interval = <50>;
+		};
+		key-record {
+			label = "record";
+			gpios = <&gpio 52 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RECORD>;
+			debounce-interval = <50>;
+		};
+		key-down {
+			label = "down";
+			gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_DOWN>;
+			debounce-interval = <50>;
+		};
+		key-left {
+			label = "left";
+			gpios = <&gpio 54 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_LEFT>;
+			debounce-interval = <50>;
+		};
 		key-enter {
 			label = "enter";
-			gpios = <0x0b 0x37 0x01>;
-			linux,code = <0x1c>;
-			debounce-interval = <0x32>;
+			gpios = <&gpio 55 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_ENTER>;
+			debounce-interval = <50>;
 		};
 	};
 
-	hdmi-connector {
+	hdmi_connector {
 		compatible = "hdmi-connector";
 		type = "a";
-
 		port {
-
 			hdmi_in: endpoint {
 				remote-endpoint = <&bridge_out>;
 			};
 		};
 	};
 
-	regulator-hdmi-3v3 {
+	bridge_vdd: regulator-bridge-vdd {
 		compatible = "regulator-fixed";
-		regulator-name = "hdmi-3v3";
-		regulator-min-microvolt = <0x325aa0>;
-		regulator-max-microvolt = <0x325aa0>;
+		regulator-name = "bridge-vdd-always-on";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
 		regulator-always-on;
-		phandle = <0x0c>;
 	};
 
-	regulator-hdmi-1v8 {
+	bridge_vcc: regulator-bridge-vcc {
 		compatible = "regulator-fixed";
-		regulator-name = "hdmi-1v8";
-		regulator-min-microvolt = <0x1b7740>;
-		regulator-max-microvolt = <0x1b7740>;
+		regulator-name = "bridge-vcc-always-on";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
 		regulator-always-on;
-		phandle = <0x0d>;
 	};
 
-	regulator-hdmi-1v2 {
+	/* Stock poweron.sh: "enable power 5v" on GPIO66 before anything else. */
+	vcc_5v: regulator-5v {
 		compatible = "regulator-fixed";
-		regulator-name = "hdmi-1v2";
-		regulator-min-microvolt = <0x124f80>;
-		regulator-max-microvolt = <0x124f80>;
-		regulator-always-on;
-		phandle = <0x0e>;
-	};
-
-	radio-pwrseq {
-		compatible = "artosyn,ar8030-pwrseq";
-		reset-gpios = <0x0b 0x17 0x01>;
-		phandle = <0x13>;
-	};
-
-	reset-controller {
-		compatible = "artosyn,ar9311-i2c3-reset";
-		syscon = <0x16>;
-		#reset-cells = <0x01>;
-		phandle = <0x0a>;
-	};
-
-	regulator-sd-power {
-		compatible = "regulator-fixed";
-		regulator-name = "vmmc sdmmc1";
-		regulator-min-microvolt = <0x325aa0>;
-		regulator-max-microvolt = <0x325aa0>;
-		gpio = <0x0b 0x44 0x00>;
+		regulator-name = "vcc-5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio 66 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		phandle = <0x14>;
+		regulator-boot-on;
+		regulator-always-on;
 	};
-};   
+
+	sd_vmmc: regulator-sd-vmmc {
+		compatible = "regulator-fixed";
+		regulator-name = "sd-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio 68 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	sd_vqmmc: regulator-sd-vqmmc {
+		compatible = "regulator-gpio";
+		regulator-name = "sd-vqmmc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		gpios = <&gpio 100 GPIO_ACTIVE_HIGH>;
+		gpios-states = <1>;
+		states = <3300000 1>;
+	};
+
+	/* Stock start_ar813x_gnd.sh resets the radio on GPIO23; its SDIO
+	 * host has no switched supply.
+	 */
+	radio_pwrseq: radio-pwrseq {
+		compatible = "artosyn,ar8030-pwrseq";
+		reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&cpu0 {
+	enable-method = "ar-spin-table";
+};
+
+&cpu1 {
+	enable-method = "ar-spin-table";
+	cpu-release-addr = <0 0x00100000>;
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+	dr_mode = "peripheral";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+&gpio {
+	status = "okay";
+
+	/* Stock raises the SAR ADC's analog rail on GPIO105 at boot (the vendor
+	 * DT's "stock-adc-enable" hog); the supply and temperature readings
+	 * live behind it.
+	 */
+	adc-enable-hog {
+		gpio-hog;
+		gpios = <105 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "stock-adc-enable";
+	};
+};
+
+&soc_temp {
+	status = "okay";
+	/* The supply (RX SUPPLY): the board's voltage divider on the SAR ADC's
+	 * channel 0, x20.200 - ar9311_temp gives it as in0_input. The vendor
+	 * DT's io-channels and vin-offset-microvolt are the same wiring in the
+	 * vendor kernel's properties; this driver reads neither.
+	 */
+	artosyn,vin-channel = <0>;
+	artosyn,vin-ratio-permille = <20200>;
+};
+
+&vpu {
+	status = "okay";
+	artosyn,enable-encoder;
+	memory-region = <&codec_pool>;
+};
+
+/* Stock enables I2C0 and I2C4 only. */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+	i2c-sda-hold-time-ns = <300>;
+	i2c-sda-falling-time-ns = <300>;
+	i2c-scl-falling-time-ns = <300>;
+
+	/* The HDMI bridge answers here with the LT9611 ID, the same part as the
+	 * SteadyDigital's and the Ascent Gnd485's. Stock's 1080p60 attribute
+	 * uses the Ascent raster and 928.8 Mbps lanes, so the same quirks apply.
+	 * Reset: GPIO107 (the vendor DT's bridge reset, whose bare flag zero is
+	 * the same active-high polarity as here).
+	 */
+	bridge@3b {
+		compatible = "lontium,lt9611";
+		lontium,page-select-quirk;
+		lontium,ascent-hdmi-quirk;
+		reg = <0x3b>;
+		reset-gpios = <&gpio 107 GPIO_ACTIVE_HIGH>;
+		vdd-supply = <&bridge_vdd>;
+		vcc-supply = <&bridge_vcc>;
+		/* No bridge IRQ wired into Linux; the connector status is polled. */
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				bridge_in: endpoint {
+					remote-endpoint = <&dsi_out>;
+				};
+			};
+			port@2 {
+				reg = <2>;
+				bridge_out: endpoint {
+					remote-endpoint = <&hdmi_in>;
+				};
+			};
+		};
+	};
+};
+
+&soc {
+	i2c4: i2c@1208000 {
+		compatible = "snps,designware-i2c";
+		reg = <0 0x01208000 0 0x2000>;
+		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clk150m>;
+		resets = <&periph_reset 20>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clock-frequency = <400000>;
+		i2c-sda-hold-time-ns = <300>;
+		i2c-sda-falling-time-ns = <300>;
+		i2c-scl-falling-time-ns = <300>;
+	};
+};
+
+&i2c4 {
+	status = "okay";
+};
+
+&vo {
+	status = "okay";
+	artosyn,display-profile = "ascent-hdmi";
+	port {
+		vo_out: endpoint {
+			remote-endpoint = <&dsi_in>;
+		};
+	};
+};
+
+&dsi {
+	status = "okay";
+	artosyn,display-profile = "ascent-hdmi";
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		port@0 {
+			reg = <0>;
+			dsi_in: endpoint {
+				remote-endpoint = <&vo_out>;
+			};
+		};
+		port@1 {
+			reg = <1>;
+			dsi_out: endpoint {
+				remote-endpoint = <&bridge_in>;
+			};
+		};
+	};
+};
+
+&mmc_clocks {
+	status = "okay";
+	artosyn,clock-config = <0x87 2>, <0x80 0>;
+};
+
+&mmc0 {
+	status = "okay";
+	clock-frequency = <100000000>;
+	max-frequency = <50000000>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	broken-cd;
+	no-mmc;
+	no-sd;
+	no-1-8-v;
+	mmc-pwrseq = <&radio_pwrseq>;
+};
+
+&mmc1 {
+	status = "okay";
+	clock-frequency = <100000000>;
+	max-frequency = <50000000>;
+	card-detect-delay = <200>;
+	vmmc-supply = <&sd_vmmc>;
+	vqmmc-supply = <&sd_vqmmc>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	disable-wp;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	/* The stock slot powers the card down between probes. */
+	full-pwr-cycle;
+};
+
+/* Stock A/B layout: kernel0/dtb0/userapp0 and kernel1/dtb1/userapp1. Neither
+ * bank is fpvOS's or stock's for good: the updater writes the bank holding
+ * fpvOS, else the one not booted, so both are writable here and its checks,
+ * not the DT, keep the stock bank unwritten. It flips the GPT at the start of
+ * boot-state (gpt0) and keeps settings/pairing in usr_data, so those are
+ * writable too; factory stays read-only.
+ */
+&qspi_clock {
+	status = "okay";
+};
+
+&qspi {
+	status = "okay";
+	clocks = <&qspi_clock>;
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			partition@100000 {
+				label = "boot-state";
+				reg = <0x100000 0x80000>;
+			};
+			partition@200000 {
+				label = "factory";
+				reg = <0x200000 0x600000>;
+				read-only;
+			};
+			partition@a40000 {
+				label = "kernel0";
+				reg = <0xa40000 0x600000>;
+			};
+			partition@1040000 {
+				label = "kernel1";
+				reg = <0x1040000 0x600000>;
+			};
+			partition@1640000 {
+				label = "dtb0";
+				reg = <0x1640000 0x60000>;
+			};
+			partition@16a0000 {
+				label = "dtb1";
+				reg = <0x16a0000 0x60000>;
+			};
+			partition@1700000 {
+				label = "userapp0";
+				reg = <0x1700000 0x2d00000>;
+			};
+			partition@4400000 {
+				label = "userapp1";
+				reg = <0x4400000 0x2d00000>;
+			};
+			partition@7100000 {
+				label = "usr_data";
+				reg = <0x7100000 0x600000>;
+			};
+		};
+	};
+};
+
+/* The display controller's GE2D compositor, for Export with HUD (the module
+ * ar9311_ge2d, loaded by ar9311-media-start), as on the SteadyDigital. */
+&ge2d {
+	status = "okay";
+};
