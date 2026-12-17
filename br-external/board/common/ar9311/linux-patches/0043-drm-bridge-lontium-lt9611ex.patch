@@ -43,18 +43,21 @@ were checked on that unit, the video path was not.
  obj-$(CONFIG_DRM_MEGACHIPS_STDPXXXX_GE_B850V3_FW) += megachips-stdpxxxx-ge-b850v3-fw.o
 --- a/drivers/gpu/drm/bridge/lontium-lt9611ex.c
 +++ b/drivers/gpu/drm/bridge/lontium-lt9611ex.c
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,528 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Lontium LT9611EX DSI to HDMI bridge.
 + *
-+ * The chip runs its own firmware: it measures the DSI input, sets up the
-+ * HDMI output and reads the sink's EDID by itself. The host talks to that
-+ * firmware through a small mailbox on register page 0xe0: five command
-+ * bytes in, an ASCII header and a payload out.
++ * The chip runs its own firmware: it sets up the HDMI output and reads the
++ * sink's EDID by itself. The host talks to that firmware through a small
++ * mailbox on register page 0xe0: a four-byte ASCII command and its
++ * arguments in, an ASCII header and a payload out.
 + *
 + * Protocol from the BETAFPV P1 Nano VRX's stock firmware; the status
-+ * commands were checked on that unit.
++ * commands were checked on that unit. The firmware does not follow the
++ * DSI timing by itself: a mode other than the one it last had stays black
++ * until "WM3:" gives it the timing (layout from Lontium's LT9611C/EX/UXD
++ * driver; 720p120 shown on the Nano VRX once sent).
 + */
 +
 +#include <linux/delay.h>
@@ -85,7 +88,8 @@ were checked on that unit, the video path was not.
 +#define LT9611EX_IRQ_HPD	BIT(0)
 +#define LT9611EX_RESPONSE	0x85	/* 4 header bytes, then the payload */
 +#define LT9611EX_STATE		0xae	/* the firmware's echo of REQUEST */
-+#define LT9611EX_COMMAND	0xb0	/* 5 bytes */
++#define LT9611EX_COMMAND	0xb0	/* up to 46 bytes: 4 of command, the arguments */
++#define LT9611EX_COMMAND_MAX	46
 +#define LT9611EX_REQUEST	0xde	/* 1: take the mailbox, 2: run */
 +#define LT9611EX_IRQ_CLEAR	0xdf
 +
@@ -132,9 +136,12 @@ were checked on that unit, the video path was not.
 +	return -ETIMEDOUT;
 +}
 +
-+/* Called with the lock held. @len payload bytes are copied to @payload. */
-+static int lt9611ex_command_locked(struct lt9611ex *lt, const char *cmd, u8 arg,
-+				   u8 *payload, unsigned int len)
++/*
++ * Called with the lock held: @cmd (four ASCII bytes), then @nargs bytes of
++ * @args. @len payload bytes are copied to @payload.
++ */
++static int lt9611ex_command_locked(struct lt9611ex *lt, const char *cmd, const u8 *args,
++				   unsigned int nargs, u8 *payload, unsigned int len)
 +{
 +	u8 header[LT9611EX_HEADER];
 +	unsigned int i;
@@ -154,9 +161,13 @@ were checked on that unit, the video path was not.
 +		if (ret)
 +			return ret;
 +	}
-+	ret = lt9611ex_write(lt, LT9611EX_COMMAND + 4, arg);
-+	if (ret)
-+		return ret;
++	if (4 + nargs > LT9611EX_COMMAND_MAX)
++		return -EINVAL;
++	for (i = 0; i < nargs; i++) {
++		ret = lt9611ex_write(lt, LT9611EX_COMMAND + 4 + i, args[i]);
++		if (ret)
++			return ret;
++	}
 +	ret = lt9611ex_write(lt, LT9611EX_REQUEST, 2);
 +	if (ret)
 +		return ret;
@@ -179,17 +190,24 @@ were checked on that unit, the video path was not.
 +	return 0;
 +}
 +
-+static int lt9611ex_command(struct lt9611ex *lt, const char *cmd, u8 arg,
-+			    u8 *payload, unsigned int len)
++static int lt9611ex_command_args(struct lt9611ex *lt, const char *cmd, const u8 *args,
++				 unsigned int nargs, u8 *payload, unsigned int len)
 +{
 +	int ret;
 +
 +	mutex_lock(&lt->lock);
-+	ret = lt9611ex_command_locked(lt, cmd, arg, payload, len);
++	ret = lt9611ex_command_locked(lt, cmd, args, nargs, payload, len);
 +	mutex_unlock(&lt->lock);
 +	if (ret)
 +		dev_err_ratelimited(lt->dev, "command %.4s failed: %d\n", cmd, ret);
 +	return ret;
++}
++
++/* A command with one argument byte, as most are. */
++static int lt9611ex_command(struct lt9611ex *lt, const char *cmd, u8 arg,
++			    u8 *payload, unsigned int len)
++{
++	return lt9611ex_command_args(lt, cmd, &arg, 1, payload, len);
 +}
 +
 +static int lt9611ex_output(struct lt9611ex *lt, bool on)
@@ -299,13 +317,61 @@ were checked on that unit, the video path was not.
 +	return drm_edid;
 +}
 +
++static void lt9611ex_put16(u8 *p, unsigned int v)
++{
++	p[0] = v >> 8;
++	p[1] = v;
++}
++
++/*
++ * "WM3:" with the mode's timing, all big-endian 16-bit: total, active,
++ * front porch, sync, back porch, horizontal then vertical; then the
++ * refresh in Hz and the CEA VIC (0: none). Answered "AM3:" 1.
++ */
++static void lt9611ex_set_timing(struct lt9611ex *lt, const struct drm_display_mode *m)
++{
++	u8 args[22], status = 0;
++	int ret;
++
++	lt9611ex_put16(args + 0, m->htotal);
++	lt9611ex_put16(args + 2, m->hdisplay);
++	lt9611ex_put16(args + 4, m->hsync_start - m->hdisplay);
++	lt9611ex_put16(args + 6, m->hsync_end - m->hsync_start);
++	lt9611ex_put16(args + 8, m->htotal - m->hsync_end);
++	lt9611ex_put16(args + 10, m->vtotal);
++	lt9611ex_put16(args + 12, m->vdisplay);
++	lt9611ex_put16(args + 14, m->vsync_start - m->vdisplay);
++	lt9611ex_put16(args + 16, m->vsync_end - m->vsync_start);
++	lt9611ex_put16(args + 18, m->vtotal - m->vsync_end);
++	args[20] = drm_mode_vrefresh(m);
++	args[21] = drm_match_cea_mode(m);
++
++	ret = lt9611ex_command_args(lt, "WM3:", args, sizeof(args), &status, 1);
++	if (ret || status != 1)
++		dev_warn(lt->dev, "timing %ux%u@%u not taken: %d, status %u\n",
++			 m->hdisplay, m->vdisplay, args[20], ret, status);
++	else
++		dev_dbg(lt->dev, "timing %ux%u@%u VIC %u\n", m->hdisplay, m->vdisplay,
++			args[20], args[21]);
++}
++
 +static void lt9611ex_bridge_atomic_enable(struct drm_bridge *bridge,
 +					  struct drm_atomic_state *state)
 +{
 +	struct lt9611ex *lt = bridge_to_lt9611ex(bridge);
++	struct drm_connector *connector;
++	struct drm_connector_state *conn_state;
++	struct drm_crtc_state *crtc_state;
++
++	connector = drm_atomic_get_new_connector_for_encoder(state, bridge->encoder);
++	conn_state = connector ? drm_atomic_get_new_connector_state(state, connector) : NULL;
++	crtc_state = conn_state && conn_state->crtc ?
++		drm_atomic_get_new_crtc_state(state, conn_state->crtc) : NULL;
 +
 +	mutex_lock(&lt->output_lock);
 +	lt->enabled = true;
++	if (crtc_state)
++		lt9611ex_set_timing(lt, &crtc_state->adjusted_mode);
 +	lt9611ex_output(lt, true);
 +	mutex_unlock(&lt->output_lock);
 +}
