@@ -26,9 +26,6 @@
 #ifndef SD_STOCK_VERSION
 #define SD_STOCK_VERSION "A1_GND"
 #endif
-#ifndef SD_STOCK_ALLOWED
-#define SD_STOCK_ALLOWED 1
-#endif
 #include <sys/types.h>
 #ifndef P1_WORK
 #define P1_WORK "/run/fpvos-update"
