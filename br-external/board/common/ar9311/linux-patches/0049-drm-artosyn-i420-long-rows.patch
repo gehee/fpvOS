@@ -1,0 +1,103 @@
+From: Gee <gehee@users.noreply.github.com>
+Subject: [PATCH] drm/artosyn: I420 rows longer than the picture
+
+A decoder that shrinks a 1080p picture to 720p writes it top left of
+its 1920-wide buffer. The VO takes the luma stride and the chroma one
+apart: VO_CHROMA_W0/1, which the driver set to half the width, are the
+chroma stride (with half the width a 1920-wide buffer's 720p picture
+came out with wrong colours on the P1 Nano VRX; with the stride, right).
+They change with it, between frames as the source size does.
+---
+--- a/drivers/gpu/drm/artosyn/artosyn_vo.c
++++ b/drivers/gpu/drm/artosyn/artosyn_vo.c
+@@ -108,6 +108,7 @@
+ 	void __iomem			*pixreg;
+ 	u32				cur_cfg;
+ 	u32				cur_src;	/* programmed source size, w | h << 16 */
++	u32				cur_cpitch;	/* programmed chroma stride */
+ 	/* A flip to a new source size (holds a vblank reference while geom_held).
+ 	 * It is written at the next frame start (geom_pending until then) and its
+ 	 * event, kept here rather than armed, goes out at the frame start after
+@@ -193,6 +194,23 @@
+ 	return (s->src_w >> 16) | ((s->src_h >> 16) << 16);
+ }
+ 
++/* VO_CHROMA_W0/1 are the chroma rows' stride, in bytes (shown on the P1
++ * Nano VRX: half the width read a 1920-wide buffer's 720p picture with
++ * wrong colours). Half the width for RGB, as before.
++ */
++static u32 ar_vo_cpitch(const struct drm_plane_state *s)
++{
++	if (s->fb && s->fb->format->format == DRM_FORMAT_YUV420)
++		return s->fb->pitches[1];
++	return (s->src_w >> 16) / 2;
++}
++
++/* What ar_vo_set_fb_addr writes only between frames. */
++static bool ar_vo_geom_changed(const struct ar_vo *vo, const struct drm_plane_state *s)
++{
++	return ar_vo_src(s) != vo->cur_src || ar_vo_cpitch(s) != vo->cur_cpitch;
++}
++
+ /* Keep a clean configuration word: readback includes hardware status bits.
+  * Shadow framebuffer addresses latch when config-lock (bit 3) is cleared.
+  */
+@@ -225,13 +243,13 @@
+ 	 * ar_vo_commit_tail), a new format at enable.
+ 	 */
+ 	if (((cfg ^ vo->cur_cfg) & (GENMASK(30, 26) | VO_MAIN_SCALER)) ||
+-	    ar_vo_src(state) != vo->cur_src) {
++	    ar_vo_geom_changed(vo, state)) {
+ 		/* Three taps per axis; RGB and native-size YUV bypass filtering. */
+ 		writel(yuv ? 0x33 : 0, vo->regs + VO_SCALE_CONFIG);
+ 		writel((state->src_w >> 16) | ((state->src_h >> 16) << 15),
+ 		       vo->regs + VO_FB_SIZE);
+-		writel((state->src_w >> 16) / 2, vo->regs + VO_CHROMA_W0);
+-		writel((state->src_w >> 16) / 2, vo->regs + VO_CHROMA_W1);
++		writel(ar_vo_cpitch(state), vo->regs + VO_CHROMA_W0);
++		writel(ar_vo_cpitch(state), vo->regs + VO_CHROMA_W1);
+ 		writel(scaled ? (((state->src_w >> 16) - 1) << 16) / (state->crtc_w - 1) : 0,
+ 		       vo->regs + VO_WIN_X);
+ 		writel(scaled ? (((state->src_h >> 16) - 1) << 16) / (state->crtc_h - 1) : 0,
+@@ -239,6 +257,7 @@
+ 	}
+ 
+ 	vo->cur_src = ar_vo_src(state);
++	vo->cur_cpitch = ar_vo_cpitch(state);
+ 	writel(y, vo->regs + VO_FB_BASE0);
+ 	writel(u, vo->regs + VO_PLANE2_BASE);
+ 	writel(v, vo->regs + VO_PLANE3_BASE);
+@@ -316,6 +335,7 @@
+ 
+ 	vo->cur_cfg = (5 << 26) | BIT(0); /* opaque XRGB8888, not yet started */
+ 	vo->cur_src = 0;
++	vo->cur_cpitch = 0;
+ 	writel(vo->cur_cfg, vo->regs + VO_MAIN_CTRL);
+ 	ar_vo_set_fb_addr(vo, plane_state);
+ 
+@@ -397,7 +417,7 @@
+ 		 * waits for the next frame-start interrupt and is written there;
+ 		 * its event is kept with it and goes out one interrupt later.
+ 		 */
+-		if ((vo->cur_cfg & VO_MAIN_START) && ar_vo_src(s) != vo->cur_src &&
++		if ((vo->cur_cfg & VO_MAIN_START) && ar_vo_geom_changed(vo, s) &&
+ 		    crtc->state->event && drm_crtc_vblank_get(crtc) == 0) {
+ 			vo->geom_pending = s;
+ 			vo->geom_event = crtc->state->event;
+@@ -467,8 +487,14 @@
+ 	    state->crtc_h != crtc_state->adjusted_mode.vdisplay)
+ 		return -EINVAL;
+ 	if (fb->format->format == DRM_FORMAT_YUV420) {
+-		if (fb->pitches[0] != fb->width || fb->pitches[1] != fb->width / 2 ||
+-		    fb->pitches[2] != fb->width / 2 || (fb->offsets[0] & 63) ||
++		/* Rows may be longer than the picture (a decoder's 1080p buffer
++		 * holding a 720p picture, top left): the VO takes the luma
++		 * stride (VO_FB_STRIDE) and the chroma one (VO_CHROMA_W0/1)
++		 * apart. One chroma stride for both planes.
++		 */
++		if (fb->pitches[0] < fb->width || (fb->pitches[0] & 63) ||
++		    fb->pitches[1] != fb->pitches[0] / 2 ||
++		    fb->pitches[2] != fb->pitches[0] / 2 || (fb->offsets[0] & 63) ||
+ 		    (fb->offsets[1] & 63) || (fb->offsets[2] & 63))
+ 			return -EINVAL;
+ 	} else if (fb->pitches[0] != ALIGN(fb->width, 512) * 4 || fb->offsets[0]) {
