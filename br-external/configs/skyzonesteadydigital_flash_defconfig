@@ -13,7 +13,7 @@ BR2_TARGET_GENERIC_ROOT_PASSWD="root"
 BR2_TARGET_GENERIC_ISSUE="fpvOS SteadyDigital (experimental)"
 BR2_INIT_BUSYBOX=y
 # BR2_TARGET_GENERIC_GETTY is not set
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-vrx/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/skyzone-steadydigital/rootfs-overlay"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-vrx/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/receiver-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/skyzone-steadydigital/rootfs-overlay"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/skyzone-steadydigital/source-post-image.sh"
 BR2_PACKAGE_HOST_LZ4=y
 BR2_PACKAGE_HOST_UBOOT_TOOLS=y

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Shutdown order of the SteadyDigital image's inittab."""
+"""Shutdown order of the AR9311 NAND receivers' inittab (SteadyDigital, Draco)."""
 from pathlib import Path
 import unittest
 
-BOARD = Path(__file__).resolve().parents[1]
+OVERLAY = Path(__file__).resolve().parents[2]/'common/ar9311/receiver-overlay'
 
 
 class Shutdown(unittest.TestCase):
     def setUp(self):
-        text = (BOARD/'rootfs-overlay/etc/inittab').read_text()
+        text = (OVERLAY/'etc/inittab').read_text()
         self.steps = [line.split(':', 3)[3] for line in text.splitlines()
                       if line.startswith('::shutdown:')]
 
@@ -25,7 +25,7 @@ class Shutdown(unittest.TestCase):
 
 class Boot(unittest.TestCase):
     def setUp(self):
-        text = (BOARD/'rootfs-overlay/etc/inittab').read_text()
+        text = (OVERLAY/'etc/inittab').read_text()
         self.steps = [line.split(':', 3)[3] for line in text.splitlines()
                       if line.startswith('::sysinit:')]
 
