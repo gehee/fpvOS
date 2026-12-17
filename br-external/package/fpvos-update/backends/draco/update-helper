@@ -27,7 +27,6 @@ quiesce() {
     done
     [ ! -x /etc/init.d/S46kestrel-state ] || /etc/init.d/S46kestrel-state stop
     [ ! -x /etc/init.d/S45ar9311-sd ] || /etc/init.d/S45ar9311-sd stop
-    [ ! -x /etc/init.d/S43factory ] || /etc/init.d/S43factory stop
     sync
 }
 case "${1:-}" in
