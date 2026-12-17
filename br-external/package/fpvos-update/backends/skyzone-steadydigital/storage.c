@@ -127,7 +127,6 @@ int p1_stock(void)
     struct utsname u;
     if (p1_read("/proc/device-tree/model", model, sizeof(model)) || uname(&u)) return -1;
     if (!strcmp(model,SD_MODEL) && !strncmp(u.release,"6.18.",5)) return 0;
-    if (!SD_STOCK_ALLOWED) return -1;
     /* Stock runs from either bank's userapp (mtd17 bank 0, mtd18 bank 1): a
      * vendor update may have left it on either. Its mounted root (ubiblock) is
      * never an install target - volume() refuses a volume in use. */

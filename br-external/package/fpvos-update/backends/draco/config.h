@@ -4,7 +4,6 @@
 #define SD_COMPATIBLE "hglrc,draco-vrx"
 /* Exact official HGLRC release, not the generic A1_GND product name. */
 #define SD_STOCK_VERSION "HGLRC_VRXPro_V2.0.0B07"
-#define SD_STOCK_ALLOWED 1
 #define SD_LABEL "Draco"
 #define SD_REQUIRE_EMPTY_GPT1 1
 #define SD_KERNEL_MATCH_BYTES sizeof(P1_KERNEL_NAME)

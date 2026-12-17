@@ -9,11 +9,15 @@ video, the radio binding and streaming, every front-panel key, the supply
 readout, and the radio arming on subsequent boots.
 Do not select a P1 target in a flasher.
 
-The port is a SteadyDigital variant: the shared `ascent` runtime, the shared
-inittab, the shared SD-profile radio code and the shared recovery-kernel
-script, with the board's differences in `dts/hglrc-draco.dts` (a delta on the
-shared `ar9311.dtsi`, like SteadyDigital's), its defconfig and its small
-`rootfs-overlay`.
+The port is a SteadyDigital variant. Shared with it: the `ascent` runtime,
+the receiver device tree (`board/common/ar9311/dts/ar9311-receiver.dtsi`),
+the kernel and slim-recovery fragments, the inittab and dropbear default
+(`board/common/ar9311/receiver-overlay`), the packaging
+(`board/common/ar9311/nand-post-image.sh`), the recovery-kernel script, the
+Open8030 profile and the updater backend. The Draco's own: `dts/hglrc-draco.dts`
+(keys, the ADC rail and supply divider, the bridge reset, the SD slot), its
+defconfig, its small `rootfs-overlay` (USB identity, state volume order) and
+the updater's GPT constants.
 
 ## Board support
 
@@ -30,7 +34,8 @@ shared `ar9311.dtsi`, like SteadyDigital's), its defconfig and its small
 - Supply voltage and SoC temperature through `ar9311-temp`: the board's
   divider on the SAR ADC's channel 0, x20.200, reported as `in0_input`.
   The IIO ADC stack stays off.
-- The original factory volume mounts read-only. `usr_data` supplies
+- No beeper: the image drives no buzzer on this unit.
+- `usr_data` supplies
   `/var/lib/kestrel` through the shared UBIFS state service. Recording uses
   a writable SD card and never falls back to RAM when the card is absent.
 
@@ -40,10 +45,10 @@ the driver's own default. The Draco-specific B07 low-memory download is gone;
 it returns if the pinned decoder proves wrong on this hardware. No vendor
 binary is committed to Git.
 
-The radio uses Draco's RF pin setup and power tables. Factory calibration
-is optional (`BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL`): a boot merges
-`/factory/ar8030_pwr.json` when it exists, and the verified unit has none
-at all - the radio runs from the built-in B07 power table. The protocol role
+The radio uses Draco's RF pin setup and power tables. Factory data is
+optional (`BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL`, as on the SteadyDigital):
+the verified unit has none, and the radio runs from the B07 power table in
+Open8030's `hardware/draco.json`. The image never mounts the factory volume. The protocol role
 changes from stock AP to DEV to match fpvOS air units, and Kestrel manages
 pairing in its own persistent state. Existing stock pairing is not imported.
 
@@ -129,8 +134,8 @@ Use the tester's known stock credentials, not the fpvOS root password.
 ## Bench status (2026-12-17)
 
 Verified on the unit: the radio arms and the display comes up on subsequent
-boots without the S60 re-arm loop (its `/etc/default/kestrel-native` is
-gone), so the dts-level LT9611 treatment is what brings HDMI up; the pinned
+boots with no re-arm workaround - the dts-level LT9611 treatment (reset,
+supplies, polled connector) is what brings HDMI up; the pinned
 Ascent 17.5.15 decoder streams - bound to a Caddx Ascent Lite+ at MCS 8,
 20 MHz, SNR about 16 dB with no lost frames; every key including REC,
 through the #41 panel in a locally rebuilt runtime (the shipped runtime

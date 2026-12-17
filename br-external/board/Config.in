@@ -73,5 +73,7 @@ config BR2_FPVOS_BOARD_DRACO_VRX
 	depends on BR2_aarch64
 	select BR2_FPVOS_SOC_AR9311
 	help
-	  Draco wiring, official B07 decoder firmware and NAND updater.
-	  Recovery, DPI output and radio require hardware validation.
+	  A SteadyDigital variant: the shared AR9311 receiver device tree
+	  with the Draco's keys, supply and bridge reset, the pinned Ascent
+	  decoder, the shared ascent kestrel-gnd runtime and an A/B NAND
+	  updater that installs on the bank not holding stock.
