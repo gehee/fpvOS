@@ -93,7 +93,7 @@ class Client:
         text = lambda offset, n: body[offset:offset+n].split(b'\0')[0].decode()
         result = dict(device=text(36, 64), hardware=text(200, 32), sdk=text(4, 32),
                       detail=text(236, 64), firmware=text(104, 64), chunk_limit=struct.unpack_from('<I', body)[0],
-                      cpu_temp=struct.unpack_from('<i', body, 100)[0])
+                      cpu_temp=struct.unpack_from('<i', body, 100)[0], unit_tree=text(68, 32))
         stock = STOCK_DIALECT.get(self.board.get('name'))
         if stock:
             if result['device'] not in stock['devices'] or not result['hardware'].startswith(stock['hardware_prefix']):

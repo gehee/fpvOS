@@ -87,6 +87,11 @@
 #ifndef SYS_CLASS_DIR
 #define SYS_CLASS_DIR "/sys/class"
 #endif
+/* The device tree the unit booted with: its first compatible names the unit
+ * (FIND_DEVICE reports it, see unit_tree). */
+#ifndef UNIT_TREE_FILE
+#define UNIT_TREE_FILE "/proc/device-tree/compatible"
+#endif
 /* Board hooks, for a board whose host tools speak its vendor's dialect (the
  * Ascent Lite's stock updater): absent, the receiver answers as fpvOS. */
 /* FIND_DEVICE's 300 bytes, DETAIL the mode text. */
@@ -950,6 +955,23 @@ static int32_t soc_temperature(void)
 	return read_millidegrees(SYS_CLASS_DIR "/thermal/thermal_zone0/temp");
 }
 
+/* The unit's own device tree, first compatible ("betafpv,p1-nano-vrx"), into
+ * out[32]: which of the units sharing one updater (the P1 ground units: one
+ * hardware, one USB serial) this is. Left empty when there is none, or it is
+ * not one plain name that fits. */
+static void unit_tree(unsigned char out[32])
+{
+	char name[33] = {0};
+	FILE *f = fopen(UNIT_TREE_FILE, "rb");
+	size_t n = f ? fread(name, 1, sizeof(name) - 1, f) : 0;
+	if (f)
+		fclose(f);
+	size_t len = strnlen(name, n);
+	if (!len || len > 31 || len == n || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789,.-_") != len)
+		return;
+	memcpy(out, name, len);
+}
+
 static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 {
 	uint32_t cmd = fpvos_get_le32(h + 12), seq = fpvos_get_le32(h + 24);
@@ -977,6 +999,10 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		}
 		snprintf((char *)b + 4, 32, "%s", version);
 		snprintf((char *)b + 36, 64, "fpvOS updater");
+		/* The name field's second half (after the name's NUL, so a reader
+		 * of the name alone sees nothing new, and the reply stays 300
+		 * bytes): the unit's device tree. */
+		unit_tree(b + 68);
 		fpvos_put_le32(b + 100, (uint32_t)soc_temperature());
 		snprintf((char *)b + 104, 64, "fpvOS unsigned development updates");
 		FILE *identity = fopen("/etc/fpvos-installed-sha256", "r");

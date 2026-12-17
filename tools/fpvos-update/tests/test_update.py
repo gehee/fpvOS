@@ -34,13 +34,13 @@ def compile_framework(destination):
         if name == 'verify':
             files.append(str(BACKEND / 'images.c'))
         subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
-                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', f'-DCONFIG_DIR="{destination / "config"}"', '-DCONFIG_WAIT_MS=800', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
+                        f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', f'-DUNIT_TREE_FILE="{destination / "compatible"}"', f'-DCONFIG_DIR="{destination / "config"}"', '-DCONFIG_WAIT_MS=800', '-I'+str(SRC), *files, '-o', str(destination/name)], check=True)
 
 
 def compile_receiver(destination, name, *flags, sources=()):
     """A receiver built as compile_framework's, with test-only FLAGS and SOURCES."""
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-O2', f'-DCLEAN_BOOT_MARKER="{destination / "clean-boot"}"',
-                    f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"',
+                    f'-DUSB_MODE_FILE="{destination / "usb-mode"}"', f'-DLOCATION_FILE="{destination / "location"}"', f'-DCLOCK_FILE="{destination / "clock"}"', f'-DRTC_DEVICE="{destination / "rtc"}"', f'-DSTOCK_ROOT_FILE="{destination / "stock-root"}"', f'-DVERSION_FILE="{destination / "fpvos-version"}"', f'-DSYS_CLASS_DIR="{destination / "sys-class"}"', f'-DUNIT_TREE_FILE="{destination / "compatible"}"',
                     f'-DCONFIG_DIR="{destination / "config"}"', '-DCONFIG_WAIT_MS=800',
                     *flags, '-I'+str(SRC), str(SRC / 'receiver.c'), str(destination / 'profile.c'),
                     *map(str, sources), '-o', str(destination / name)], check=True)
@@ -611,6 +611,30 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         node.mkdir(parents=True, exist_ok=True)
         (node / label).write_text(name + '\n')
         (node / value).write_text(f'{millidegrees}\n')
+
+    def test_device_info_names_the_unit_from_its_device_tree(self):
+        """FIND_DEVICE's bytes 68-99, after the name's NUL: the first
+        compatible of the tree the unit booted with, which tells the P1 ground
+        units apart (one hardware, one USB serial); empty without a tree, or
+        with one that is not a plain name. The name and the length do not
+        change, for readers from before."""
+        tree = self.bin / 'compatible'
+        info = self.client.info()
+        self.assertEqual((info['device'], info['unit_tree']), ('fpvOS updater', ''))
+        tree.write_bytes(b'betafpv,p1-nano-vrx\0artosyn,proxima-9311\0')
+        self.assertEqual(self.client.info()['unit_tree'], 'betafpv,p1-nano-vrx')
+        tree.write_bytes(b'betafpv,p1-goggle-pro\0artosyn,proxima-9311\0')
+        info = self.client.info()
+        self.assertEqual((info['device'], info['unit_tree']), ('fpvOS updater', 'betafpv,p1-goggle-pro'))
+        raw = self.client.exchange(0x3c)
+        self.assertEqual(len(raw), 300)
+        self.assertEqual(raw[36:50], b'fpvOS updater\0')
+        for junk in (b'', b'\0', b'x' * 40, b'Betafpv;rm -rf\0', b'no-terminator'):
+            tree.write_bytes(junk)
+            self.assertEqual(self.client.info()['unit_tree'], '', junk)
+        # the RAM recovery's tree: any ground unit, said as it is
+        tree.write_bytes(b'betafpv,p1-gnd\0')
+        self.assertEqual(self.client.info()['unit_tree'], 'betafpv,p1-gnd')
 
     def test_device_info_reports_the_soc_temperature(self):
         """FIND_DEVICE's bytes 100-103: the SoC's temperature in whole degrees
