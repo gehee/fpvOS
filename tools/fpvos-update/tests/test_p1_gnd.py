@@ -13,6 +13,11 @@ from test_p1 import ROOT
 class P1GndTests(p1.P1Tests):
     config_flags = ['-include', str(ROOT / 'br-external/package/fpvos-update/backends/p1-gnd/config.h')]
     kernel_name = b'fpvOS P1 ground recovery'
+    # Stock P1_GND 2.1.4.rel, surveyed on a P1 HD VRX 2026-12-16 (its clean
+    # mode runs the bootstrap); other versions only once surveyed.
+    stock_accepted = (('P1_GND_COMMON', '2.1.4.rel'),)
+    stock_refused = (('P1_GND_COMMON', '2.0.8.rel'), ('P1_GND_COMMON', '2.1.4.rel.1'), ('P1_GND_COMMON', '12.1.4.rel'),
+                     ('P1_SKY', '1.0.44.rel'), ('P1_SKY', '2.1.4.rel'))
 
 
 # The image policy's device-tree rule alone: libfdt stands in as a root

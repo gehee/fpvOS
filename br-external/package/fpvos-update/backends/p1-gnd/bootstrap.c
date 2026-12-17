@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include <stdio.h>
-int fpvos_bootstrap_main(int argc, char **argv)
-{
-    (void)argc; (void)argv;
-    fputs("P1 ground units require a RAM-booted fpvOS recovery installer\n", stderr);
-    return 1;
-}
+/* The P1 Air's stock-bootstrap entry, run by stock P1_GND firmware's clean
+ * mode; config.h names the stock it accepts. */
+#include "config.h"
+#include "../p1-air/bootstrap.c"

@@ -19,6 +19,11 @@
 #define P1_COMPATIBLE_ANY "betafpv,p1-gnd"
 #define P1_KERNEL_NAME "fpvOS P1 ground recovery"
 #define P1_ROOT_LIMIT 0x1000000
-/* Initial installation is from independently RAM-booted recovery. */
-#define P1_STOCK_BOOTSTRAP 0
+/* Initial installation is from independently RAM-booted recovery (the HID
+ * loader), or from stock's clean mode: the P1 Air's stock bootstrap, staged on
+ * /usrdata over stock SSH with the flag web:/usrdata/fpvos-bootstrap.sh. The
+ * versions are the ones it was surveyed on; sdk_version.json quotes them. */
+#define P1_STOCK_BOOTSTRAP 1
+#define P1_STOCK_PRODUCT "\"P1_GND_COMMON\""
+#define P1_STOCK_VERSIONS { "\"2.1.4.rel\"" }
 #endif

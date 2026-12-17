@@ -22,6 +22,12 @@
 #include <unistd.h>
 
 static int stock;
+/* The stock firmware the stock bootstrap runs on: sdk_version.json's product
+ * and the versions it was tested on (a backend's config.h may name others). */
+#ifndef P1_STOCK_PRODUCT
+#define P1_STOCK_PRODUCT "P1_SKY"
+#define P1_STOCK_VERSIONS { "1.0.44.rel" }
+#endif
 static const char stock_map[] = "mtdparts=spi32766.1:256k@0(spl0),256k(spl1),256k(spl2),256k(spl3),256k(gpt0),256k(gpt1),512K(vendor),6M(factory),384K(env0),384K(env1),768K(uboot0),768K(uboot1),6M(kernel0),6M(kernel1),384K(dtb0),384K(dtb1),45M(userapp0),45M(userapp1),6M(usr_data),6M(usr_log)";
 
 int p1_read(const char *path, char *text, size_t size)
@@ -143,7 +149,11 @@ int p1_stock(void)
         !token(cmdline,"root=/dev/ubiblock0_0")) return -1;
     if (p1_read("/usr/usrdata/sdk_version.json",version,sizeof(version)) &&
         p1_read("/etc/fpvos-stock-version",version,sizeof(version))) return -1;
-    return strstr(version,"P1_SKY") && strstr(version,"1.0.44.rel") ? 1 : -1;
+    if (!strstr(version,P1_STOCK_PRODUCT)) return -1;
+    static const char *const versions[] = P1_STOCK_VERSIONS;
+    for (unsigned i = 0; i < sizeof(versions)/sizeof(versions[0]); i++)
+        if (strstr(version,versions[i])) return 1;
+    return -1;
 }
 
 int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number)

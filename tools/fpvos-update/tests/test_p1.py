@@ -131,6 +131,8 @@ class P1Tests(unittest.TestCase):
         subprocess.run(common+[str(Path(__file__).with_name('p1_flash_sim.c')),str(cls.build/'storage.o'),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=ioctl','-Wl,--wrap=pwrite','-Wl,--wrap=pread','-Wl,--wrap=fsync','-o',str(cls.build/'flash')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_volume_sim.c')),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=__open_2','-Wl,--wrap=opendir','-Wl,--wrap=access','-Wl,--wrap=ioctl','-o',str(cls.build/'volume')],check=True)
         subprocess.run(common+[str(Path(__file__).with_name('p1_release_sim.c')),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=__open_2','-Wl,--wrap=opendir','-Wl,--wrap=fopen','-Wl,--wrap=ioctl','-Wl,--wrap=usleep','-o',str(cls.build/'release')],check=True)
+        subprocess.run(common+['-c',str(BACKEND/'storage.c'),'-o',str(cls.build/'storage-stock.o')],check=True)
+        subprocess.run(common+[str(Path(__file__).with_name('p1_stock_sim.c')),str(cls.build/'storage-stock.o'),'-Wl,--gc-sections','-Wl,--wrap=open','-Wl,--wrap=__open_2','-Wl,--wrap=uname','-o',str(cls.build/'stock')],check=True)
         (cls.build/'layout.c').write_text('#include <stdio.h>\n#include "'+str(BACKEND/'layout.h')+'"\nint main(void) { unsigned char g[2][AR9311_GPT_BYTES]; if (fread(g,1,sizeof(g),stdin)!=sizeof(g)) return 2; return !p1_layout_valid(g); }\n')
         subprocess.run(common+[str(cls.build/'layout.c'),'-o',str(cls.build/'layout')],check=True)
         (cls.build/'why.c').write_text('#include <stdio.h>\n#include "'+str(BACKEND/'layout.h')+'"\nint main(void) { unsigned char g[2][AR9311_GPT_BYTES]; char why[160]; unsigned r=9,b=9; if (fread(g,1,sizeof(g),stdin)!=sizeof(g)) return 2; if (p1_layout_why(g,&r,&b,why,sizeof(why))) printf("ok %u %u\\n",r,b); else puts(why); return 0; }\n')
@@ -138,6 +140,47 @@ class P1Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls): cls.temp.cleanup()
+
+    # The stock firmware the stock bootstrap may run on: (product, version) as
+    # sdk_version.json says them. The P1 Air's is the 1.0.44 it was built on.
+    stock_accepted = (('P1_SKY', '1.0.44.rel'),)
+    stock_refused = (('P1_SKY', '2.1.2.rel'), ('P1_GND_COMMON', '2.1.4.rel'))
+    STOCK_MAP = ('mtdparts=spi32766.1:256k@0(spl0),256k(spl1),256k(spl2),256k(spl3),256k(gpt0),256k(gpt1),512K(vendor),'
+                 '6M(factory),384K(env0),384K(env1),768K(uboot0),768K(uboot1),6M(kernel0),6M(kernel1),384K(dtb0),384K(dtb1),'
+                 '45M(userapp0),45M(userapp1),6M(usr_data),6M(usr_log)')
+
+    def stock(self, product, version, bank=18, model='Artosyn, Proxima Development Board', release='4.9.38',
+              mtdparts=None, file='usr/usrdata/sdk_version.json'):
+        """What p1_stock() says on a unit like a stock P1 (the P1 HD VRX's 2.1.4
+        command line, captured 2026-12-16)."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d/'proc/device-tree').mkdir(parents=True)
+            (d/'proc/device-tree/model').write_text(model+'\0')
+            (d/'proc/cmdline').write_text(
+                f'console=ttyS0,1152000 loglevel=1,quiet mem=148m ubi.mtd={bank},2048 ubi.block=0,0 root=/dev/ubiblock0_0 '
+                'rootfstype=squashfs rootwait ro flagfile=/usrdata/sirius-clean-system-flag isolcpus=1  '
+                f'{mtdparts or self.STOCK_MAP} part_info=15019\n')
+            (d/file).parent.mkdir(parents=True)
+            (d/file).write_text('{\n\t"hardware_version":     "v2.0",\n\t"software_version":     "%s",\n'
+                                '\t"sequence_number":      "0.0.0.0",\n\t"product_version":      "%s"\n}\n' % (version, product))
+            out = subprocess.run([str(self.build/'stock')], cwd=d, env={'TEST_RELEASE': release}, capture_output=True, check=True)
+            return int(out.stdout)
+
+    def test_stock_bootstrap_runs_only_on_the_stock_it_was_tested_on(self):
+        for product, version in self.stock_accepted:
+            with self.subTest(product=product, version=version):
+                for bank in (17, 18):
+                    self.assertEqual(self.stock(product, version, bank), 1)
+                # The copy the bootstrap's RAM root reads (stock's /usr is not there).
+                self.assertEqual(self.stock(product, version, file='etc/fpvos-stock-version'), 1)
+                self.assertEqual(self.stock(product, version, bank=16), -1)
+                self.assertEqual(self.stock(product, version, release='6.18.36'), -1)
+                self.assertEqual(self.stock(product, version, model='BETAFPV P1 Nano VRX (AR9311)', release='4.9.38'), -1)
+                self.assertEqual(self.stock(product, version, mtdparts=self.STOCK_MAP.replace('45M(userapp1)', '44M(userapp1)')), -1)
+        for product, version in self.stock_refused:
+            with self.subTest(refused=(product, version)):
+                self.assertEqual(self.stock(product, version), -1)
 
     def layout(self,a,b):
         return subprocess.run([str(self.build/'layout')],input=a+b).returncode==0

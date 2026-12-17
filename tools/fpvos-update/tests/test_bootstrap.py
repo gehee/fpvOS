@@ -140,7 +140,7 @@ class BootstrapArtifact(unittest.TestCase):
         """In the stock-bootstrap session the receiver is the last process:
         one that ends (framing error, stalled frame, hangup) is started again,
         not left for a power cycle."""
-        for backend in ('ascent-vrx', 'p1-air', 'skyzone-' + 'steadydigital'):
+        for backend in ('ascent-vrx', 'p1-air', 'p1-gnd', 'skyzone-' + 'steadydigital'):
             with self.subTest(backend), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root/'chroot').write_text('#!/bin/sh\nshift\nexec "$@"\n')
