@@ -21,7 +21,7 @@ def static_aarch64(data):
             raise ValueError('bootstrap executables must be statically linked')
 
 
-def build(busybox, backend, output):
+def build(busybox, backend, output, version=None):
     profile = read_profile(backend / "profile.json")
     files = {
         'prepare.sh': ((backend / 'bootstrap-ram.sh').read_bytes(), 0o700),
@@ -29,6 +29,14 @@ def build(busybox, backend, output):
         'root/usr/libexec/fpvos-update-backend': ((backend / 'update-helper').read_bytes(), 0o755),
         'root/etc/fpvos-stock-bootstrap': ((profile['hardware'] + '\n').encode('ascii'), 0o600),
     }
+    # The build's fpvOS version (scripts/fpvos-version), as every image has it:
+    # the bootstrap's updater reports it in FIND_DEVICE (receiver.c), as the
+    # installed system and the RAM recovery do; without it, "development".
+    if version is not None:
+        text = version.read_bytes()
+        if not 0 < len(text) <= 64 or not text.endswith(b'\n') or b'\n' in text[:-1]:
+            raise ValueError('invalid fpvOS version file')
+        files['root/etc/fpvos-version'] = (text, 0o644)
     for destination, source in profile.get('bootstrap_resources', {}).items():
         if destination not in ('root/usr/libexec/p1-loader.ko',
                                'root/usr/share/fpvos-update/boot.sh',
@@ -71,4 +79,4 @@ def build(busybox, backend, output):
 
 
 if __name__ == '__main__':
-    build(*map(Path, sys.argv[1:4]))
+    build(*map(Path, sys.argv[1:5]))

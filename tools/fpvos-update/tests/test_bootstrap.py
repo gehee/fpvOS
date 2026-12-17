@@ -114,6 +114,24 @@ class BootstrapArtifact(unittest.TestCase):
             # Refuse a preexisting extraction tree; never overwrite its files.
             self.assertNotEqual(subprocess.run([str(root/'extract'),str(output)]).returncode, 0)
 
+    def test_embedded_root_carries_the_build_version(self):
+        # FIND_DEVICE's SDK field reads /etc/fpvos-version: the bootstrap's RAM
+        # root has the build's, as the installed system and the RAM recovery do
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); busybox = root/'busybox'; busybox.write_bytes(self.elf())
+            version = root/'fpvos-version'; version.write_text('2026.11.beta1+g1234abcd\n')
+            bootstrap.build(busybox, BACKEND, root/'resources.c', version)
+            driver = root/'extract.c'
+            driver.write_text('int fpvos_stock_runtime_valid(void){return 0;}\nint fpvos_bootstrap_extract(const char *);\nint main(int argc,char **argv){return argc != 2 || fpvos_bootstrap_extract(argv[1]);}\n')
+            subprocess.run(['cc','-Wall','-Wextra','-Werror','-O2','-I'+str(SRC),str(driver),str(BACKEND/'bootstrap.c'), str(SRC/'bootstrap-common.c'),str(root/'resources.c'),'-o',str(root/'extract')],check=True)
+            output = root/'ram'; output.mkdir(mode=0o700)
+            subprocess.run([str(root/'extract'),str(output)],check=True)
+            self.assertEqual((output/'root/etc/fpvos-version').read_text(), '2026.11.beta1+g1234abcd\n')
+            for bad in ('', 'two\nlines\n', 'no newline', 'x' * 80 + '\n'):
+                version.write_text(bad)
+                with self.assertRaises(ValueError):
+                    bootstrap.build(busybox, BACKEND, root/'bad.c', version)
+
     def test_launcher_is_valid_shell_and_does_not_run_from_arbitrary_context(self):
         script = BACKEND/'bootstrap.sh'
         subprocess.run(['sh', '-n', str(script)], check=True)

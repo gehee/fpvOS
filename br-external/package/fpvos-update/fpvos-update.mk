@@ -50,8 +50,9 @@ FPVOS_UPDATE_PROFILE = $(@D)/backends/$(FPVOS_UPDATE_BOARD)/profile.json
 FPVOS_UPDATE_BOARD_SRCS = $(@D)/src/bootstrap-common.c $(@D)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.c \
 	$(@D)/bootstrap-resources.c $(@D)/nand.o $(@D)/backends/$(FPVOS_UPDATE_BOARD)/images.c
 define FPVOS_UPDATE_EMBED_CMDS
+	$(BR2_EXTERNAL_FPVOS_PATH)/../scripts/fpvos-version > $(@D)/bootstrap-fpvos-version
 	python3 $(FPVOS_UPDATE_SITE)/embed-bootstrap.py $(TARGET_DIR)/bin/busybox \
-		$(@D)/backends/$(FPVOS_UPDATE_BOARD) $(@D)/bootstrap-resources.c
+		$(@D)/backends/$(FPVOS_UPDATE_BOARD) $(@D)/bootstrap-resources.c $(@D)/bootstrap-fpvos-version
 endef
 define FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS
 	$(INSTALL) -D -m 0755 $(FPVOS_UPDATE_SITE)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.sh \
