@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The VRX Pro's fpvos-format-dvr: one format at a time, run against stand-ins
 for the card, mount and init scripts (the stand-in partition is a plain file)."""
+import fcntl
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,9 @@ class OneFormatAtATime(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.root = root = Path(tmp.name).resolve()
+        # Runs before the directory goes: a worker still running would write
+        # into it (its /dev/null is root/dev/null) while it is being removed.
+        self.addCleanup(self.wait_for_worker)
         self.bin = root/'bin'; self.bin.mkdir()
         text = SCRIPT.read_text()
         text = text.replace('PATH=/sbin:', f'PATH={self.bin}:/sbin:')
@@ -40,6 +44,19 @@ class OneFormatAtATime(unittest.TestCase):
         s70.write_text(f'#!/bin/sh\necho "S70kestrel $* $([ -e /proc/self/fd/8 ] && echo with-lock)" >> "{root}/calls"\n'
                        '[ "$1" != stop ] || sleep 1\n')
         s70.chmod(0o755)
+
+    def wait_for_worker(self, timeout=10):
+        # start takes the lock and its worker inherits it to the end.
+        lock = self.root/'run/fpvos-format-dvr.lock'
+        if not lock.exists(): return
+        with open(lock) as f:
+            end = time.monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return
+                except BlockingIOError:
+                    if time.monotonic() > end: self.fail('the worker did not finish')
+                    time.sleep(.05)
 
     def command(self, name, body):
         p = self.bin/name; p.write_text(f'#!/bin/sh\n{body}\n'); p.chmod(0o755)

@@ -146,6 +146,11 @@ fi
     def run_launcher(self, mounts):
         repo = BOARD.parents[2]
         text = (repo/'br-external/package/kestrel-air/ar9311-run').read_text()
+        # /run first, before the paths below put the temporary root in the text:
+        # the camera lock and thermal hold must not need a writable host /run
+        # (GitHub's runner is not root).
+        text = text.replace('/run/', str(self.root)+'/run/')
+        (self.root/'run').mkdir(exist_ok=True)
         config = self.root/'kestrel-defaults'
         config.write_text(f'STATE_DIR={self.root}/state\nPERSISTENT_STATE=1\n')
         camera = self.root/'camera-defaults'
