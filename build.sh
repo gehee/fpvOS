@@ -47,12 +47,8 @@ need_vendor() {
 # Docker. A KESTREL_NATIVE_IMAGE of your own is used as it is.
 need_native_runtime() {
     [ -z "${KESTREL_NATIVE_IMAGE:-}" ] || return 0
-    local board=$1 image=$ROOT/output/kestrel-runtime/runtime-$1.squashfs pin patch_sum=
+    local board=$1 image=$ROOT/output/kestrel-runtime/runtime-$1.squashfs pin
     pin=$(awk -v b="$board" '$1 == b { print $2 }' "$EXT/package/kestrel-native/runtime.hash")
-    if compgen -G "$EXT/package/kestrel-native/patches/$board/*.patch" >/dev/null; then
-        patch_sum=$(cat "$EXT/package/kestrel-native/patches/$board/"*.patch | sha256sum | cut -d' ' -f1)
-    fi
-    [ "$patch_sum" = "$(awk -v b="$board" '$1 == b { print $5 }' "$EXT/package/kestrel-native/runtime.hash")" ] &&
     [ -f "$image" ] && [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$pin" ] && return 0
     command -v docker > /dev/null || {
         echo "$image is not the pinned $board runtime ($pin), and building it needs Docker:" >&2
@@ -77,18 +73,21 @@ P1_AIO_OUT="$ROOT/output/p1-aio"
 
 case "${1:-all}" in
   draco)
-    [ "${2:-all}" != all ] || need_native_runtime draco
+    [ "${2:-all}" != all ] || need_native_runtime ascent
     case "${2:-all}" in
       config|kernel|all)
         make -C "$BR" BR2_EXTERNAL="$EXT" O="$ROOT/output/draco" draco_defconfig
         case "${2:-all}" in
+          # A reconfigured kernel needs its out-of-tree modules rebuilt too, or
+          # they are rejected at load (struct module layout differs).
           kernel) make -C "$ROOT/output/draco" linux-reconfigure
-                  make -C "$ROOT/output/draco" ar9311-mmc-rebuild ar9311-temp-rebuild ar-libre-rebuild ar9311-radio-rebuild ;;
+                  for p in $(make -s -C "$ROOT/output/draco" linux-show-rdepends); do
+                      make -C "$ROOT/output/draco" "$p-rebuild"; done ;;
           all) make -C "$ROOT/output/draco" ;;
         esac ;;
       # The slim upload recovery kernel the HID loader boots
       # (images/kernel-recovery.img), from a copy of the build's kernel.
-      recovery) "$EXT/board/draco/recovery-kernel.sh" "$ROOT/output/draco" ;;
+      recovery) "$EXT/board/common/ar9311/recovery-kernel.sh" "$ROOT/output/draco" "$EXT/board/draco" draco Draco fpvos-draco-recovery ;;
       *) echo "usage: $0 draco [config|kernel|all|recovery]" >&2; exit 1 ;;
     esac ;;
 
@@ -156,7 +155,7 @@ case "${1:-all}" in
       all)    need_native_runtime ascent
               make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
               make -C "$STEADYDIGITAL_FLASH_OUT" ;;
-      recovery) "$EXT/board/skyzone-steadydigital/recovery-kernel.sh" "$STEADYDIGITAL_FLASH_OUT" ;;
+      recovery) "$EXT/board/common/ar9311/recovery-kernel.sh" "$STEADYDIGITAL_FLASH_OUT" "$EXT/board/skyzone-steadydigital" skyzone-steadydigital-flash SteadyDigital fpvos-steadydigital-recovery ;;
       *) echo "usage: $0 skyzone-steadydigital-flash [config|kernel|all|recovery]" >&2; exit 1 ;;
     esac ;;
   ascent-vrx)
