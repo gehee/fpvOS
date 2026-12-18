@@ -226,11 +226,14 @@
 	};
 };
 
-/* The unit's own decoder blob is the same file as the P1 goggles'
- * (SHA-256 308b9635...), so the same package profile is used.
+/* The unit's own codec blob is the same file as the P1 goggles'
+ * (SHA-256 308b9635...), so the same package profile is used. It encodes
+ * too: kestrel-gnd records the joined strips with the encoder (tested on
+ * the unit, 2026-12-18).
  */
 &vpu {
 	status = "okay";
+	artosyn,enable-encoder;
 	memory-region = <&codec_memory>;
 	firmware-name = "artosyn/p1-goggle-chagall.bin";
 };
