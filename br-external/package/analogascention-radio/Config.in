@@ -1,7 +1,9 @@
 config BR2_PACKAGE_ANALOGASCENTION_RADIO
 	bool
 	help
-	  The analog radio image of AnalogAscention, built from source:
+	  The analog radio images of AnalogAscention, built from source:
 	  Open8030 at the commit AnalogAscention's firmware/build.sh
-	  pins, with its firmware/open8030-analog.patch. Selected by
+	  pins, one with each of its firmware/open8030-analog.patch
+	  (the CPU path), -dmadiv.patch (the DMA stream with antenna
+	  diversity, its default) and -dmawide.patch. Selected by
 	  BR2_PACKAGE_ANALOGASCENTION.

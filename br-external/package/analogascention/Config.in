@@ -10,9 +10,9 @@ config BR2_PACKAGE_ANALOGASCENTION
 	  Ascent VRX Pro with fpvOS). Installs the receiver
 	  application, the control script that switches between the
 	  box's normal mode and the analog receiver, the start-up
-	  mode init script, and the analog radio image (loaded into
+	  mode init script, and the analog radio images (loaded into
 	  the radio's RAM only), which analogascention-radio builds
-	  from Open8030 and the project's patch. The radio config is made at each
+	  from Open8030 and the project's patches. The radio config is made at each
 	  start from the box's own HD config,
 	  /lib/firmware/bb_config_gnd_open8030.json (fpvOS's open8030
 	  package installs it).

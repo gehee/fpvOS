@@ -6,16 +6,16 @@
 
 # AnalogAscention is its own project: https://github.com/abdukir/AnalogAscention
 # The source is a release asset (analogascention-VERSION.tar.gz, made by git
-# archive), checked against analogascention.hash. The prebuilt radio image the
-# release also carries is not used: analogascention-radio builds it from
-# Open8030 and the patch in this source. A new release changes the version line
+# archive), checked against analogascention.hash. The prebuilt radio images the
+# release also carries are not used: analogascention-radio builds them from
+# Open8030 and the patches in this source. A new release changes the version line
 # below and the hash file, and analogascention-radio's version and hash when it
 # moves the Open8030 commit.
 #
 # To build a local checkout instead, without any download:
 # ANALOGASCENTION_OVERRIDE_SRCDIR=/path/to/AnalogAscention (in local.mk or on the
-# make command line); its firmware/open8030-analog.patch is the one built.
-ANALOGASCENTION_VERSION ?= 0.1.0-beta3
+# make command line); its firmware/open8030-analog*.patch are the ones built.
+ANALOGASCENTION_VERSION ?= 0.1.0-beta8
 ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention/releases/download/v$(ANALOGASCENTION_VERSION)
 ANALOGASCENTION_LICENSE = GPL-3.0-or-later, GPL-2.0-or-later (radio link client), OFL-1.1 (font), MIT or Public Domain (stb_truetype)
 ANALOGASCENTION_LICENSE_FILES = LICENSE ui/font/OFL-ChakraPetch.txt ui/third_party/LICENSE-stb.txt
