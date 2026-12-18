@@ -56,3 +56,11 @@ CONFIG_RPDZKJ_BOARD=y
 # The USB network: CDC-NCM (S30usbgadget), which Windows, macOS and Linux all
 # take without a driver. Stock has ECM only, which Windows has no driver for.
 CONFIG_USB_CONFIGFS_NCM=y
+
+# The timer tick: 1000 a second (stock: 300). A thread that becomes runnable
+# behind another of the same class waits until a tick ends the other's slice;
+# at 300 Hz that is steps of 3.3 ms, which a receiver drawing fields as they
+# come has to leave room for (AnalogAscention's low-delay display: a margin of
+# 8.9 ms at 300 Hz, 3.3 ms at 1000 Hz, measured on a VRX Pro).
+# CONFIG_HZ_300 is not set
+CONFIG_HZ_1000=y
