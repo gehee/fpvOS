@@ -86,6 +86,11 @@ in, kestrel-gnd from this branch's runtime; all reverted afterwards.
   included; macOS drops the drive.
 - Unplug (controller soft-disconnect): back within 8 s, "off USB unplugged".
 - The panel on the screen matches ui-sim's.
+- CPU during a copy, with the link up: the whole Nano 21-24 % idle, 31 %
+  copying; the copy adds about 8 points (kernel reads, no TCP: unlike a copy
+  over the USB network, 30-38 %). Live video stays on: holding it back was
+  tried and cost more, the HUD's full-width no-video warning redrawn every
+  frame (kestrel-gnd 28 % against 15 %).
 
 
 - Windows: not tried. The composite is NCM (with its Microsoft OS descriptor)
