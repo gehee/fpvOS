@@ -17,6 +17,13 @@ set -e
 TARGET=$1
 VENDOR="$(cd "$(dirname "$0")/../../.." && pwd)/vendor/rootfs"
 
+# DVR > USB Storage: the AR9311 receivers' helper, one script for every
+# receiver; /etc/default/fpvos-usb-storage (this overlay) points it at the
+# recordings partition.
+mkdir -p "$TARGET/usr/sbin"
+cp "$(dirname "$0")/../common/ar9311/rootfs-overlay/usr/sbin/fpvos-usb-storage" "$TARGET/usr/sbin/"
+chmod 0755 "$TARGET/usr/sbin/fpvos-usb-storage"
+
 # Files Buildroot now builds from source. The vendor copies are kept in the
 # blob set as a fallback, but must NOT be laid over the built ones - otherwise
 # the from-source build is silently discarded and we ship the vendor binary

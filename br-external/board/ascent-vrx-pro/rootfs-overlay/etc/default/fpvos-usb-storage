@@ -1,0 +1,6 @@
+# DVR > USB Storage (fpvos-usb-storage): the recordings partition (S35dvrpart)
+# as the USB drive, never the whole card - it is the system's own.
+STORAGE_DEVICE=/dev/mmcblk1p4
+STORAGE_MOUNT=/media/dvr
+STORAGE_SERVICE=/etc/init.d/S35dvrpart
+STORAGE_RECORDINGS=/media/dvr

@@ -93,3 +93,7 @@ CONFIG_RTC_DRV_DS1307=m
 # The supply on SAR ADC channel 1 behind its divider, as hwmon vin_hwmon.
 CONFIG_IIO_RESCALE=y
 CONFIG_SENSORS_IIO_HWMON=y
+
+# DVR > USB Storage (fpvos-usb-storage): the recordings card as a USB drive,
+# a mass-storage function added to the gadget beside NCM and ACM while it is on.
+CONFIG_USB_CONFIGFS_MASS_STORAGE=y

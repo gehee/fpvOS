@@ -98,6 +98,10 @@ stop() {
 	printf '\n' > "$g/UDC"
 	ip link set usb0 down
 	rm -f "$g/os_desc/c.1"
+	# DVR > USB Storage's drive (fpvos-usb-storage), when it is on: its
+	# worker sees the gadget gone and gives the card back.
+	rm -f "$g/configs/c.1/mass_storage.dvr"
+	[ ! -d "$g/functions/mass_storage.dvr" ] || rmdir "$g/functions/mass_storage.dvr"
 	rm "$g/configs/c.1/ncm.usb0" "$g/configs/c.1/acm.usb0"
 	rmdir "$g/functions/acm.usb0" "$g/functions/ncm.usb0" "$g/configs/c.1/strings/0x409" \
 		"$g/configs/c.1" "$g/strings/0x409" "$g"

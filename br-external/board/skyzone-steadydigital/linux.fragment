@@ -65,3 +65,7 @@ CONFIG_CMDLINE_FORCE=y
 # in the image uses it, and it gave root raw access to every register and to
 # all of RAM. A bring-up build that needs it can set CONFIG_DEVMEM again here.
 # CONFIG_DEVMEM is not set
+
+# DVR > USB Storage (fpvos-usb-storage): the recordings card as a USB drive,
+# a mass-storage function added to the gadget beside NCM and ACM while it is on.
+CONFIG_USB_CONFIGFS_MASS_STORAGE=y

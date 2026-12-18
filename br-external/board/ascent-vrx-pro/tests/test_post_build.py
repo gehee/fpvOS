@@ -27,6 +27,10 @@ class RadioStack(unittest.TestCase):
         root = self.d / 'tree'
         (root / 'br-external/board/ascent-vrx-pro').mkdir(parents=True)
         shutil.copy(POST_BUILD, root / 'br-external/board/ascent-vrx-pro/post-build.sh')
+        # DVR > USB Storage's helper, installed from the AR9311 overlay.
+        helper = 'br-external/board/common/ar9311/rootfs-overlay/usr/sbin/fpvos-usb-storage'
+        (root / helper).parent.mkdir(parents=True)
+        shutil.copy(BOARD.parents[2] / helper, root / helper)
         for rel, data in VENDOR_FILES.items():
             (root / 'vendor/rootfs' / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / 'vendor/rootfs' / rel).write_text(data)
@@ -58,6 +62,7 @@ class RadioStack(unittest.TestCase):
 
     def assertOpenRadio(self, r):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.access(self.target / 'usr/sbin/fpvos-usb-storage', os.X_OK), 'USB Storage helper')
         self.assertIsNone(self.shipped('ar8030soc/daemon'))
         self.assertIsNone(self.shipped('ar8030soc/libar8030_client.so'))
         self.assertEqual(self.shipped('usr/lib/libar8030_client.so'), "ar-libre's library")

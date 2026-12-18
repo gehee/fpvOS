@@ -1,0 +1,274 @@
+#!/bin/sh
+# DVR > USB Storage: the recordings card as a USB drive on the computer, so
+# recordings copy at the card's own speed with the computer's file tools.
+#
+# The card is the computer's alone while it is shared: kestrel-gnd closes its
+# files, the card is unmounted here, and only then is it given to a USB
+# mass-storage function, added beside the USB network and the updater's serial
+# port (they stay; the gadget re-enumerates once on the way in and once on the
+# way out). Read-write: the computer may delete recordings, so the card is
+# checked (fsck, exFAT and FAT) before it is mounted again.
+#
+# It ends when the menu turns it off, the computer ejects the drive, USB is
+# unplugged (where the controller can tell), or the gadget goes away. A reboot
+# ends it too: nothing of it is saved.
+#
+#   check   what would be shared (exit 0), or why it cannot be (exit 1)
+#   on      share it; returns at once, a worker does it and watches
+#   off     give it back; returns at once
+#   status  the one status line
+#
+# The status, in /run/fpvos-usb-storage.status, one line:
+#   starting | on <what> | stopping | off <why> | failed <why>
+# kestrel-gnd reads it (dvr/usb_storage.hpp). The worker holds
+# /run/fpvos-usb-storage.lock on fd 8 for as long as it runs: one at a time.
+#
+# Per board, /etc/default/fpvos-usb-storage (all optional; the AR9311
+# receivers' card is the default):
+#   STORAGE_DEVICE      "card": the whole removable card of the AR9311 SD
+#                       controller (it is never the system's); else a block
+#                       device (the VRX Pro's recordings partition)
+#   STORAGE_MOUNT       where it is mounted for recording
+#   STORAGE_SERVICE     the init script that mounts (start) and unmounts (stop) it
+#   STORAGE_RECORDINGS  the folder kestrel-gnd records to, made again on return
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+status=/run/fpvos-usb-storage.status
+lock=/run/fpvos-usb-storage.lock
+pidfile=/run/fpvos-usb-storage.pid
+func=mass_storage.dvr
+[ ! -r /etc/default/fpvos-usb-storage ] || . /etc/default/fpvos-usb-storage
+: "${STORAGE_DEVICE:=card}" "${STORAGE_MOUNT:=/mnt/sd}"
+: "${STORAGE_SERVICE:=/etc/init.d/S45ar9311-sd}" "${STORAGE_RECORDINGS:=/mnt/sd/fpvos/recordings}"
+gadgets=/sys/kernel/config/usb_gadget
+
+say() { echo "$*" > "$status"; }
+
+# The SD controller's card, as S45ar9311-sd finds it: /dev/mmcblkN.
+device() {
+	if [ "$STORAGE_DEVICE" != card ]; then
+		echo "$STORAGE_DEVICE"
+		return
+	fi
+	for block in /sys/class/block/mmcblk*; do
+		[ -e "$block/partition" ] && continue
+		case "$(readlink -f "$block")" in
+			*/1c00000.mmc/mmc_host/*)
+				[ "$(cat "$block/device/type" 2>/dev/null)" = SD ] || continue
+				echo "/dev/${block##*/}"
+				return
+				;;
+		esac
+	done
+}
+
+what() {
+	n=${1##*/}
+	gb=$(awk -v s="$(cat "/sys/class/block/$n/size" 2>/dev/null)" 'BEGIN { printf "%.1f GB", s * 512 / 1e9 }')
+	if [ "$STORAGE_DEVICE" = card ]; then echo "SD card, $gb"; else echo "DVR partition, $gb"; fi
+}
+
+# The gadget bound to a controller (the board's one): its configfs directory.
+gadget() {
+	for g in "$gadgets"/*; do
+		[ -s "$g/UDC" ] && [ -n "$(cat "$g/UDC")" ] && { echo "$g"; return 0; }
+	done
+	return 1
+}
+
+# Anything of the device mounted, but its recordings mount.
+used_elsewhere() {
+	awk -v d="$1" -v m="$STORAGE_MOUNT" 'index($1, d) == 1 && $2 != m { bad = 1 } END { exit !bad }' /proc/mounts
+}
+
+format_running() {
+	[ -e /run/fpvos-format-dvr.lock ] || return 1
+	exec 7>>/run/fpvos-format-dvr.lock
+	if flock -n 7; then flock -u 7; exec 7>&-; return 1; fi
+	exec 7>&-
+	return 0
+}
+
+check() {
+	dev=$(device)
+	if [ -z "$dev" ] || [ ! -b "$dev" ]; then
+		if [ "$STORAGE_DEVICE" = card ]; then echo "No SD card"; else echo "No recordings partition"; fi
+		return 1
+	fi
+	[ "$(cat "/sys/class/block/${dev##*/}/size" 2>/dev/null || echo 0)" -gt 0 ] || { echo "The card cannot be read"; return 1; }
+	used_elsewhere "$dev" && { echo "The card is in use"; return 1; }
+	format_running && { echo "A format is running"; return 1; }
+	g=$(gadget) || { echo "USB is not ready"; return 1; }
+	# A kernel without the mass-storage function refuses its directory.
+	if [ ! -d "$g/functions/$func" ]; then
+		mkdir "$g/functions/$func" 2>/dev/null || { echo "Needs updated fpvOS firmware"; return 1; }
+		rmdir "$g/functions/$func"
+	fi
+	what "$dev"
+}
+
+# The usb0 addresses, kept across the gadget's re-enumeration.
+usb0_addresses() { ip -o -4 address show dev usb0 2>/dev/null | awk '{ print $4 }'; }
+usb0_restore() {
+	i=0
+	while [ ! -e /sys/class/net/usb0 ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+	for a in $1; do ip address replace "$a" dev usb0 2>/dev/null; done
+	ip link set usb0 up 2>/dev/null
+}
+
+# The gadget again, with or without the drive: unbound, changed, bound.
+rebind() {
+	g=$1 udc=$2 add=$3
+	addresses=$(usb0_addresses)
+	echo "" > "$g/UDC" 2>/dev/null
+	config=$(ls -d "$g"/configs/*.* 2>/dev/null | head -n1)
+	if [ "$add" = 1 ]; then
+		ln -s "$g/functions/$func" "$config/$func" || return 1
+	else
+		rm -f "$config/$func"
+	fi
+	echo "$udc" > "$g/UDC" || return 1
+	usb0_restore "$addresses"
+}
+
+# kestrel-gnd records to the card's folder (it was started with the card).
+records_to_card() {
+	for pid in $(pidof kestrel-gnd); do
+		tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q -- "--recordings $STORAGE_RECORDINGS " && return 0
+	done
+	return 1
+}
+
+# The card checked and mounted again, for recording.
+give_back() {
+	dev=$1
+	sync
+	blockdev --flushbufs "$dev" 2>/dev/null
+	# The computer may have partitioned it again.
+	[ "$STORAGE_DEVICE" != card ] || blockdev --rereadpt "$dev" 2>/dev/null
+	parts=
+	for p in "/sys/class/block/${dev##*/}/${dev##*/}"p*; do
+		[ -f "$p/partition" ] && parts="$parts /dev/${p##*/}"
+	done
+	[ -n "$parts" ] || parts=$dev
+	for p in $parts; do
+		i=0
+		while [ ! -b "$p" ] && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+		blockdev --flushbufs "$p" 2>/dev/null
+		# -p repairs what is safe to repair; a card the computer left
+		# half-written (pulled without ejecting) mounts clean again.
+		case "$(blkid "$p" 2>/dev/null | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')" in
+			exfat) ! command -v fsck.exfat >/dev/null || fsck.exfat -p "$p" >/dev/null 2>&1 ;;
+			vfat) ! command -v fsck.fat >/dev/null || fsck.fat -a "$p" >/dev/null 2>&1 ;;
+		esac
+	done
+	"$STORAGE_SERVICE" start >/dev/null 2>&1 8>&-
+	if mountpoint -q "$STORAGE_MOUNT"; then
+		case "$STORAGE_RECORDINGS" in "$STORAGE_MOUNT"/*) mkdir -p "$STORAGE_RECORDINGS" 2>/dev/null ;; esac
+		# A receiver that started while the card was shared has no folder
+		# to record to: started again, it has the card's.
+		if [ -x /etc/init.d/S60kestrel-gnd ] && pidof kestrel-gnd >/dev/null && ! records_to_card; then
+			/etc/init.d/S60kestrel-gnd restart >/dev/null 2>&1 8>&- &
+		fi
+		return 0
+	fi
+	return 1
+}
+
+worker() {
+	flock -n 8 2>/dev/null || exit 1
+	echo $$ > "$pidfile"
+	stop=
+	trap 'stop=1' TERM INT HUP
+	say starting
+	dev=$(device)
+	g=$(gadget) || { say "failed USB is not ready"; exit 1; }
+	udc=$(cat "$g/UDC")
+	fail() {
+		say "failed $*"
+		if [ -d "$g/functions/$func" ]; then
+			[ ! -L "$(ls -d "$g"/configs/*.* | head -n1)/$func" ] || rebind "$g" "$udc" 0
+			rmdir "$g/functions/$func" 2>/dev/null
+		fi
+		mountpoint -q "$STORAGE_MOUNT" || give_back "$dev" >/dev/null 2>&1
+		rm -f "$pidfile"
+		exit 1
+	}
+	[ -n "$dev" ] && [ -b "$dev" ] || fail "no SD card"
+	# kestrel-gnd let go of its files before it asked; a look at the folder
+	# (free space) at this instant makes a busy unmount, tried again briefly.
+	sync
+	i=0
+	while mountpoint -q "$STORAGE_MOUNT"; do
+		"$STORAGE_SERVICE" stop >/dev/null 2>&1 8>&-
+		mountpoint -q "$STORAGE_MOUNT" || break
+		i=$((i + 1))
+		[ "$i" -lt 15 ] || fail "the card is in use"
+		sleep 0.2
+	done
+	used_elsewhere "$dev" && fail "the card is in use"
+	blockdev --flushbufs "$dev" 2>/dev/null
+	f=$g/functions/$func
+	[ -d "$f" ] || mkdir "$f" 2>/dev/null || fail "needs updated fpvOS firmware"
+	# Removable: the computer's eject closes it, which ends this.
+	echo 1 > "$f/lun.0/removable"
+	echo 0 > "$f/lun.0/cdrom"
+	echo 0 > "$f/lun.0/ro"
+	[ ! -w "$f/lun.0/inquiry_string" ] || printf 'fpvOS   DVR card        ' > "$f/lun.0/inquiry_string" 2>/dev/null
+	echo "$dev" > "$f/lun.0/file" || fail "the card cannot be shared"
+	rebind "$g" "$udc" 1 || fail "USB did not take the drive"
+	say "on $(what "$dev")"
+	why=
+	gone=0
+	while [ -z "$why" ]; do
+		sleep 1 &
+		wait $! 2>/dev/null
+		if [ -n "$stop" ]; then why="turned off"
+		elif [ -z "$(cat "$f/lun.0/file" 2>/dev/null)" ]; then why="ejected on the computer"
+		elif [ -z "$(cat "$g/UDC" 2>/dev/null)" ]; then why="USB stopped"
+		elif [ "$(cat "/sys/class/udc/$udc/state" 2>/dev/null)" = "not attached" ]; then
+			gone=$((gone + 1))
+			[ "$gone" -lt 3 ] || why="USB unplugged"
+		else gone=0
+		fi
+	done
+	trap '' TERM INT HUP
+	say stopping
+	echo 1 > "$f/lun.0/forced_eject" 2>/dev/null
+	if [ -n "$(cat "$g/UDC" 2>/dev/null)" ]; then
+		rebind "$g" "$udc" 0
+	else
+		rm -f "$(ls -d "$g"/configs/*.* 2>/dev/null | head -n1)/$func"
+	fi
+	rmdir "$f" 2>/dev/null
+	if give_back "$dev"; then
+		say "off $why"
+	else
+		say "off $why; the card did not mount"
+	fi
+	rm -f "$pidfile"
+}
+
+running() { [ -s "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; }
+
+case "${1:-}" in
+	check) check ;;
+	on)
+		exec 8>>"$lock"
+		flock -n 8 || { echo "USB Storage is already on"; exit 1; }
+		why=$(check) || { echo "$why"; exit 1; }
+		say starting
+		setsid "$0" worker </dev/null >/dev/null 2>&1 &
+		echo "Sharing the $why"
+		;;
+	off)
+		if running; then
+			kill -TERM "$(cat "$pidfile")"
+			echo "Giving the card back"
+		else
+			echo "USB Storage is off"
+		fi
+		;;
+	status) if [ -s "$status" ]; then cat "$status"; else echo off; fi ;;
+	worker) worker ;;
+	*) echo "Usage: $0 {check|on|off|status}" >&2; exit 2 ;;
+esac
