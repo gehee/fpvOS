@@ -43,6 +43,7 @@ fetch() {  # DIR SITE REV
 	[ -d "$1/.git" ] || git clone -q "$2" "$1"
 	git -C "$1" cat-file -e "$3^{commit}" 2>/dev/null || git -C "$1" fetch -q "$2"
 	git -C "$1" checkout -q --detach "$3"
+	git -C "$1" reset --hard -q "$3"
 	git -C "$1" clean -q -ffdx
 }
 fetch "$WORK/kestrel-gnd" "$KG_SITE" "$KG_REV"

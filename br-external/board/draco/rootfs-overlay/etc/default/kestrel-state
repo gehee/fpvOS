@@ -1,0 +1,6 @@
+# Existing NAND partition and UBI volume; never create or format them.
+STATE_PARTITION=usr_data
+STATE_SIZE=6291456
+# The volume names to look for, in order - the first one present is used;
+# the stock name is kept first so an installed unit keeps its stock pairing.
+STATE_VOLUMES="usrdata usr_data"

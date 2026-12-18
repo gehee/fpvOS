@@ -67,3 +67,13 @@ config BR2_FPVOS_BOARD_SKYZONE_STEADYDIGITAL
 	  the flash image's updater installs on the bank not holding
 	  stock (either bank) and never writes the stock bank or
 	  factory data.
+
+config BR2_FPVOS_BOARD_DRACO_VRX
+	bool "HGLRC Draco VRX (AR9311, experimental)"
+	depends on BR2_aarch64
+	select BR2_FPVOS_SOC_AR9311
+	help
+	  A SteadyDigital variant: the shared AR9311 receiver device tree
+	  with the Draco's keys, supply and bridge reset, the pinned Ascent
+	  decoder, the shared ascent kestrel-gnd runtime and an A/B NAND
+	  updater that installs on the bank not holding stock.

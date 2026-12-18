@@ -10,7 +10,15 @@
  * the vendor's own slot flip moves all five pairs together; the singletons
  * (vendor, factory, usr_data, usr_log) always carry bit 47. A vendor table
  * follows the record up to SD_GPT_BYTES; a rewrite keeps it byte for byte. */
+#ifndef SD_GPT_BYTES
 #define SD_GPT_BYTES 0x4800
+#endif
+#ifndef SD_BACKUP_LBA
+#define SD_BACKUP_LBA 0x3ffff
+#endif
+#ifndef SD_LAST_USABLE_LBA
+#define SD_LAST_USABLE_LBA 0x3ffde
+#endif
 #define SD_ACTIVE (1ULL << 47)
 
 static const struct { const char *name; unsigned start, size; } sd_partitions[] = {
@@ -50,8 +58,8 @@ static inline int sd_layout(const unsigned char *g, unsigned *bank)
     const unsigned char *h = g + 512;
     unsigned char copy[92];
     if (memcmp(h,"EFI PART",8) || fpvos_get_le32(h+8) != 0x10000 || fpvos_get_le32(h+12) != 92 ||
-        fpvos_get_le64(h+24) != 1 || fpvos_get_le64(h+32) != 0x3ffff ||
-        fpvos_get_le64(h+40) != 0xc00 || fpvos_get_le64(h+48) != 0x3ffde ||
+        fpvos_get_le64(h+24) != 1 || fpvos_get_le64(h+32) != SD_BACKUP_LBA ||
+        fpvos_get_le64(h+40) != 0xc00 || fpvos_get_le64(h+48) != SD_LAST_USABLE_LBA ||
         fpvos_get_le64(h+72) != 2 || fpvos_get_le32(h+80) != 128 || fpvos_get_le32(h+84) != 128) return 0;
     memcpy(copy,h,92); memset(copy+16,0,4);
     if (fpvos_crc32(copy,92) != fpvos_get_le32(h+16) ||

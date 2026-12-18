@@ -65,6 +65,7 @@ class Files(unittest.TestCase):
             'p1goggle_defconfig': (['betafpv'], False),
             'ascentvrx_defconfig': (['caddx'], False),
             'ascentvrxpro_defconfig': (['caddx'], True),
+            'draco_defconfig': (['draco'], True),
             'skyzonesteadydigital_flash_defconfig': (['skyzone'], True),
         }
         self.assertEqual(grounds(), expected)

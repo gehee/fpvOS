@@ -44,6 +44,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(args['--preferences'], str(self.root/'var/lib/kestrel/ui.conf'))
         self.assertEqual(args['--pairing'], str(self.root/'var/lib/kestrel/peer'))
         self.assertNotIn('temporary', r.stderr)
+        self.assertNotIn('--radio-firmware', args)
 
     def test_dangling_card_link_falls_back_to_run(self):
         # Ascent VRX: S46kestrel-state linked /var/lib/kestrel to the card,

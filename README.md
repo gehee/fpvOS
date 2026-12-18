@@ -110,8 +110,9 @@ units flies with any of these receivers and goggles, whatever the brand.
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Flasher](https://gehee.github.io/fpvOS_flasher/) | screen, up to 1080p60 or 720p60 |
 | Skyzone | **SteadyDigital** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
+| HGLRC | **Draco VRX** (experimental) | receiver | [by hand](br-external/board/draco/README.md) | HDMI, up to 1080p60 |
 
-The Ascent VRX, the P1 units and the SteadyDigital are built on Artosyn's
+The Ascent VRX, the P1 units, the SteadyDigital and the Draco are built on Artosyn's
 AR9311: fpvOS runs its own Linux 6.18 on them, with Wave5 hardware decoding and
 the AR8030 radio on Open8030. They install to internal flash, into the bank
 stock isn't running from, and keep stock in the other one.

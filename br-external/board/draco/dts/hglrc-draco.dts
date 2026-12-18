@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* HGLRC Draco VRX receiver: the shared AR9311 receiver
+ * (ar9311-receiver.dtsi), as on the SteadyDigital, with its own:
+ * eight active-low keys on GPIO48-55 - the SteadyDigital's seven-key layout
+ * plus a dedicated RECORD key, and its own CONNECT pair key; the SAR ADC's
+ * analog rail on GPIO105 and the supply divider on its channel 0; the
+ * LT9611's reset on GPIO107; an SD slot that powers the card down between
+ * probes. Wiring from the unit's stock device tree and startup scripts.
+ */
+/dts-v1/;
+#include "ar9311-receiver.dtsi"
+#include <dt-bindings/input/input.h>
+
+/ {
+	model = "HGLRC Draco VRX (AR9311)";
+	compatible = "hglrc,draco-vrx", "artosyn,proxima-9311";
+
+	/* GPIO interrupts are not wired into Linux yet: poll. */
+	keys {
+		compatible = "gpio-keys-polled";
+		label = "draco-keys";
+		poll-interval = <10>;
+		key-pair {
+			label = "pair";
+			gpios = <&gpio 48 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_CONNECT>;
+			debounce-interval = <50>;
+		};
+		key-up {
+			label = "up";
+			gpios = <&gpio 49 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_UP>;
+			debounce-interval = <50>;
+		};
+		key-right {
+			label = "right";
+			gpios = <&gpio 50 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RIGHT>;
+			debounce-interval = <50>;
+		};
+		key-back {
+			label = "back";
+			gpios = <&gpio 51 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_BACK>;
+			debounce-interval = <50>;
+		};
+		key-record {
+			label = "record";
+			gpios = <&gpio 52 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RECORD>;
+			debounce-interval = <50>;
+		};
+		key-down {
+			label = "down";
+			gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_DOWN>;
+			debounce-interval = <50>;
+		};
+		key-left {
+			label = "left";
+			gpios = <&gpio 54 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_LEFT>;
+			debounce-interval = <50>;
+		};
+		key-enter {
+			label = "enter";
+			gpios = <&gpio 55 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_ENTER>;
+			debounce-interval = <50>;
+		};
+	};
+};
+
+&gpio {
+	/* Stock raises the SAR ADC's analog rail on GPIO105 at boot (the vendor
+	 * DT's "stock-adc-enable" hog); the supply and temperature readings
+	 * live behind it.
+	 */
+	adc-enable-hog {
+		gpio-hog;
+		gpios = <105 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "stock-adc-enable";
+	};
+};
+
+&soc_temp {
+	/* The supply (RX SUPPLY): the board's voltage divider on the SAR ADC's
+	 * channel 0, x20.200 - ar9311_temp gives it as in0_input. The vendor
+	 * DT's io-channels and vin-offset-microvolt are the same wiring in the
+	 * vendor kernel's properties; this driver reads neither.
+	 */
+	artosyn,vin-channel = <0>;
+	artosyn,vin-ratio-permille = <20200>;
+};
+
+/* Reset: GPIO107 (the vendor DT's bridge reset, whose bare flag zero is the
+ * same active-high polarity as here).
+ */
+&hdmi_bridge {
+	reset-gpios = <&gpio 107 GPIO_ACTIVE_HIGH>;
+};
+
+&mmc1 {
+	/* The stock slot powers the card down between probes. */
+	full-pwr-cycle;
+};
+
+&nand {
+	/* Reads on four lines (the chip's x4 cache read), checked against
+	 * 1-line reads before they are used (patch 0036); writes on one. */
+	spi-rx-bus-width = <4>;
+	spi-tx-bus-width = <1>;
+};
