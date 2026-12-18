@@ -1,0 +1,34 @@
+#!/bin/sh
+# The fan, as stock runs it: channel 1 of the first PWM controller
+# (1000000.pwm), 40 us (25 kHz) at 100 %, from boot. Stock's GlassesUI
+# (16.5.7) sets exactly this from its status loop and never anything else;
+# without it the fan line stays at the controller's reset level.
+# Channel 0 of the same controller is kestrel-gnd's beeper (bsp/ascent.cpp).
+# The controller is found by its device's name: pwmchip numbers follow probe
+# order, not the board.
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+sysfs=${ASCENT_FAN_SYSFS:-/sys}
+controller=1000000.pwm
+channel=1
+period=40000
+
+chip=
+for c in "$sysfs"/class/pwm/pwmchip*; do
+	[ -e "$c/device" ] || continue
+	[ "$(basename "$(readlink -f "$c/device")")" = "$controller" ] || continue
+	chip=$c
+	break
+done
+[ -n "$chip" ] || { echo "Fan: no $controller" >&2; exit 1; }
+
+pwm=$chip/pwm$channel
+[ -d "$pwm" ] || echo "$channel" > "$chip/export" 2>/dev/null
+[ -d "$pwm" ] || { echo "Fan: cannot export $controller channel $channel" >&2; exit 1; }
+# Stopped while the counters change; the duty must never exceed the period.
+echo 0 > "$pwm/enable" &&
+echo 0 > "$pwm/duty_cycle" &&
+echo "$period" > "$pwm/period" &&
+echo "$period" > "$pwm/duty_cycle" &&
+echo 1 > "$pwm/enable" || { echo "Fan: cannot set $controller channel $channel" >&2; exit 1; }
+echo "Fan: $controller channel $channel at 100 % (25 kHz)"
