@@ -156,7 +156,7 @@ s45 = read(BOARD / "rootfs-overlay/etc/init.d/S45ascent-f401-panel")
 check("S45 PDWN GPIO20", "PDWN_GPIO=20" in s45)
 check("S45 bias 0x3e", "0x3e" in s45)
 check("S45 gpio base not found fails, no fallback 0",
-      "echo 0" not in s45 and "no Artosyn gpiochip" in s45)
+      "GPIO_BASE=0" not in s45 and "echo 0)" not in s45 and "no Artosyn gpiochip" in s45)
 check("S45 no force-init / persist experiment flags",
       "force-bridge-init" not in s45 and "strap105" not in s45
       and "pdwn-gpio" not in s45)
