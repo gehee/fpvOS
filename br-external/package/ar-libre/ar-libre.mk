@@ -16,7 +16,7 @@
 # fixed the air-side link drops and the goggle's radio recovery are both in it.
 AR_LIBRE_SITE ?= https://github.com/gehee/ar_libre.git
 AR_LIBRE_SITE_METHOD = git
-AR_LIBRE_VERSION ?= aa94f45394cc76be5fa2955f51bd003a532ac60c
+AR_LIBRE_VERSION ?= ff83411184dfbcbe6fae0231c9f13361fe4e97c2
 AR_LIBRE_LICENSE = GPL-2.0-or-later
 AR_LIBRE_LICENSE_FILES = LICENSE
 AR_LIBRE_INSTALL_STAGING = YES
