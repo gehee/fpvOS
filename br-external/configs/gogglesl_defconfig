@@ -1,0 +1,84 @@
+# Caddx Goggles L / Walksnail Ascent HD (AR9311 SoC, board_id=401, BOARD_TYPE=Gnd)
+# Ready-to-compile fpvOS Buildroot defconfig aligned with upstream gehee/fpvOS main.
+# - Display output: 16-bit BT.1120 DVP VO DRM/KMS (1080p60, 0001-drm-artosyn-goggles-l-bt1120.patch)
+#   + power/straps/I2C4 0x3e (+/-6.0V)/PWM5 (50 kHz) wired (no MIPI-DSI/LT9611).
+# - Buttons & joystick: analog resistor-ladder ADC (&adc ch0 + optional I2C-1 0x54, NO GPIO).
+
+# Architecture, Toolchain & Static Linking (required by fpvos-recovery)
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_FPVOS_BOARD_GOGGLES_L=y
+BR2_TOOLCHAIN_BUILDROOT_MUSL=y
+BR2_STATIC_LIBS=y
+BR2_KERNEL_HEADERS_6_18=y
+
+# System Configuration
+BR2_TARGET_GENERIC_HOSTNAME="fpvos-goggles-l"
+BR2_TARGET_GENERIC_ROOT_PASSWD="root"
+BR2_TARGET_GENERIC_ISSUE="fpvOS Caddx Goggles L (AR9311)"
+BR2_INIT_BUSYBOX=y
+# inittab opens a local shell on ttyS0 at the kernel's 1152000 baud rate.
+# BR2_TARGET_GENERIC_GETTY is not set
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/rootfs-overlay"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/post-image.sh"
+
+# Host Tools required by post-image.sh (mkar9311img.py + package.py)
+BR2_PACKAGE_HOST_LZ4=y
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/busybox.fragment"
+
+# Networking, Storage & Diagnostics (ADC / I2C / evdev)
+BR2_PACKAGE_DROPBEAR=y
+# BR2_PACKAGE_DROPBEAR_CLIENT is not set
+BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
+BR2_PACKAGE_I2C_TOOLS=y
+BR2_PACKAGE_EVTEST=y
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_EXFATPROGS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_E2FSPROGS=y
+BR2_PACKAGE_MEMTESTER=y
+BR2_PACKAGE_MTD=y
+BR2_PACKAGE_MTD_UBIATTACH=y
+BR2_PACKAGE_MTD_UBIMKVOL=y
+
+# AR9311 Platform, Codec Firmware (Wave521C chagall.bin) & Kestrel Runtime
+BR2_PACKAGE_AR9311_MMC=y
+BR2_PACKAGE_AR9311_MEDIA_TEST=y
+BR2_PACKAGE_AR9311_GE2D=y
+BR2_PACKAGE_AR9311_TEMP=y
+BR2_PACKAGE_KESTREL_NATIVE=y
+BR2_PACKAGE_AR9311_FIRMWARE=y
+BR2_PACKAGE_AR9311_FIRMWARE_ASCENT_17_5_15=y
+
+# AR8030 Baseband Radio over SDIO (Open8030 DEV ground role)
+BR2_PACKAGE_AR9311_RADIO=y
+BR2_PACKAGE_OPEN8030_PROFILE="ascent-vrx.c"
+BR2_PACKAGE_OPEN8030_TRANSPORT_SDIO=y
+BR2_PACKAGE_OPEN8030_CONFIG="$(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/radio.json"
+
+# Firmware Updater & Built-in Recovery (board_id=401, hardware=Gnd)
+BR2_PACKAGE_FPVOS_UPDATE=y
+BR2_PACKAGE_FPVOS_UPDATE_GOGGLES_L=y
+BR2_PACKAGE_FPVOS_RECOVERY=y
+BR2_PACKAGE_FPVOS_USB=y
+BR2_PACKAGE_FPVOS_USB_BOARD="ascent-vrx"
+
+# RAM Rootfs (U-Boot gzip cpio + squashfs native runtime)
+BR2_TARGET_ROOTFS_CPIO=y
+BR2_TARGET_ROOTFS_CPIO_GZIP=y
+BR2_TARGET_ROOTFS_CPIO_UIMAGE=y
+# BR2_TARGET_ROOTFS_TAR is not set
+
+# Linux 6.18.36 Kernel (common AR9311 tree + Goggles L 16-bit BT.1120 DRM/KMS patch)
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.36.tar.xz"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.defconfig"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/linux.fragment"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/linux-patches"
+BR2_LINUX_KERNEL_IMAGE=y
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/dts $(BR2_EXTERNAL_FPVOS_PATH)/board/goggles-l/dts"
+BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL=y
