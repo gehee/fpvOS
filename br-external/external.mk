@@ -37,6 +37,18 @@ endef
 LINUX_PRE_BUILD_HOOKS += ASCENT_VRX_LAYOUT_KERNEL_HEADER
 endif
 
+# CX10 (board 401) uses the same bank-aware partition parser (ascent-vrx
+# linux-patches/0009, referenced from ascentf401_defconfig) and the same
+# GPT layout; install its own backend layout header for the kernel parser.
+ifeq ($(BR2_FPVOS_BOARD_ASCENT_F401),y)
+define ASCENT_F401_LAYOUT_KERNEL_HEADER
+	$(INSTALL) -m 0644 $(BR2_EXTERNAL_FPVOS_PATH)/package/fpvos-update/backends/ascent-f401/layout.h $(LINUX_DIR)/drivers/mtd/parsers/fpvos_ar9311_layout.h
+	$(INSTALL) -m 0644 $(BR2_EXTERNAL_FPVOS_PATH)/package/fpvos-update/src/fpvos-bytes.h $(LINUX_DIR)/drivers/mtd/parsers/fpvos-bytes.h
+	$(INSTALL) -m 0644 $(BR2_EXTERNAL_FPVOS_PATH)/package/fpvos-update/src/ar9311-gpt.h $(LINUX_DIR)/drivers/mtd/parsers/ar9311-gpt.h
+endef
+LINUX_PRE_BUILD_HOOKS += ASCENT_F401_LAYOUT_KERNEL_HEADER
+endif
+
 # The NAND kernel contains an independent recovery root, not the final rootfs
 # (which includes match-built kernel modules and is packaged afterwards).
 ifeq ($(BR2_PACKAGE_FPVOS_RECOVERY),y)

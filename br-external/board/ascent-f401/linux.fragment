@@ -1,0 +1,72 @@
+# F401 NAND, internal-LCD pipeline, DMA pool and USB device role.
+# Mirrors ascent-vrx/linux.fragment, minus the VRX-only HDMI bridge:
+# the CX10 has no LT9611, so CONFIG_DRM_LONTIUM_LT9611 is deliberately
+# absent. Display is 16-bit BT.1120 VO -> GM8827C (TTL-to-LVDS) ->
+# LCD, DSI disabled (profile ascent-f401-bt1120, kernel patch 0049,
+# incl. the fixed-mode panel driver). No GM8827C I2C driver: its
+# bus/address is unidentified (i2c4/0x39 was tried on hardware and
+# excluded), so there is nothing to bind.
+CONFIG_MTD=y
+CONFIG_MTD_SPI_NAND=y
+# CONFIG_MTD_PARTITIONED_MASTER is not set
+CONFIG_USB_DWC2_PERIPHERAL=y
+CONFIG_DRM=y
+CONFIG_DRM_ARTOSYN=y
+CONFIG_DRM_PANEL_ASCENT_F401_BT1120=y
+CONFIG_DRM_DISPLAY_CONNECTOR=y
+# CONFIG_DRM_FBDEV_EMULATION is not set
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+# Three 1080p scanout surfaces plus offline HUD/composition DMA buffers.
+CONFIG_CMA_SIZE_MBYTES=64
+# Front-panel keys: I2C-1 0x54 ADC, read by kestrel-gnd's gnd401
+# block (keys.json); I2C chardev is required for that reader.
+CONFIG_I2C_CHARDEV=y
+# S45 panel sequencing drives LCD rails/RST/STBYB/PDWN via
+# /sys/class/gpio, as the stock boot script does.
+CONFIG_GPIO_SYSFS=y
+CONFIG_PWM=y
+CONFIG_PWM_ARTOSYN=y
+# pwm-backlight class device for the DTS backlight node
+# (pwms = <&pwm0 5 20000>). Same pair as p1-goggle/p1-gnd.
+CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_BACKLIGHT_PWM=y
+# Read-only compressed application/assets, shipped inside the initramfs.
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+
+# Shared display/compositor clock register serialization.
+CONFIG_MFD_SYSCON=y
+
+# Existing internal settings volume.
+CONFIG_MTD_UBI=y
+# CONFIG_MTD_UBI_FASTMAP is not set
+CONFIG_UBIFS_FS=y
+CONFIG_UBIFS_FS_ADVANCED_COMPR=y
+CONFIG_UBIFS_FS_LZO=y
+CONFIG_UBIFS_FS_ZLIB=y
+# CONFIG_UBIFS_FS_ZSTD is not set
+
+# Battery clock: external PCF8563 on i2c1 0x51 (verified on hardware;
+# the SoC RTC never ticks on the CX10 and is disabled in the DTS).
+CONFIG_RTC_CLASS=y
+CONFIG_RTC_HCTOSYS=y
+CONFIG_RTC_HCTOSYS_DEVICE="rtc0"
+CONFIG_RTC_INTF_DEV=y
+CONFIG_RTC_DRV_PCF8563=y
+
+# No IIO SAR ADC: the supply (ch 1) is sampled by ar9311_temp
+# through &soc_temp's vin properties, and &adc stays disabled so
+# the two drivers never share the ADC window, as on the VRX.
+# CONFIG_IIO is not set
+# CONFIG_ARTOSYN_ADC is not set
+
+# MMC built in so the SDIO radio and SD hosts probe early, incl.
+# vqmmc/pwrseq sequencing, matching the working CX10 kernel base.
+CONFIG_MMC=y
+CONFIG_MMC_BLOCK=y
+CONFIG_MMC_DW=y
+CONFIG_MMC_DW_PLTFM=y
+CONFIG_PWRSEQ_EMMC=y
+CONFIG_PWRSEQ_SIMPLE=y

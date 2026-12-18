@@ -1,0 +1,419 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] drm: artosyn: add Ascent F401 (CX10) BT.1120 display profile
+
+CX10 (board 401) display is 16-bit BT.1120 parallel VO through a
+GM8827C TTL-to-LVDS bridge, not MIPI-DSI (stock boot log
+vo_init_bt1120; the board-401 branch of the stock UI never calls
+DSI). Add profile ascent-f401-bt1120: 2200x1125 raster (Hpw 280 /
+Vpw 45, fp/bp 0, 148.5 MHz, stock timing fields), a fixed-mode DPI
+panel driver, dither values read from stock, and PLL target
+frequencies verified from stock (claim 594 MHz, DVP 2x pixclk
+297 MHz).
+
+The VO output-format register values are taken from a third-party
+CX10 kernel binary that displays with normal colours on this
+hardware (its author's build; field semantics unknown, not literals
+in stock binaries): output CSC disabled, VO_DPI_CTRL=0x00110200,
+VO_DVP_OUT_CTRL=0x0000a189, and the MIPI TX PLL sequence in the
+patch. Even with them, a clean in-tree build's colours are still
+garbled on the CX10 -- root cause unknown, see
+board/ascent-f401/README.md. This patch is the display wiring as
+far as it is understood, not a claim of correct colours.
+---
+--- a/Documentation/devicetree/bindings/display/artosyn,ar9311-vo.yaml
++++ b/Documentation/devicetree/bindings/display/artosyn,ar9311-vo.yaml
+@@ -21,6 +21,9 @@
+   The p1-goggle-1080p profile selects the QY45043A0 stock raster and PHY.
+   The p1-goggle-pro-1080p profile selects the VR04 HD Pro's: CEA 1080p60 on
+   four 891 Mbps lanes.
++  The ascent-f401-bt1120 profile selects the CX10's: 16-bit BT.1120
++  parallel output (2200x1125 raster, Hpw 280 / Vpw 45) to the
++  GM8827C TTL-to-LVDS bridge and internal 1080p LCD; DSI is unused.
+   It relies on early firmware clock and pinmux setup; it does not describe
+   arbitrary modes or guarantee compatibility with another board's sink.
+ 
+@@ -34,7 +37,7 @@
+ 
+   artosyn,display-profile:
+     $ref: /schemas/types.yaml#/definitions/string
+-    enum: [ascent-1080p60, ascent-60hz, ascent-hdmi, p1-goggle-1080p, p1-goggle-pro-1080p]
++    enum: [ascent-1080p60, ascent-60hz, ascent-hdmi, p1-goggle-1080p, p1-goggle-pro-1080p, ascent-f401-bt1120]
+     description: Explicit selection of the supported fixed output setup.
+ 
+   reg-names:
+@@ -49,12 +52,19 @@
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description: Shared DC clock/reset register, also used by GE2D.
+ 
++  artosyn,pll-syscon:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description:
++      MIPI TX PLL register block (0x08850000), programmed by the
++      ascent-f401-bt1120 profile to derive the BT.1120 pixel clock
++      while the DSI host itself stays disabled.
++
+   interrupts:
+     maxItems: 1
+ 
+   port:
+     $ref: /schemas/graph.yaml#/properties/port
+-    description: Output to the DSI controller.
++    description: Output to the DSI controller, or directly to a BT.1120 panel.
+ 
+ required:
+   - compatible
+--- a/drivers/gpu/drm/artosyn/Kconfig
++++ b/drivers/gpu/drm/artosyn/Kconfig
+@@ -28,3 +28,13 @@
+ 	help
+ 	  The 1080p display of the BETAFPV VR04 HD Pro goggles: a GM8773C
+ 	  on I2C that takes the SoC's DSI video and sends the panel its init.
++
++config DRM_PANEL_ASCENT_F401_BT1120
++	tristate "Caddx Ascent Goggles CX10 BT.1120 LCD panel"
++	depends on OF && DRM
++	select DRM_PANEL
++	select DRM_PANEL_BRIDGE
++	help
++	  Fixed-mode 1920x1080@60 panel for the Caddx Ascent Goggles
++	  CX10 (F401): 16-bit BT.1120 parallel video from the AR9311 VO
++	  through a GM8827C TTL-to-LVDS bridge. No DSI is involved.
+--- a/drivers/gpu/drm/artosyn/Makefile
++++ b/drivers/gpu/drm/artosyn/Makefile
+@@ -1,3 +1,4 @@
+ obj-$(CONFIG_DRM_ARTOSYN) += artosyn_vo.o artosyn_dsi.o
+ obj-$(CONFIG_DRM_PANEL_QIYANG_QY45043A0) += panel-qy45043a0.o
+ obj-$(CONFIG_DRM_PANEL_BETAFPV_VR04_PRO) += panel-gm8773c.o
++obj-$(CONFIG_DRM_PANEL_ASCENT_F401_BT1120) += panel-ascent-f401-bt1120.o
+--- a/drivers/gpu/drm/artosyn/artosyn_display.h
++++ b/drivers/gpu/drm/artosyn/artosyn_display.h
+@@ -7,7 +7,7 @@
+ 
+ enum ar_display_profile {
+ 	AR_DISPLAY_INVALID, AR_DISPLAY_1080P60, AR_DISPLAY_60HZ, AR_DISPLAY_HDMI, AR_DISPLAY_P1_GOGGLE,
+-	AR_DISPLAY_P1_GOGGLE_PRO,
++	AR_DISPLAY_P1_GOGGLE_PRO, AR_DISPLAY_F401,
+ };
+ 
+ static inline enum ar_display_profile ar_display_profile(const char *name)
+@@ -22,6 +22,8 @@
+ 		return AR_DISPLAY_P1_GOGGLE;
+ 	if (!strcmp(name, "p1-goggle-pro-1080p"))
+ 		return AR_DISPLAY_P1_GOGGLE_PRO;
++	if (!strcmp(name, "ascent-f401-bt1120"))
++		return AR_DISPLAY_F401;
+ 	return AR_DISPLAY_INVALID;
+ }
+ 
+@@ -58,6 +60,18 @@
+ static const struct ar_display_timing ar_p1_pro_timing =
+ 	{ 16, 148500, false, 2200, 2008, 2052, 33, 111, 1650 };
+ 
++/* Caddx Ascent Goggles CX10 (F401): 16-bit BT.1120 parallel raster.
++ * Stock evidence (ar_ldy_gnd vo_init_bt1120 SetPubAttr fields +
++ * boot log): 1920x1080 active, Hpw=280, Vpw=45, front/back porches
++ * 0, total 2200x1125 at 148.5 MHz. Encoded here as
++ * hsync_start=1920, hsync_end=2200 so the generic VO timing-register
++ * formulas yield H_ACT_FP=0x08980780 / H_SA_BP=0x444c0780; the
++ * vertical sync registers are special-cased in artosyn_vo.c
++ * (V_SA_BP=0x42328438) because the panel advertises nominal CEA-16.
++ * The dsi_* fields are unused: this board has no DSI output. */
++static const struct ar_display_timing ar_f401_timing =
++	{ 16, 148500, false, 2200, 1920, 2200, 0, 0, 0 };
++
+ static inline const struct ar_display_timing *
+ ar_display_timing(enum ar_display_profile profile, const struct drm_display_mode *mode)
+ {
+@@ -68,6 +82,8 @@
+ 		return vic == 16 && mode->clock == 148500 ? &ar_p1_timing : NULL;
+ 	if (profile == AR_DISPLAY_P1_GOGGLE_PRO)
+ 		return vic == 16 && mode->clock == 148500 ? &ar_p1_pro_timing : NULL;
++	if (profile == AR_DISPLAY_F401)
++		return vic == 16 && mode->clock == 148500 ? &ar_f401_timing : NULL;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(ar_display_timings); i++) {
+ 		const struct ar_display_timing *t = &ar_display_timings[i];
+--- a/drivers/gpu/drm/artosyn/artosyn_vo.c
++++ b/drivers/gpu/drm/artosyn/artosyn_vo.c
+@@ -44,7 +44,10 @@
+ #define  VO_GLOBAL_SRESET	BIT(12)
+ #define VO_FB_BASE0	0x1400
+ #define VO_FB_STRIDE	0x1408
++#define VO_DITHER_CTRL	0x1410
+ #define VO_PANEL_CTRL	0x1418
++#define VO_DITHER_TBL0	0x1420
++#define VO_DITHER_TBL1	0x1428
+ #define VO_H_ACT_FP	0x1430
+ #define VO_H_SA_BP	0x1438
+ #define VO_V_ACT_FP	0x1440
+@@ -77,7 +80,27 @@
+ #define VO_V_FILTER_INDEX	0x1a08
+ #define VO_V_FILTER_DATA	0x1a10
+ #define VO_QOS		0xff00
++#define VO_OUT_CSC_BASE	0x1ec0
++#define VO_OUT_CSC_ENABLE	0x1f20	/* BT.1120: write 0 = CSC off */
+ #define VO_DPI_CTRL	0x1f40
++#define VO_DVP_OUT_CTRL	0x1f70
++
++/* MIPI TX PLL block (0x08850000), reached via artosyn,pll-syscon.
++ * Verified target frequencies (stock): claim 594 MHz for the
++ * 2200x1125@60 raster, bind the DVP 2x pixel clock to
++ * MIPI_TX_PLL_DIV2, set 297 MHz (2x 148.5 MHz pixel clock).
++ * Register sequence/values below are from the third-party CX10
++ * kernel binary that displays with normal colours on this
++ * hardware. Semantics of 0x004/0x2c8 are unknown. */
++#define AR_PLL_R004		0x004
++#define AR_PLL_PHY_RSTZ		0x0a0
++#define AR_PLL_DIV		0x2c0
++#define AR_PLL_CTRL		0x2c4
++#define AR_PLL_R2C8		0x2c8
++#define AR_PLL_RANGE		0x38c
++#define AR_PLL_DIV_594M		0x06bbe7dd
++#define AR_PLL_R2C8_VAL		0x002468ac
+ 
+ /* Gnd485 stock reg_overlay_set: bank 0, independent of primary Y/U/V.
+  * Format 6 = A8R8G8B8, swizzle 1; alpha 0x3140 = straight source-over.
+@@ -105,6 +128,7 @@
+ 	void __iomem			*crg;
+ 	void __iomem			*qos;
+ 	struct regmap			*dc;
++	struct regmap			*pll;
+ 	void __iomem			*pixreg;
+ 	u32				cur_cfg;
+ 	u32				cur_src;	/* programmed source size, w | h << 16 */
+@@ -139,6 +163,14 @@
+ 	1, 0x00ff0000, 0x00ff0000, 0x00ff0000,
+ };
+ 
++/* Output CSC DISABLED for BT.1120: the third-party CX10 kernel
++ * that displays normally on this hardware only writes 0 to
++ * VO_OUT_CSC_ENABLE (0x1f20). A BT.709 limited RGB->YCbCr table
++ * + clamps (the stock dc_set_output_csc values) posterized
++ * yellow/purple in our builds, so the whole VO output-format
++ * set (CSC off + DVP/DPI/PLL below) follows that binary. */
++
+ /* Three-tap polyphase filter: 17 phases of nine signed Q14 slots, first
+  * tuned for 3:2. The phases interpolate between source pixels, so any ratio
+  * uses it; both axes. Unused taps and the rest of filter RAM are zero.
+@@ -250,6 +282,16 @@
+ #define VO_1080P60_DPI_FORMAT 5
+ #define VO_1080P60_PANEL_CTRL 0x111
+ #define VO_1080P60_DPI_CTRL 0x00120000
++/* CX10 BT.1120 output encodings: values from the third-party
++ * CX10 kernel binary that displays with normal colours on this
++ * hardware. Neither value is a literal in the stock binaries
++ * (stock assembles both from config fields), so field semantics
++ * remain unknown. DPI_FORMAT=5 and PANEL_CTRL=0x111 are shared
++ * with the verified 1080p60 path above and unchanged. */
++#define VO_BT1120_DPI_CTRL 0x00110200
++#define VO_BT1120_DVP_CTRL 0x0000a189
+ 
+ /* Share the CRG register lock with the independent GE2D engine. */
+ static void ar_vo_crg_update(struct ar_vo *vo, u32 mask, u32 value)
+@@ -270,9 +312,29 @@
+ 	u32 g;
+ 	unsigned int i;
+ 
+-	/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
+-	writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
+-	       vo->pixreg);
++	if (vo->profile == AR_DISPLAY_F401) {
++		/* BT.1120: PLL div2 = 594 MHz, pixreg mux 7 div 1 ->
++		 * 297 MHz 2x pixel clock. Frequencies verified from
++		 * stock; register sequence follows the third-party
++		 * CX10 kernel verbatim, 0x701 pixreg unchanged. */
++		if (vo->pll) {
++			regmap_write(vo->pll, AR_PLL_R004, 0x00000001);
++			regmap_write(vo->pll, AR_PLL_PHY_RSTZ, 0x00000000);
++			regmap_write(vo->pll, AR_PLL_DIV, AR_PLL_DIV_594M);
++			regmap_write(vo->pll, AR_PLL_CTRL, 0x0410b016);
++			regmap_write(vo->pll, AR_PLL_R2C8, AR_PLL_R2C8_VAL);
++			regmap_write(vo->pll, AR_PLL_RANGE, 0x00011400);
++			regmap_write(vo->pll, AR_PLL_PHY_RSTZ, 0x0000000d);
++			regmap_write(vo->pll, AR_PLL_PHY_RSTZ, 0x0000000f);
++			udelay(100);
++		}
++		writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x701,
++		       vo->pixreg);
++	} else {
++		/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
++		writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
++		       vo->pixreg);
++	}
+ 
+ 	/* Enable DC fetch clocks, release reset, pulse bits 9/10. */
+ 	ar_vo_crg_update(vo, BIT(0), BIT(0));
+@@ -298,7 +360,10 @@
+ 	       vo->regs + VO_H_SA_BP);
+ 	writel(vo->profile == AR_DISPLAY_P1_GOGGLE ? 0x04780438 :
+ 	       (mode->vtotal << 16) | mode->vdisplay, vo->regs + VO_V_ACT_FP);
++	/* F401: Vpw=45 with fp/bp 0 (vsync 1080..1125), not the CEA
++	 * vsync the panel advertises: 0x40000000 | 1125<<15 | 1080. */
+ 	writel(vo->profile == AR_DISPLAY_P1_GOGGLE ? 0x422c8458 :
++	       vo->profile == AR_DISPLAY_F401 ? 0x42328438 :
+ 	       VO_SYNC_VALID | (mode->vsync_end << 15) | mode->vsync_start, vo->regs + VO_V_SA_BP);
+ 
+ 	writel((mode->vdisplay << 15) | mode->hdisplay, vo->regs + VO_FB_SIZE);
+@@ -311,7 +376,31 @@
+ 
+ 	writel(VO_1080P60_DPI_FORMAT, vo->regs + VO_DPI_FORMAT);
+ 	writel(VO_1080P60_PANEL_CTRL, vo->regs + VO_PANEL_CTRL);
+-	writel(VO_1080P60_DPI_CTRL, vo->regs + VO_DPI_CTRL);
++	if (vo->profile == AR_DISPLAY_F401) {
++		writel(VO_BT1120_DPI_CTRL, vo->regs + VO_DPI_CTRL);
++		writel(VO_BT1120_DVP_CTRL, vo->regs + VO_DVP_OUT_CTRL);
++		/* Output CSC off: no table, no clamps. */
++		writel(0, vo->regs + VO_OUT_CSC_ENABLE);
++		/* Dither: VERIFIED stock values. ar_ldy_gnd writes
++		 * devmem 0x08811410=0x80000000, 0x08811420=0x6e4ca280,
++		 * 0x08811428=0x5d7f91b3 on the bt1120 branch only
++		 * (VO base 0x08810000 + 0x1410/0x1420/0x1428). */
++		writel(0x80000000, vo->regs + VO_DITHER_CTRL);
++		writel(0x6e4ca280, vo->regs + VO_DITHER_TBL0);
++		writel(0x5d7f91b3, vo->regs + VO_DITHER_TBL1);
++		/* Colour bring-up evidence: read back the format
++		 * registers actually latched (CSC_EN
++		 * at 0x1f20 must read 0). */
++		dev_dbg(vo->drm.dev,
++			 "f401 bt1120: DPI_CTRL=0x%08x DVP_OUT_CTRL=0x%08x CSC_EN=0x%08x CSC_CLAMP0=0x%08x DITHER_CTRL=0x%08x\n",
++			 readl(vo->regs + VO_DPI_CTRL),
++			 readl(vo->regs + VO_DVP_OUT_CTRL),
++			 readl(vo->regs + VO_OUT_CSC_ENABLE),
++			 readl(vo->regs + VO_OUT_CSC_BASE + 13 * 8),
++			 readl(vo->regs + VO_DITHER_CTRL));
++	} else {
++		writel(VO_1080P60_DPI_CTRL, vo->regs + VO_DPI_CTRL);
++	}
+ 	writel(0xff, vo->qos);
+ 
+ 	vo->cur_cfg = (5 << 26) | BIT(0); /* opaque XRGB8888, not yet started */
+@@ -364,6 +453,8 @@
+ 	writel(0, vo->regs + VO_OVL_CONFIG);
+ 	drm_crtc_vblank_off(&pipe->crtc);
+ 	writel(0, vo->regs + VO_MAIN_CTRL);
++	if (vo->profile == AR_DISPLAY_F401)
++		writel(0, vo->regs + VO_DVP_OUT_CTRL);
+ 
+ 	vo->cur_cfg &= ~VO_MAIN_START;
+ }
+@@ -681,6 +772,12 @@
+ 		if (IS_ERR(vo->dc))
+ 			return PTR_ERR(vo->dc);
+ 	}
++	if (of_find_property(dev->of_node, "artosyn,pll-syscon", NULL)) {
++		vo->pll = syscon_regmap_lookup_by_phandle(dev->of_node,
++							  "artosyn,pll-syscon");
++		if (IS_ERR(vo->pll))
++			return PTR_ERR(vo->pll);
++	}
+ 	if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "qos")) {
+ 		vo->qos = devm_platform_ioremap_resource_byname(pdev, "qos");
+ 		if (IS_ERR(vo->qos))
+--- a/drivers/gpu/drm/artosyn/panel-ascent-f401-bt1120.c
++++ b/drivers/gpu/drm/artosyn/panel-ascent-f401-bt1120.c
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * panel-ascent-f401-bt1120.c - fixed-mode panel for the Caddx Ascent
++ * Goggles CX10 (F401 board 401) internal LCD.
++ *
++ * The panel receives 16-bit BT.1120 YCbCr 4:2:2 with internal
++ * EAV/SAV sync directly from the AR9311 VO DVP port, through a
++ * GM8827C TTL-to-LVDS bridge. There is no MIPI-DSI and no panel
++ * command sequence in stock firmware: LCD rails, the i2c4 0x3e
++ * +/-6.0 V bias IC, backlight and bridge PDWN are sequenced by
++ * userspace replaying stock run.sh (S45ascent-f401-panel), and the
++ * No GM8827C I2C init is sent (bus/address unidentified).
++ * driver only after its 0x4401 ID check passes (D1 unverified).
++ *
++ * The nominal CEA-16 1080p60 mode advertised here makes
++ * artosyn_vo select the ascent-f401-bt1120 hardware raster
++ * (2200x1125, Hpw 280, Vpw 45, 148.5 MHz; stock vo_init_bt1120
++ * SetPubAttr fields). Backlight is deliberately not attached via
++ * drm_panel_of_backlight so it stays off until userspace finishes
++ * the rail/bias sequence.
++ */
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++#include <drm/drm_connector.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++
++struct f401_panel {
++	struct drm_panel panel;
++};
++
++static const struct drm_display_mode f401_mode = {
++	.clock		= 148500,
++	.flags		= DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC,
++	.hdisplay	= 1920,
++	.hsync_start	= 1920 + 88,
++	.hsync_end	= 1920 + 88 + 44,
++	.htotal		= 1920 + 88 + 44 + 148,
++	.vdisplay	= 1080,
++	.vsync_start	= 1080 + 4,
++	.vsync_end	= 1080 + 4 + 5,
++	.vtotal		= 1080 + 4 + 5 + 36,
++};
++
++static int f401_panel_get_modes(struct drm_panel *panel,
++				struct drm_connector *connector)
++{
++	struct drm_display_mode *mode;
++
++	mode = drm_mode_duplicate(connector->dev, &f401_mode);
++	if (!mode)
++		return -ENOMEM;
++
++	drm_mode_set_name(mode);
++	mode->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
++	drm_mode_probed_add(connector, mode);
++	return 1;
++}
++
++static const struct drm_panel_funcs f401_panel_funcs = {
++	.get_modes = f401_panel_get_modes,
++};
++
++static int f401_panel_probe(struct platform_device *pdev)
++{
++	struct f401_panel *ctx;
++
++	ctx = devm_kzalloc(&pdev->dev, sizeof(*ctx), GFP_KERNEL);
++	if (!ctx)
++		return -ENOMEM;
++
++	platform_set_drvdata(pdev, ctx);
++	drm_panel_init(&ctx->panel, &pdev->dev, &f401_panel_funcs,
++		       DRM_MODE_CONNECTOR_DPI);
++	drm_panel_add(&ctx->panel);
++	return 0;
++}
++
++static void f401_panel_remove(struct platform_device *pdev)
++{
++	struct f401_panel *ctx = platform_get_drvdata(pdev);
++
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id f401_panel_of_match[] = {
++	{ .compatible = "caddx,ascent-f401-bt1120" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, f401_panel_of_match);
++
++static struct platform_driver f401_panel_driver = {
++	.probe = f401_panel_probe,
++	.remove = f401_panel_remove,
++	.driver = {
++		.name = "panel-ascent-f401-bt1120",
++		.of_match_table = f401_panel_of_match,
++	},
++};
++module_platform_driver(f401_panel_driver);
++
++MODULE_DESCRIPTION("Caddx Ascent Goggles CX10 BT.1120 LCD panel");
++MODULE_LICENSE("GPL");
