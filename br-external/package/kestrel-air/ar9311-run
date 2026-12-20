@@ -31,7 +31,16 @@ fi
 # Workers inherit the lock; the supervisor reaps survivors after a crash.
 # The sensor as it is loaded, 1080p60 at first; kestrel-air reloads it in
 # another mode when its settings ask for one.
-ar9311-camera-load
+# A camera that does not load (no sensor answering: its ribbon knocked loose
+# in a crash, a dead sensor) does not stop here: without kestrel-air there is
+# no radio link, no pair key and no LEDs, and the unit looks dead from the
+# goggle. kestrel-air runs all three without a camera, tells the ground there
+# is no video, and loads the camera again every 30 s.
+ar9311-camera-load || {
+    warning='the camera did not load: starting without video, kestrel-air tries it again'
+    echo "WARNING: $warning" >&2
+    echo "<4>kestrel-air: $warning" 2>/dev/null >/dev/kmsg || :
+}
 # Its first run finds which sensor this unit has: that sensor's settings now.
 . /usr/lib/ar9311-camera-env
 # The SoC temperature kestrel-air sends the ground (hwmon ar9311_temp).

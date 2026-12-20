@@ -143,9 +143,19 @@ fi
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn('mount --bind', calls)
 
-    def run_launcher(self, mounts):
+    def run_launcher(self, mounts, radio=False, camera_rc=0):
         repo = BOARD.parents[2]
         text = (repo/'br-external/package/kestrel-air/ar9311-run').read_text()
+        if radio:
+            # Past the radio check, to the camera load and kestrel-air's exec:
+            # a character device that is there, and stand-ins for the three
+            # programs the launcher runs from there on.
+            text = text.replace('/dev/arlink0', '/dev/null')
+            text = text.replace('/usrdata/fpv/air/kestrel-air', str(self.bin/'kestrel-air'))
+            for name, code in (('ar9311-camera-load', f'exit {camera_rc}\n'), ('modprobe', ''),
+                               ('kestrel-air', 'echo "kestrel-air $*"\n')):
+                (self.bin/name).write_text('#!/bin/sh\n'+code)
+                (self.bin/name).chmod(0o755)
         # /run first, before the paths below put the temporary root in the text:
         # the camera lock and thermal hold must not need a writable host /run
         # (GitHub's runner is not root).
@@ -163,8 +173,10 @@ fi
         text = text.replace('/dev/kmsg', str(self.root/'kmsg'))
         launcher = self.root/'launcher'
         launcher.write_text(text)
-        # Stops at the radio check (no /dev/arlink0 here), past the settings one.
-        return subprocess.run(['sh', str(launcher)], capture_output=True, text=True)
+        # Stops at the radio check (no /dev/arlink0 here), past the settings
+        # one, unless `radio`.
+        return subprocess.run(['sh', str(launcher)], capture_output=True, text=True,
+                              env={**os.environ, 'PATH': str(self.bin)+':'+os.environ['PATH']})
 
     def test_launcher_starts_on_ram_defaults_without_persistent_mount(self):
         r = self.run_launcher('')
@@ -177,6 +189,21 @@ fi
         self.assertNotIn('WARNING', r.stderr)
         self.assertFalse((self.root/'kmsg').exists())
         self.assertIn('Start/provision the radio first', r.stderr)
+
+    def test_launcher_starts_kestrel_air_with_the_camera_loaded(self):
+        r = self.run_launcher(f'ubi0:usrdata {self.root}/state ubifs rw,relatime 0 0\n', radio=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('kestrel-air --imu', r.stdout)
+        self.assertNotIn('WARNING', r.stderr)
+
+    def test_launcher_starts_kestrel_air_without_a_camera(self):
+        # No sensor answered: the radio, the pair key and the LEDs are
+        # kestrel-air's, and it tries the camera again by itself.
+        r = self.run_launcher(f'ubi0:usrdata {self.root}/state ubifs rw,relatime 0 0\n', radio=True, camera_rc=1)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('kestrel-air --imu', r.stdout)
+        self.assertIn('WARNING: the camera did not load', r.stderr)
+        self.assertIn('the camera did not load', (self.root/'kmsg').read_text())
 
 
 if __name__ == '__main__':
