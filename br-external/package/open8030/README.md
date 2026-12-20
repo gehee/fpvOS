@@ -14,11 +14,15 @@ here, merged at build time by `gnd-config.py`:
 
 | Family | File | Receivers | Automatic width |
 | --- | --- | --- | --- |
-| BETAFPV | `hardware/betafpv.json` | P1 goggles, Goggles Pro, Nano VRX | off |
-| Caddx | `hardware/caddx.json` | Ascent VRX | off |
-| Caddx | `hardware/caddx.json` | VRX Pro | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
-| SkyZone | `hardware/skyzone.json` | SkyZone SteadyDigital | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
-| HGLRC | `hardware/draco.json` | HGLRC Draco VRX | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
+| BETAFPV | `hardware/betafpv.json` | P1 goggles, Goggles Pro, Nano VRX | on |
+| Caddx | `hardware/caddx.json` | Ascent VRX, VRX Pro | on |
+| SkyZone | `hardware/skyzone.json` | SkyZone SteadyDigital | on |
+| HGLRC | `hardware/draco.json` | HGLRC Draco VRX | on |
+
+Automatic width is `BR2_PACKAGE_OPEN8030_AUTO_WIDTH` in the defconfig, and
+every ground has it: the ground radio steps the link from 40 to 20 MHz when the
+signal weakens and back when it recovers. Without it the link stays at Max
+Bandwidth, and a weak stretch at 40 MHz costs resends and late pictures.
 
 A defconfig picks its family with `BR2_PACKAGE_OPEN8030_HARDWARE`. The P1
 ground image builds one Open8030 image and one configuration for all its units,

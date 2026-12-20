@@ -61,9 +61,9 @@ def grounds():
 class Files(unittest.TestCase):
     def test_every_ground_defconfig_names_a_family(self):
         expected = {
-            'p1gnd_defconfig': (['betafpv'], False),
-            'p1goggle_defconfig': (['betafpv'], False),
-            'ascentvrx_defconfig': (['caddx'], False),
+            'p1gnd_defconfig': (['betafpv'], True),
+            'p1goggle_defconfig': (['betafpv'], True),
+            'ascentvrx_defconfig': (['caddx'], True),
             'ascentvrxpro_defconfig': (['caddx'], True),
             'draco_defconfig': (['draco'], True),
             'skyzonesteadydigital_flash_defconfig': (['skyzone'], True),
