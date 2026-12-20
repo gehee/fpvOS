@@ -56,3 +56,12 @@ CONFIG_RPDZKJ_BOARD=y
 # The USB network: CDC-NCM (S30usbgadget), which Windows, macOS and Linux all
 # take without a driver. Stock has ECM only, which Windows has no driver for.
 CONFIG_USB_CONFIGFS_NCM=y
+
+# A kernel fault restarts the goggle, as on the AR9311 receivers
+# (board/common/ar9311/linux.fragment). Stock has neither: after an oops the
+# kernel carried on with the faulting driver's thread dead, and after a panic
+# it stopped for good - in the air, a frozen picture until the battery was
+# pulled. An oops now panics, and a panic restarts after 5 s: the picture is
+# back in the time of a boot.
+CONFIG_PANIC_ON_OOPS=y
+CONFIG_PANIC_TIMEOUT=5
