@@ -2,9 +2,11 @@ From: fpvOS developers
 Subject: [PATCH] media: ar-isp: saturation and contrast a pilot can set
 
 Two percent-of-tuning adjustments, 100 leaving every register and table
-byte as before. Saturation scales the chroma rows of the colour-space
-matrix (words 2 to 5 of the rgb2yuv bank hold only Cb and Cr coefficients;
-the luma row stays). Contrast stretches the gamma curve about mid-scale
+byte as before. Saturation scales the Cb and Cr coefficients of the
+colour-space matrix and nothing else: the rgb2yuv bank is three rows of R,
+G, B and an offset, the offset in the high half of words 1, 3 and 5 (the
+vendor's writer packs 0, 512, 512 there for full range), and the luma row
+and the offsets stay. Contrast stretches the gamma curve about mid-scale
 after the tuning blend, clamped to the 12-bit output, at configure and at
 every tone rebuild. Both are module parameters and debugfs files
 (saturation, contrast) that apply to a running ISP; a mutex serialises the
@@ -235,15 +237,15 @@ Upstream: not submitted
 -	for (unsigned int i = 0; i < AR_ISP_RGB2YUV_REGS; i++)
 -		writel(m->regs[i], isp->base + AR_ISP_RGB2YUV_BANK + i * 4);
 +	/*
-+	 * fpvOS: words 2 to 5 hold only chroma coefficients (Cb and Cr rows,
-+	 * see gen-rgb2yuv.py's pairing), so scaling every field there is the
-+	 * saturation; words 0 and 1 are luma and stay.
++	 * fpvOS: saturation scales the Cb and Cr coefficients: words 2 and 4,
++	 * the low half of 3 and 5. The high half of words 1, 3 and 5 is each
++	 * row's offset (0, 512, 512): scaled, it tinted the whole picture.
 +	 */
 +	for (unsigned int i = 0; i < AR_ISP_RGB2YUV_REGS; i++) {
-+		u32 w = m->regs[i];
++		u32 w = m->regs[i], hi = w >> 16;
 +
 +		if (i >= 2 && saturation != 100)
-+			w = ar_isp_csc_scale(w >> 16, saturation) << 16 |
++			w = (i & 1 ? hi : ar_isp_csc_scale(hi, saturation)) << 16 |
 +			    ar_isp_csc_scale(w & 0xffff, saturation);
 +		writel(w, isp->base + AR_ISP_RGB2YUV_BANK + i * 4);
 +	}
