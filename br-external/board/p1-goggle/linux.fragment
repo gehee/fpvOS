@@ -60,7 +60,9 @@ CONFIG_MTD_SPI_NAND=y
 CONFIG_MFD_SYSCON=y
 CONFIG_SYSCON_REBOOT_MODE=y
 CONFIG_WATCHDOG_OPEN_TIMEOUT=60
-CONFIG_CMDLINE="console=ttyS0,1152000 earlycon loglevel=7 mem=148M rdinit=/init"
+# Linux covers all DRAM below the 1 MiB loader at 0x2ff00000 (stock: 148M,
+# the codec pool outside Linux); the codec pool is a reusable CMA area inside.
+CONFIG_CMDLINE="console=ttyS0,1152000 earlycon loglevel=7 mem=255M rdinit=/init"
 CONFIG_CMDLINE_FORCE=y
 
 # Board-selected SPI status LEDs; the shared controller defaults to disabled.

@@ -44,7 +44,7 @@
 	aliases { serial0 = &uart0; };
 	chosen {
 		stdout-path = "serial0:1152000n8";
-		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 mem=148M rdinit=/init";
+		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 mem=255M rdinit=/init";
 	};
 
 	/* Stock has 256 MiB DRAM: 148 MiB Linux and 108 MiB media. */
@@ -56,10 +56,17 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
+		/* A reusable CMA area, not stock's no-map pool:
+		 * Linux lends whatever the codec is not using to page cache and
+		 * anon memory, and codec buffers are page-exact (the coherent pool
+		 * rounded each to a power of two). CMA needs 4 MiB pageblock
+		 * alignment, so 104 MiB of stock's 107; the 3 MiB tail up to the
+		 * loader is ordinary RAM.
+		 */
 		codec_memory: media@29400000 {
 			compatible = "shared-dma-pool";
-			reg = <0 0x29400000 0 0x06b00000>;
-			no-map;
+			reg = <0 0x29400000 0 0x06800000>;
+			reusable;
 		};
 		loader@2ff00000 {
 			reg = <0 0x2ff00000 0 0x00100000>;

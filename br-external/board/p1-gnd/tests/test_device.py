@@ -193,7 +193,7 @@ class Trees(unittest.TestCase):
             self.assertIn(same, text); self.assertIn(same, goggles)
         self.assertIn('backlight = <&panel_backlight>;', i2c0)
         # the rest is the goggles' board: same flash layout, keys, radio reset and memory
-        for same in ('reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;', 'reg = <0 0x29400000 0 0x06b00000>;',
+        for same in ('reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;', 'reg = <0 0x29400000 0 0x06800000>;',
                      'gpios = <100 GPIO_ACTIVE_HIGH>;'):
             self.assertIn(same, text); self.assertIn(same, goggles)
 
