@@ -1,4 +1,6 @@
-# SteadyDigital: P1-style flash and boot, the Ascent receiver's display.
+# The AR9311 NAND receivers (the Skyzone SteadyDigital and the HGLRC Draco
+# VRX, one kernel for both): P1-style flash and boot, the Ascent receiver's
+# display.
 CONFIG_USB_DWC2_PERIPHERAL=y
 
 # The stock A/B layout (fixed partitions in the DT). The updater keeps the

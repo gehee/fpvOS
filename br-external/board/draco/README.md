@@ -11,7 +11,9 @@ Do not select a P1 target in a flasher.
 
 The port is a SteadyDigital variant. Shared with it: the `ascent` runtime,
 the receiver device tree (`board/common/ar9311/dts/ar9311-receiver.dtsi`),
-the kernel and slim-recovery fragments, the inittab and dropbear default
+the kernel and slim-recovery fragments
+(`board/common/ar9311/linux-receiver.fragment`,
+`linux-receiver-recovery.fragment`), the inittab and dropbear default
 (`board/common/ar9311/receiver-overlay`), the packaging
 (`board/common/ar9311/nand-post-image.sh`), the recovery-kernel script, the
 Open8030 profile and the updater backend. The Draco's own: `dts/hglrc-draco.dts`
