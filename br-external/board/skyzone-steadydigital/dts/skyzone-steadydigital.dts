@@ -26,7 +26,8 @@
 	};
 
 	/* 256 MiB in total. Stock gives Linux 148 MiB (mem=148m) and the
-	 * media pool the rest; the reservations below keep that split.
+	 * media pool the rest. Here Linux has it all; the codec pool below is a
+	 * CMA area inside it, and only ramoops and the loader stay outside.
 	 */
 	memory@20000000 {
 		device_type = "memory";
@@ -48,11 +49,17 @@
 			no-map;
 		};
 
-		/* Stock's media region; only the codec (decoder and encoder) owns it. */
+		/* Stock's media region; only the codec (decoder and encoder) allocates
+		 * from it. A reusable CMA area, not stock's no-map pool: Linux lends
+		 * whatever the codec is not using to page cache and anon memory, and
+		 * codec buffers are page-exact (the coherent pool rounded each to a
+		 * power of two). CMA needs 4 MiB pageblock alignment, so 104 MiB of
+		 * stock's 107; the 3 MiB tail up to the loader is ordinary RAM.
+		 */
 		codec_pool: dma-pool@29400000 {
 			compatible = "shared-dma-pool";
-			reg = <0 0x29400000 0 0x06b00000>;
-			no-map;
+			reg = <0 0x29400000 0 0x06800000>;
+			reusable;
 		};
 
 		/* The U-Boot RAM loader parks the secondary CPU here (as on P1). */
