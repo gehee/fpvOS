@@ -31,7 +31,7 @@
 ANALOGASCENTION_RADIO_VERSION = 61f4dc7093f61049491fa8732141c7b1a8f32ad5
 ANALOGASCENTION_RADIO_SITE ?= https://github.com/gehee/Open8030.git
 ANALOGASCENTION_RADIO_SITE_METHOD = git
-ANALOGASCENTION_RADIO_LICENSE = MIT, GPL-3.0-or-later (AnalogAscention's patches), Apache-2.0 (Zephyr), GPL-3.0+ with GCC runtime exception (libgcc)
+ANALOGASCENTION_RADIO_LICENSE = MIT, GPL-3.0-or-later (the AnalogAscention patches), Apache-2.0 (Zephyr), GPL-3.0+ with GCC runtime exception (libgcc)
 ANALOGASCENTION_RADIO_LICENSE_FILES = LICENSE THIRD_PARTY.md
 ANALOGASCENTION_RADIO_PROFILE = profiles/ascent-vrx-pro.c
 
