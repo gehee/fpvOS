@@ -1,5 +1,5 @@
 #!/bin/sh
-# SteadyDigital: recovery-kernel + A/B NAND (whichever bank nand.c picks: the
+# SteadyDigital, Draco: recovery-kernel + A/B NAND (whichever bank nand.c picks: the
 # booted fpvOS bank, else the one stock does not run from), kestrel-gnd receiver.
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -57,9 +57,11 @@ case "${1:-}" in
         /usr/sbin/fpvos-update nand stock
         ;;
     bridge|normal)
-        # fpvOS_usb's USB modes; bridge is kept across reboots (S61fpvos-usb),
-        # normal clears that.
-        exec /usr/sbin/fpvos-usb mode "$1"
+        # fpvOS_usb's USB modes, in an image that has it (the SteadyDigital):
+        # bridge is kept across reboots (S61fpvos-usb), normal clears that.
+        # Without it (the Draco) the gadget is always the normal one.
+        if [ -x /usr/sbin/fpvos-usb ]; then exec /usr/sbin/fpvos-usb mode "$1"; fi
+        [ "$1" = normal ] || { echo 'no bridge mode on this board' >&2; exit 1; }
         ;;
     reboot)
         sync

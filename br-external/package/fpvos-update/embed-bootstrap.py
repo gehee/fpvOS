@@ -21,10 +21,30 @@ def static_aarch64(data):
             raise ValueError('bootstrap executables must be statically linked')
 
 
+def prepare_script(backend):
+    """A backend's bootstrap-ram.sh, as packed (prepare.sh). Boards that share
+    one script (a link to another backend's) each give their own values in a
+    bootstrap-ram.env: plain NAME=value lines, put right under the script's
+    first line."""
+    script = (backend / 'bootstrap-ram.sh').read_bytes()
+    env = backend / 'bootstrap-ram.env'
+    if not env.is_file():
+        return script
+    values = env.read_bytes()
+    first, newline, rest = script.partition(b'\n')
+    if not first.startswith(b'#!') or not newline or not values.endswith(b'\n'):
+        raise ValueError('bootstrap-ram.sh needs a #! line and bootstrap-ram.env a final newline')
+    for line in values.decode('ascii').splitlines():
+        name = line.partition('=')[0]
+        if not line.startswith('#') and not (name.isidentifier() and name.isupper() and '=' in line):
+            raise ValueError(f'bootstrap-ram.env: not NAME=value: {line!r}')
+    return first + newline + values + rest
+
+
 def build(busybox, backend, output, version=None):
     profile = read_profile(backend / "profile.json")
     files = {
-        'prepare.sh': ((backend / 'bootstrap-ram.sh').read_bytes(), 0o700),
+        'prepare.sh': (prepare_script(backend), 0o700),
         'root/bin/busybox': (busybox.read_bytes(), 0o700),
         'root/usr/libexec/fpvos-update-backend': ((backend / 'update-helper').read_bytes(), 0o755),
         'root/etc/fpvos-stock-bootstrap': ((profile['hardware'] + '\n').encode('ascii'), 0o600),

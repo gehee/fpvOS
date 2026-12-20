@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
+import re
 import struct
 import shutil
 from types import SimpleNamespace
@@ -158,7 +160,7 @@ class BootstrapArtifact(unittest.TestCase):
         """In the stock-bootstrap session the receiver is the last process:
         one that ends (framing error, stalled frame, hangup) is started again,
         not left for a power cycle."""
-        for backend in ('ascent-vrx', 'p1-air', 'p1-gnd', 'skyzone-' + 'steadydigital'):
+        for backend in ('ascent-vrx', 'p1-air', 'p1-gnd', 'skyzone-' + 'steadydigital', 'draco'):
             with self.subTest(backend), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root/'chroot').write_text('#!/bin/sh\nshift\nexec "$@"\n')
@@ -425,3 +427,90 @@ class MountPolicy(unittest.TestCase):
                                            (0, virtual, True)):
                 result = subprocess.run(['awk','-v',f'stock={stock}',program], input=mounts.encode())
                 self.assertEqual(result.returncode == 0, allowed)
+
+
+class SharedReceiverScripts(unittest.TestCase):
+    """The SteadyDigital and the Draco run one bootstrap script and one update
+    helper (the Draco's are links to the SteadyDigital's); what differs between
+    the two boards is each one's bootstrap-ram.env."""
+    SD, DRACO = PKG/'backends/skyzone-steadydigital', PKG/'backends/draco'
+
+    def test_draco_scripts_are_the_steadydigitals(self):
+        for name in ('bootstrap.sh', 'bootstrap-ram.sh', 'update-helper'):
+            with self.subTest(name):
+                self.assertTrue((self.DRACO/name).is_symlink())
+                self.assertEqual(os.readlink(self.DRACO/name), '../skyzone-steadydigital/'+name)
+                self.assertTrue((self.SD/name).is_file() and not (self.SD/name).is_symlink())
+
+    def test_packed_script_has_each_boards_values_under_its_first_line(self):
+        body = (self.SD/'bootstrap-ram.sh').read_text()
+        used = set(re.findall(r'\$\{?([A-Z][A-Z0-9_]*)', body))
+        self.assertIn('STOCK_PROCESSES', used)
+        for backend in (self.SD, self.DRACO):
+            with self.subTest(backend.name), tempfile.TemporaryDirectory() as tmp:
+                values = (backend/'bootstrap-ram.env').read_text()
+                packed = bootstrap.prepare_script(backend).decode()
+                first, rest = body.split('\n', 1)
+                self.assertEqual(packed, first + '\n' + values + rest)
+                script = Path(tmp)/'prepare.sh'; script.write_text(packed)
+                subprocess.run(['sh', '-n', str(script)], check=True)
+                # The script runs under set -u: it takes exactly the values given.
+                self.assertEqual(set(re.findall(r'^([A-Z][A-Z0-9_]*)=', values, re.M)), used)
+                # The serial is the one the board's profile gives its updater.
+                serial = subprocess.run(['sh', '-euc', '. "$1"; printf %s "$USB_SERIAL"', 'sh', str(backend/'bootstrap-ram.env')],
+                                        capture_output=True, text=True, check=True).stdout
+                self.assertEqual(serial, json.loads((backend/'profile.json').read_text())['usb_identity'][2])
+
+    def test_boards_keep_their_own_usb_identity_and_stock_checks(self):
+        def values(backend):
+            keys = ('USB_MANUFACTURER', 'USB_PRODUCT', 'USB_SERIAL', 'USB_DEVICE_MAC', 'USB_HOST_MAC', 'STOCK_PROCESSES', 'UNMOUNT_SDCARD')
+            out = [subprocess.run(['sh', '-euc', '. "$1"; eval "value=\\$$2"; printf %s "$value"', 'sh', str(backend/'bootstrap-ram.env'), key],
+                                  capture_output=True, text=True, check=True).stdout for key in keys]
+            return dict(zip(keys, out))
+        sd, draco = values(self.SD), values(self.DRACO)
+        self.assertEqual(sd, {'USB_MANUFACTURER': 'Skyzone', 'USB_PRODUCT': 'SteadyDigital - fpvOS [bootstrap]',
+                              'USB_SERIAL': 'fpvos-steadydigital', 'USB_DEVICE_MAC': '02:93:11:00:02:01',
+                              'USB_HOST_MAC': '02:93:11:00:02:02',
+                              'STOCK_PROCESSES': 'ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
+                              'UNMOUNT_SDCARD': '0'})
+        self.assertEqual(draco, {'USB_MANUFACTURER': 'HGLRC', 'USB_PRODUCT': 'Draco - fpvOS [bootstrap]',
+                                 'USB_SERIAL': 'fpvos-draco', 'USB_DEVICE_MAC': '02:93:11:00:07:01',
+                                 'USB_HOST_MAC': '02:93:11:00:07:02',
+                                 'STOCK_PROCESSES': 'arlink_fpv ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
+                                 'UNMOUNT_SDCARD': '1'})
+
+    def test_script_without_a_values_file_is_packed_as_it_is(self):
+        self.assertFalse((BACKEND/'bootstrap-ram.env').exists())
+        self.assertEqual(bootstrap.prepare_script(BACKEND), (BACKEND/'bootstrap-ram.sh').read_bytes())
+
+    def test_values_file_is_plain_assignments_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = Path(tmp)
+            (backend/'bootstrap-ram.sh').write_text('#!/bin/sh\necho "$USB_SERIAL"\n')
+            for bad in ('reboot\n', 'USB_SERIAL=x', 'usb_serial=x\n', 'echo USB_SERIAL=x\n'):
+                with self.subTest(bad):
+                    (backend/'bootstrap-ram.env').write_text(bad)
+                    with self.assertRaises(ValueError):
+                        bootstrap.prepare_script(backend)
+            (backend/'bootstrap-ram.env').write_text('# a comment\nUSB_SERIAL=x\n')
+            self.assertEqual(bootstrap.prepare_script(backend), b'#!/bin/sh\n# a comment\nUSB_SERIAL=x\necho "$USB_SERIAL"\n')
+
+    def test_helper_usb_modes_with_and_without_fpvos_usb(self):
+        """One helper for both boards: an image with fpvOS_usb (the
+        SteadyDigital) hands both modes to it; one without (the Draco) is
+        always in normal mode and refuses bridge by name."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tool = root/'fpvos-usb'
+            helper = root/'helper'
+            helper.write_text((self.SD/'update-helper').read_text().replace('/usr/sbin/fpvos-usb', str(tool)))
+            run = lambda mode: subprocess.run(['sh', str(helper), mode], capture_output=True, text=True, timeout=10)
+            r = run('normal')
+            self.assertEqual((r.returncode, r.stdout + r.stderr), (0, ''))
+            r = run('bridge')
+            self.assertEqual(r.returncode, 1)
+            self.assertIn('no bridge mode on this board', r.stderr)
+            tool.write_text(f'#!/bin/sh\necho "$@" >> "{root}/calls"\n'); tool.chmod(0o755)
+            for mode in ('bridge', 'normal'):
+                self.assertEqual(run(mode).returncode, 0)
+            self.assertEqual((root/'calls').read_text(), 'mode bridge\nmode normal\n')

@@ -16,7 +16,9 @@ the kernel and slim-recovery fragments
 `linux-receiver-recovery.fragment`), the inittab and dropbear default
 (`board/common/ar9311/receiver-overlay`), the packaging
 (`board/common/ar9311/nand-post-image.sh`), the recovery-kernel script, the
-Open8030 profile and the updater backend. The Draco's own: `dts/hglrc-draco.dts`
+Open8030 profile and the updater backend (its C sources, and the bootstrap
+scripts and update helper as links to the SteadyDigital's; the Draco's values
+for the bootstrap are `backends/draco/bootstrap-ram.env`). The Draco's own: `dts/hglrc-draco.dts`
 (keys, the ADC rail and supply divider, the bridge reset, the SD slot), its
 defconfig, its small `rootfs-overlay` (USB identity, state volume order) and
 the updater's GPT constants.
@@ -113,8 +115,8 @@ older test packages reject Draco's measured GPT or silently fail preflight.
    and run `/tmp/fpvos-update nand preflight` as root. Success prints
    `Draco NAND layout verified (read-only; no installation performed)`.
    Stop on failure. Preflight does not need `/run` and makes no flash changes.
-3. Copy the updater to `/usrdata/fpvos-update` and
-   `br-external/package/fpvos-update/backends/draco/bootstrap.sh` to
+3. Copy the updater to `/usrdata/fpvos-update` and the build's
+   `output/draco/images/fpvos-draco-bootstrap.sh` to
    `/usrdata/fpvos-bootstrap.sh`, both mode 0700. Confirm there is no
    existing `/usrdata/sirius-clean-system-flag`.
 4. Write `web:/usrdata/fpvos-bootstrap.sh` followed by a newline to that flag,

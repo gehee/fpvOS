@@ -1,5 +1,9 @@
 #!/bin/sh
 # All writable state is quiesced before touching the inactive UBI volume.
+# One script for the AR9311 NAND receivers (the SteadyDigital, and the Draco
+# through a link to this file). The board's own values - USB_*, STOCK_PROCESSES,
+# UNMOUNT_SDCARD - are its bootstrap-ram.env, which embed-bootstrap.py puts
+# right under the first line when it packs this as prepare.sh.
 set -eu
 work=${1:?}
 mode=${2:?}
@@ -10,13 +14,18 @@ root=$work/root
 PATH=$root/bin:$root/usr/sbin:$root/usr/libexec
 export PATH
 exec >"$work/bootstrap.log" 2>&1
-for process in ar_lowdelay ota_upgrade auto_sync daemon servicemanager; do
+for process in $STOCK_PROCESSES; do
     ! pidof "$process" >/dev/null || { echo "Unexpected stock application: $process"; exit 1; }
 done
 # Only the normal early clean boot is supported, before stock starts media.
 for binding in /sys/kernel/config/usb_gadget/*/UDC; do
     [ ! -e "$binding" ] || [ -z "$(cat "$binding")" ] || exit 1
 done
+# Where stock mounts the card before the clean-mode hook (UNMOUNT_SDCARD=1):
+# a busy card must stop preparation; never hide it with a lazy/forced unmount.
+if [ "$UNMOUNT_SDCARD" = 1 ] && mountpoint -q /tmp/sdcard; then
+    umount /tmp/sdcard || { echo "SD card is busy; clean-mode preparation stopped"; exit 1; }
+fi
 umount /tmp/usrlog
 umount /factory
 umount /usrdata
@@ -31,21 +40,22 @@ echo 0xef >"$gadget/bDeviceClass"
 echo 0x02 >"$gadget/bDeviceSubClass"
 echo 0x01 >"$gadget/bDeviceProtocol"
 mkdir -p "$gadget/strings/0x409" "$gadget/configs/c.1/strings/0x409"
-echo Skyzone >"$gadget/strings/0x409/manufacturer"
-echo 'SteadyDigital - fpvOS [bootstrap]' >"$gadget/strings/0x409/product"
-echo fpvos-steadydigital >"$gadget/strings/0x409/serialnumber"
+echo "$USB_MANUFACTURER" >"$gadget/strings/0x409/manufacturer"
+echo "$USB_PRODUCT" >"$gadget/strings/0x409/product"
+echo "$USB_SERIAL" >"$gadget/strings/0x409/serialnumber"
 echo 'RAM recovery' >"$gadget/configs/c.1/strings/0x409/configuration"
 echo 250 >"$gadget/configs/c.1/MaxPower"
 mkdir "$gadget/functions/rndis.usb0" "$gadget/functions/acm.usb0"
-echo 02:93:11:00:02:01 >"$gadget/functions/rndis.usb0/dev_addr"
-echo 02:93:11:00:02:02 >"$gadget/functions/rndis.usb0/host_addr"
+echo "$USB_DEVICE_MAC" >"$gadget/functions/rndis.usb0/dev_addr"
+echo "$USB_HOST_MAC" >"$gadget/functions/rndis.usb0/host_addr"
 ln -s "$gadget/functions/rndis.usb0" "$gadget/configs/c.1/rndis.usb0"
 ln -s "$gadget/functions/acm.usb0" "$gadget/configs/c.1/acm.usb0"
 echo 8000000.usb >"$gadget/UDC"
 ip address add 192.168.3.1/24 dev usb0
 ip link set usb0 up
-# Stock SSH is retained for diagnostics with its existing credentials/host key.
-/bin/dropbear
+# Stock SSH is retained for diagnostics with its existing credentials/host key;
+# one stock already started is left as it is.
+if ! pidof dropbear >/dev/null; then /bin/dropbear; fi
 mount --bind /dev "$root/dev"
 mount --bind /proc "$root/proc"
 mount --bind /sys "$root/sys"
