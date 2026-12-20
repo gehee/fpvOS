@@ -2,10 +2,10 @@
 # kestrel-gnd at start (system/gnd/uplink_power.hpp): "mW:dBm", one per fixed
 # level. AUTO takes its level's; a level left out takes the highest listed
 # under it. Held armed or not, as stock holds it.
-# Draco: stock's own tiers, measured off the stock VRX Pro V2.0.0B07, whose
-# power menu is the receiver's, not the air unit's (AUTO/LOW/MEDIUM/HIGH
-# hold 255/20/24/28 dBm): 20 dBm under 30 m and 28 dBm at range under AUTO,
-# MEDIUM holds 24, HIGH's 28 needs the link past 30 m. The levels track the
-# tiers - 20 low, 24 mid, stock's 28 maximum at the top; its power
-# calibration table runs to 32 dBm, so 28 is within what stock itself drives.
-25:20,100:20,150:24,200:24,316:24,400:28,500:28
+# Draco: each level's own label or less, as on every other receiver - a level
+# picked for a race or a rule holds for the receiver's side of the link too.
+# Stock (VRX Pro V2.0.0B07) has three tiers of its own, LOW 20, MEDIUM 24 and
+# HIGH 28 dBm: its 20 and 24 are here where a label allows them, its 28 is
+# above every label (500 mW is 27 dBm) and is not reached. The power
+# calibration table (open8030 hardware/draco.json) runs to 32 dBm.
+25:14,100:20,150:21,200:23,316:24,400:26,500:27
