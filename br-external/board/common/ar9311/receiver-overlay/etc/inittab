@@ -1,4 +1,5 @@
-# SteadyDigital receiver boot. Buildroot's cpio /init mounts devtmpfs first.
+# AR9311 NAND receiver boot (the SteadyDigital and the Draco). Buildroot's
+# cpio /init mounts devtmpfs first.
 # Bring up USB access, radio and storage before the supervised UI.
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t sysfs sysfs /sys

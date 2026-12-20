@@ -80,5 +80,14 @@ config BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL
 	  write and verify the target bank (the one holding fpvOS, else the
 	  one not booted) before selecting it; preserve the stock bank,
 	  factory calibration and user settings. The receiver is kestrel-gnd.
+
+config BR2_PACKAGE_FPVOS_UPDATE_DRACO
+	bool "HGLRC Draco VRX NAND (experimental)"
+	depends on BR2_FPVOS_BOARD_DRACO_VRX
+	help
+	  The SteadyDigital backend with the Draco's GPT constants: exact
+	  NAND/GPT checks, write/readback verification and stock-bank
+	  preservation. Initial installation from stock uses the official
+	  B07 release's clean-mode hook.
 endchoice
 endif
