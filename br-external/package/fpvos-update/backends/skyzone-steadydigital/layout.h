@@ -82,6 +82,30 @@ static inline int sd_layout(const unsigned char *g, unsigned *bank)
     return 1;
 }
 
+/* The receivers on this boot chain: one stock USB id, one bootloader, and
+ * nothing on USB that says which is connected, so the Flasher asks, and loads
+ * the recovery of the unit it was told. What tells them apart is the GPT each
+ * one's stock firmware ships: its header's backup and last-usable LBAs. */
+static const struct { const char *label; unsigned long long backup, last; } sd_units[] = {
+    {"SteadyDigital",0x3ffff,0x3ffde}, {"Draco",0x3f7ff,0x3f7de}
+};
+/* The other unit whose GPT header g carries: this recovery was loaded on a
+ * unit it is not for. NULL for this board's own header (whatever else is
+ * wrong with the table), an unknown one, or one whose CRC does not hold. */
+static inline const char *sd_other_unit(const unsigned char *g)
+{
+    const unsigned char *h = g + 512;
+    unsigned char copy[92];
+    if (memcmp(h,"EFI PART",8) || fpvos_get_le32(h+8) != 0x10000 || fpvos_get_le32(h+12) != 92) return NULL;
+    memcpy(copy,h,92); memset(copy+16,0,4);
+    if (fpvos_crc32(copy,92) != fpvos_get_le32(h+16)) return NULL;
+    unsigned long long backup = fpvos_get_le64(h+32), last = fpvos_get_le64(h+48);
+    if (backup == SD_BACKUP_LBA && last == SD_LAST_USABLE_LBA) return NULL;
+    for (unsigned i = 0; i < sizeof(sd_units)/sizeof(sd_units[0]); i++)
+        if (backup == sd_units[i].backup && last == sd_units[i].last) return sd_units[i].label;
+    return NULL;
+}
+
 /* Select bank (0 = A, 1 = B) for all five pairs and recompute both CRCs. The
  * caller checks the result with sd_layout before writing it. */
 static inline void sd_set_bank(unsigned char *g, unsigned bank)

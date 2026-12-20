@@ -185,6 +185,10 @@ int p1_gpt_read(unsigned char gpt[SD_GPT_BYTES])
         if (!bad) fprintf(stderr,SD_LABEL ": the GPT has an uncorrectable ECC error; the unit cannot boot past it\n");
         return -1;
     }
+    /* Another receiver's flash: said first and by name, before any check of
+     * this board's own layout can refuse it without saying why. */
+    const char *other = sd_other_unit(gpt);
+    if (other) { fprintf(stderr,SD_WRONG_UNIT,other); return -1; }
     if (SD_REQUIRE_EMPTY_GPT1) {
         /* Never apply a single-record updater to redundant boot metadata. */
         int other = p1_mtd(stock ? "gpt1" : "boot-state",
