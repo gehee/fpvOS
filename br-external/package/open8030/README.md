@@ -18,6 +18,7 @@ here, merged at build time by `gnd-config.py`:
 | Caddx | `hardware/caddx.json` | Ascent VRX | off |
 | Caddx | `hardware/caddx.json` | VRX Pro | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
 | SkyZone | `hardware/skyzone.json` | SkyZone SteadyDigital | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
+| HGLRC | `hardware/draco.json` | HGLRC Draco VRX | on (`BR2_PACKAGE_OPEN8030_AUTO_WIDTH`) |
 
 A defconfig picks its family with `BR2_PACKAGE_OPEN8030_HARDWARE`. The P1
 ground image builds one Open8030 image and one configuration for all its units,
@@ -86,6 +87,10 @@ in fpvOS PR #54.
   identical. Until 2026-12-11 it ran on the Caddx values. It has no
   `radio-calibrate` step, so `pwr_init` is unused there; Open8030 reads the
   unit's power offsets from the radio's factory flash when it has them.
+- **`draco.json`** carries the Draco's stock (B07) power table: closed loop
+  only, 5 to 32 dBm, starting at 20 dBm. The Draco runs the SteadyDigital's
+  board profile; this file is what differs. The unit it was checked on has no
+  factory data, so the table is what the radio runs from.
 
 The values a family file sets:
 

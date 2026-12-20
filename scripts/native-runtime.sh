@@ -1,7 +1,7 @@
 #!/bin/bash
 # The AR9311 receivers' kestrel-gnd runtime (KESTREL_NATIVE_IMAGE), built from
 # fpvOS's own pins:
-#   scripts/native-runtime.sh ascent     # Ascent VRX, Skyzone SteadyDigital
+#   scripts/native-runtime.sh ascent     # Ascent VRX, Skyzone SteadyDigital, HGLRC Draco VRX
 #   scripts/native-runtime.sh p1goggle   # BETAFPV P1 goggles
 # kestrel-gnd at KESTREL_PIN and ar_libre at AR_LIBRE_VERSION (from
 # KESTREL_SITE and AR_LIBRE_SITE, GitHub unless set), built natively for

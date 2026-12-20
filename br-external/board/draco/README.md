@@ -31,8 +31,8 @@ the updater's GPT constants.
   connector status is polled.
 - Eight active-low GPIO keys (GPIO48-55), exposed as `draco-keys`
   (gpio-keys, 10 ms poll, 50 ms debounce) with semantic evdev codes. The
-  runtime's panel for them is kestrel-gnd#41 (ascent panel); until that
-  lands and the runtime pin moves, keys need a locally rebuilt runtime.
+  runtime's panel for them is kestrel-gnd#41 (ascent panel), in the pinned
+  runtime since kestrel-gnd dc1d39af.
 - AR8030 SDIO on MMC0, reset GPIO23; SD storage on MMC1 with GPIO100 rail.
   GPIO66 enables the 5 V rail, matching B07 startup.
 - Supply voltage and SoC temperature through `ar9311-temp`: the board's
@@ -142,7 +142,7 @@ boots with no re-arm workaround - the dts-level LT9611 treatment (reset,
 supplies, polled connector) is what brings HDMI up; the pinned
 Ascent 17.5.15 decoder streams - bound to a Caddx Ascent Lite+ at MCS 8,
 20 MHz, SNR about 16 dB with no lost frames; every key including REC,
-through the #41 panel in a locally rebuilt runtime (the shipped runtime
-carries the keys once #41 merges and the pin moves); the supply readout
+through the #41 panel in a locally rebuilt runtime (the pinned runtime
+carries the keys since kestrel-gnd dc1d39af; not run on the unit yet); the supply readout
 (`vin: channel 0, reference code 433, x20.200`); and the clean-mode
 flasher installation, twice.

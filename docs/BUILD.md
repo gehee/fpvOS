@@ -223,9 +223,9 @@ Every image an fpvOS build hands out carries the fpvOS version in its name
 between tags): `fpvos-ascent-vrx-<version>.fwu`, `fpvos-p1-air-<version>.fwu`,
 `fpvos-p1-goggle-<version>.fwu`, the P1 ground image's `fpvos-vr04-hd-<version>.fwu`,
 `fpvos-vr04-hd-pro-<version>.fwu` and `fpvos-p1-hd-vrx-<version>.fwu`,
-`fpvos-steadydigital-<version>.fwu`, and the recovery kernels
-`fpvos-p1-air-recovery-<version>.img`, `fpvos-p1-gnd-recovery-<version>.img` and
-`fpvos-steadydigital-recovery-<version>.img`. The plain names (`fpvos-p1-air.fwu`,
+`fpvos-steadydigital-<version>.fwu`, `fpvos-draco-<version>.fwu`, and the recovery
+kernels `fpvos-p1-air-recovery-<version>.img`, `fpvos-p1-gnd-recovery-<version>.img`,
+`fpvos-steadydigital-recovery-<version>.img` and `fpvos-draco-recovery-<version>.img`. The plain names (`fpvos-p1-air.fwu`,
 `kernel-recovery.img`, `sdcard.img.xz`) are links to them, and a build removes
 the earlier versions' copies. The Ascent Lite's `Ascent_H_Sky_18_21_10.img`
 keeps its name: the Flasher and Caddx's PC tool match it. A bundle's release

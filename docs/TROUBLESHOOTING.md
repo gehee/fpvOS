@@ -158,7 +158,7 @@ ssh root@192.168.3.1 'cat /var/log/ar8030-chip.log'  > ar8030-chip.log     # the
 (The password is `root`. Use `cat`, as here: the goggle has no `scp`/sftp
 server.) `kestrel-gnd.log.prev` is the run before this one.
 
-On the AR9311 receivers (Ascent VRX, P1 goggles, SteadyDigital) the password is
+On the AR9311 receivers (Ascent VRX, P1 goggles, SteadyDigital, Draco VRX) the password is
 `root` too, and the app's log is `/run/kestrel-gnd/current.log` (the run before:
 `previous.log`):
 

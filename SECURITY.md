@@ -21,7 +21,7 @@ and some of its defaults are open on purpose:
   otherwise route to `192.168.3.1` through the goggle); the AP does not start
   if it cannot.
 - **The other devices.** The AR9311 receivers (Ascent VRX, P1 goggles,
-  SteadyDigital) and the P1 Air log in as `root` / `root`, and the Ascent Lite
+  SteadyDigital, Draco VRX) and the P1 Air log in as `root` / `root`, and the Ascent Lite
   and Lite+ the same unless built with your own password or keys; SSH is on
   their USB link only (192.168.3.1 for a receiver, 192.168.2.1 for an air
   unit). On the AR9311 devices the serial console (UART) gives a root shell

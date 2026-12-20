@@ -65,6 +65,17 @@ On macOS and Windows, the first install on a stock P1 HD VRX, VR04 HD, VR04 HD
 Pro or SteadyDigital goes through the fpvOS Flasher Companion app, which the
 flasher offers when it's needed.
 
+**HGLRC Draco VRX (experimental).** A contributed port, built as a variant of
+the SteadyDigital's image: the same runtime, kernel, decoder, radio profile and
+updater. It has no column above until more units have run it. Checked on one
+Draco (hardware B07) by the port's author: HDMI video, pairing and live video
+from an Ascent Lite+, all eight front keys (the SteadyDigital's seven and a
+REC key), the supply voltage readout, and install from stock, twice. Not on
+this unit: bridge mode and a beeper. The flasher does not offer it yet: it
+installs by hand, as its
+[board notes](../br-external/board/draco/README.md#first-installation-from-b07)
+describe, with stock kept on the other bank.
+
 ## Specs
 
 Every device uses an Artosyn AR8030 baseband for the radio. The decode times
@@ -87,6 +98,7 @@ below are what fpvOS measured on the bench, not the vendor's figures.
 | BETAFPV | **P1 HD VRX** (Standard and Nano) | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (148 Linux, 107 codec) | Linux 6.18.36 | Wave5, H.264/H.265 | not measured yet | HDMI (Lontium LT9611EX), up to 1080p60 | SDIO |
 | BETAFPV | **VR04 HD** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (148 Linux, 108 reserved) | Linux 6.18.36 | Wave5, H.264/H.265 | 1080p60 played at 59.9 fps, no late frames (time per picture not measured yet) | internal 1920×1080 panel, 60 Hz | SDIO |
 | BETAFPV | **VR04 HD Pro** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (148 Linux, 108 reserved) | Linux 6.18.36 | Wave5, H.264/H.265 | not measured yet | internal 1080p panel behind a GM8773C bridge | SDIO |
+| HGLRC | **Draco VRX** (experimental) | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (104 of them the codec's, lent to Linux while unused) | Linux 6.18.36 | Wave5, H.264/H.265 | not measured yet | HDMI (Lontium LT9611), up to 1080p60 | SDIO |
 | Skyzone | **SteadyDigital** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (148 Linux, the rest media) | Linux 6.18.36 | Wave5, H.264/H.265, strips decoded in place | **~3.6 ms** a strip (P1 Air at 2 strips); two 1920×592 decoders at 147 pictures/s together | HDMI (LT9611): 720p60 (720p120 corrupts scaled pictures), 1080p60 at most | SDIO |
 
 The Ascent air image keeps the stock kernel and its memory split: `mem=64m` for

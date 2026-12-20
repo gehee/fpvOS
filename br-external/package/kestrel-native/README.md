@@ -1,8 +1,8 @@
 # Native AR9311 receiver deployment
 
 This package embeds a static Kestrel runtime, including its baked 720p/1080p UI,
-in the normal firmware image. There are two: `ascent` (Ascent VRX and Skyzone
-SteadyDigital) and `p1goggle` (BETAFPV P1 goggles).
+in the normal firmware image. There are two: `ascent` (Ascent VRX, Skyzone
+SteadyDigital and HGLRC Draco VRX) and `p1goggle` (BETAFPV P1 goggles).
 
 **Built from fpvOS's pins.** `scripts/native-runtime.sh BOARD` builds kestrel-gnd
 at `KESTREL_PIN` with ar_libre's client library at `AR_LIBRE_VERSION`, natively
@@ -36,7 +36,7 @@ The existing updater enforces its image and NAND-region limits unchanged.
 
 All native receivers share `S46kestrel-state-ubifs`. The board's
 `/etc/default/kestrel-state` specifies the existing partition, size and volume
-names: Ascent uses `fpv_data`, P1 goggles and SteadyDigital use `usr_data`.
+names: Ascent uses `fpv_data`, P1 goggles, SteadyDigital and Draco use `usr_data`.
 Settings and pairing live under `/persist/fpvos/kestrel`, linked from
 `/var/lib/kestrel`; SSH host keys are kept there when `/etc/dropbear` is a link.
 No SD settings are imported. Existing internal settings are authoritative.
