@@ -105,10 +105,3 @@
 	/* The stock slot powers the card down between probes. */
 	full-pwr-cycle;
 };
-
-&nand {
-	/* Reads on four lines (the chip's x4 cache read), checked against
-	 * 1-line reads before they are used (patch 0036); writes on one. */
-	spi-rx-bus-width = <4>;
-	spi-tx-bus-width = <1>;
-};

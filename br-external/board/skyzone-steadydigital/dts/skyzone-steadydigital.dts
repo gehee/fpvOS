@@ -83,10 +83,3 @@
 &hdmi_bridge {
 	reset-gpios = <&gpio 43 GPIO_ACTIVE_HIGH>;
 };
-
-&nand {
-	/* Reads on four lines (the chip's x4 cache read), checked against
-	 * 1-line reads before they are used (patch 0036); writes on one. */
-	spi-rx-bus-width = <4>;
-	spi-tx-bus-width = <1>;
-};
