@@ -146,7 +146,15 @@ The goggle then also writes its log to the card, next to the recordings
 (`fpvOS_<date>_<time>.log`, the newest 30). The air unit keeps no flight logs
 on its flash.
 
-Connect the goggle to a computer over USB (see
+The [fpvOS Companion](https://gehee.github.io/fpvOS_companion/) collects them
+for you: connect the unit over USB and press **Save logs** in its Gallery (a
+receiver's card logs) or **Save a report** under its log (the unit's logs in
+memory, `fpvos-diag`'s report and the kernel's log, read over the USB serial
+port: an air unit's too). It saves one `.zip` on your computer, with the serial
+number replaced by a short hash, and sends nothing anywhere: attach the file to
+your report.
+
+By hand, connect the goggle to a computer over USB (see
 [connecting over USB](INSTALL.md#connecting-over-usb-advanced)), then:
 
 ```sh

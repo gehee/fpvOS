@@ -86,7 +86,10 @@ class Tests(unittest.TestCase):
         compile_framework(cls.bin)
 
     VARIANTS = dict(idle=(['-DTRANSFER_IDLE_SECONDS=1'], False), gap=(['-DREFRESH_GAP_US=300000'], False),
-                    hook=([], True), dvr=(['-DDVR_ANY_FOLDER', '-DKESTREL_SETTINGS="{bin}/kestrel-gnd.yaml"'], False))
+                    hook=([], True), dvr=(['-DDVR_ANY_FOLDER', '-DKESTREL_SETTINGS="{bin}/kestrel-gnd.yaml"'], False),
+                    report=(['-DREPORT_ROOT="{bin}/report-root"', '-DREPORT_DIR="{bin}/report-made"',
+                             '-DREPORT_DIAG="{bin}/fake-diag"', '-DREPORT_DMESG="{bin}/fake-dmesg"',
+                             '-DREPORT_RUN_SECONDS=1', '-DREPORT_MADE_MAX=4096'], False))
 
     def variant(self, name):
         """A test build of the receiver (built once, beside the class's own)."""
@@ -983,6 +986,147 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         self.assertEqual(len(listed), 432)    # 142-byte lines in 61440 bytes
         self.assertLessEqual(sum(len(line) + 1 for line in listed), 60 * 1024)
         self.assertEqual([line.split('\t')[0][:3] for line in listed], [f'{i:03d}' for i in range(439, 7, -1)])
+
+    def report_unit(self, diag='#!/bin/sh\necho "===== fpvos-diag ====="\necho "model: a test unit"\necho "a warning" >&2\n',
+                    dmesg='#!/bin/sh\necho "[    0.000000] Booting Linux"\n'):
+        """A unit for REPORT_LIST and REPORT_READ: the report test build (its
+        logs under a root of its own, what it makes in a folder beside it,
+        fpvos-diag and dmesg two scripts) restarted on it."""
+        root = self.bin / 'report-root'
+        for folder in ('run/kestrel-gnd', 'run/kestrel-air', 'var/log', 'tmp'):
+            (root / folder).mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, root, True)
+        self.addCleanup(shutil.rmtree, self.bin / 'report-made', True)
+        for name, text in (('fake-diag', diag), ('fake-dmesg', dmesg)):
+            (self.bin / name).unlink(missing_ok=True)
+            if text is not None:
+                (self.bin / name).write_text(text)
+                (self.bin / name).chmod(0o700)
+            self.addCleanup((self.bin / name).unlink, True)
+        self.restart('report')
+        return root
+
+    def report_list(self):
+        body = self.client.exchange(0xcf)
+        self.assertEqual(struct.unpack_from('<i', body)[0], 0)
+        return [tuple(line.split('\t')) for line in body[4:].decode().splitlines()]
+
+    def report_read(self, name, offset, length):
+        body = self.client.exchange(0xd0, struct.pack('<QI', offset, length) + name + b'\0', limit=4 + 60 * 1024)
+        status = struct.unpack_from('<i', body)[0]
+        if status:
+            raise ValueError(body[4:].split(b'\0')[0].decode())
+        return bytes(body[4:])
+
+    def test_report_list_and_read_the_units_logs(self):
+        """REPORT_LIST (207) and REPORT_READ (208), the Companion's Save logs:
+        the logs the unit keeps in RAM, fpvos-diag's report and the kernel's
+        log; those names only, nothing by path, nothing during a transfer."""
+        root = self.report_unit()
+        with self.assertRaisesRegex(ValueError, 'no such report file'):
+            self.report_read(b'diag.txt', 0, 10)      # made by REPORT_LIST, not before
+        app = b''.join(b'%06d kestrel: a line of the receiver\'s log\n' % i for i in range(3000))
+        self.assertGreater(len(app), 2 * 60 * 1024)
+        (root / 'run/kestrel-gnd/current.log').write_bytes(app)
+        (root / 'var/log/kestrel-gnd.log').write_bytes(b'the VRX Pro\'s, where there is no supervisor\'s\n')
+        (root / 'var/log/kestrel-gnd.log.prev').write_bytes(b'the run before\n')
+        (root / 'tmp/air.log').write_bytes(b'air: fpvOS\n')
+        (root / 'run/kestrel-air/previous.log').write_bytes(b'')
+        (root / 'var/log/ar8030-boot.log').symlink_to(self.dir / 'helper')     # not a log of ours
+        os.mkfifo(root / 'var/log/ar8030-chip.log')
+        (root / 'var/log/kestrel-gnd.log.first').mkdir()
+        (root / 'var/log/secret.log').write_bytes(b'not in the table')
+        diag = b'===== fpvos-diag =====\nmodel: a test unit\na warning\n'
+        dmesg = b'[    0.000000] Booting Linux\n'
+        self.assertEqual(self.report_list(), [
+            ('kestrel-gnd.log', str(len(app))), ('kestrel-gnd.previous.log', '15'),
+            ('kestrel-air.log', '11'), ('kestrel-air.previous.log', '0'),
+            ('diag.txt', str(len(diag))), ('dmesg.txt', str(len(dmesg)))])
+        read = b''
+        while len(read) < len(app):
+            piece = self.report_read(b'kestrel-gnd.log', len(read), 60 * 1024)
+            self.assertTrue(piece)
+            read += piece
+        self.assertEqual(read, app)
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', 1000, 10), app[1000:1010])
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', len(app), 10), b'')
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', 1 << 40, 10), b'')
+        self.assertEqual(self.report_read(b'kestrel-gnd.previous.log', 0, 100), b'the run before\n')
+        self.assertEqual(self.report_read(b'kestrel-air.log', 0, 100), b'air: fpvOS\n')
+        self.assertEqual(sorted(self.report_read(b'diag.txt', 0, 4096).splitlines()), sorted(diag.splitlines()))
+        self.assertEqual(self.report_read(b'dmesg.txt', 0, 4096), dmesg)
+        # A log goes on growing, and one that started over is read as it is now.
+        with open(root / 'tmp/air.log', 'ab') as f:
+            f.write(b'air: linked\n')
+        self.assertEqual(self.report_read(b'kestrel-air.log', 11, 100), b'air: linked\n')
+        (root / 'run/kestrel-gnd/current.log').write_bytes(b'started over\n')
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', 0, 100), b'started over\n')
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', 100, 100), b'')
+        (root / 'run/kestrel-gnd/current.log').unlink()      # the VRX Pro's way: no supervisor's log
+        self.assertEqual(self.report_read(b'kestrel-gnd.log', 0, 100), b'the VRX Pro\'s, where there is no supervisor\'s\n')
+        # The report is made anew at each list.
+        (self.bin / 'fake-dmesg').write_text('#!/bin/sh\necho later\n')
+        self.assertIn(('dmesg.txt', '6'), self.report_list())
+        self.assertEqual(self.report_read(b'dmesg.txt', 0, 100), b'later\n')
+
+        for length in (0, 60 * 1024 + 1):
+            with self.assertRaisesRegex(ValueError, 'invalid read'):
+                self.report_read(b'kestrel-air.log', 0, length)
+        for bad in (b'radio-boot.log', b'radio-chip.log', b'kestrel-gnd.first.log', b'updater-helper.log',
+                    b'secret.log', b'current.log', b'air.log', b'/tmp/air.log', b'tmp/air.log',
+                    b'../report-root/tmp/air.log', b'..', b'.', b'diag.txt/', b'./diag.txt', b'../fake-diag',
+                    b'kestrel-air.log.1', b'KESTREL-AIR.LOG', b'x' * 65, b'kestrel-air.log\0x', b''):
+            with self.assertRaisesRegex(ValueError, 'no such report file|invalid read'):
+                self.report_read(bad, 0, 10)
+        for bad in (struct.pack('<QI', 0, 10) + b'diag.txt', struct.pack('<QI', 0, 10) + b'\0', b'\0' * 12):
+            with self.assertRaisesRegex(ValueError, 'invalid read'):
+                self.client.ack(0xd0, bad)
+        with self.assertRaises(ValueError):   # REPORT_LIST takes no payload
+            self.client.ack(0xcf, b'x')
+        self.assertFalse((self.dir / 'calls').exists())      # the board's helper is not part of it
+
+        self.start(b'a transfer')
+        with self.assertRaisesRegex(ValueError, 'transfer active'):
+            self.client.ack(0xcf)
+        with self.assertRaisesRegex(ValueError, 'transfer active'):
+            self.client.ack(0xd0, struct.pack('<QI', 0, 10) + b'diag.txt\0')
+
+    def test_report_is_bounded_in_size_and_time(self):
+        """A fpvos-diag that says too much, and a dmesg that hangs: what each
+        said, up to the limit and for the time it is given, a line saying
+        which, and nothing of theirs left running."""
+        left = [self.dir / 'diag-still-running', self.dir / 'dmesg-still-running']
+        self.report_unit(diag='#!/bin/sh\necho "===== fpvos-diag ====="\n'
+                         f'(sleep 3; touch "{left[0]}") &\n'
+                         'head -c 100000 /dev/zero | tr "\\0" x\nsleep 30\n',
+                         dmesg=f'#!/bin/sh\necho "[    0.000000] Booting Linux"\n(sleep 3; touch "{left[1]}") &\nsleep 30\n')
+        self.client.timeout = 10
+        started = time.monotonic()
+        listed = dict(self.report_list())
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(set(listed), {'diag.txt', 'dmesg.txt'})
+        diag = self.report_read(b'diag.txt', 0, 60 * 1024)
+        self.assertEqual(len(diag), int(listed['diag.txt']))
+        self.assertTrue(diag.startswith(b'===== fpvos-diag =====\nxxxx'))
+        self.assertRegex(diag[-80:].decode(), r'x\n\(.+/fake-diag: (cut at 4096 bytes|ended after 1 s)\)\n$')
+        self.assertLessEqual(len(diag), 4096 + 200)
+        self.assertRegex(self.report_read(b'dmesg.txt', 0, 4096).decode(),
+                         r'^\[    0\.000000\] Booting Linux\n\n\(.+/fake-dmesg: ended after 1 s\)\n$')
+        time.sleep(3.5)
+        self.assertFalse(left[0].exists() or left[1].exists())
+        self.assertEqual(self.client.info()['detail'], 'normal mode')
+
+    def test_report_without_the_units_programs(self):
+        """No fpvos-diag and no dmesg on the unit (a stock root under fpvOS's
+        air app): a line saying so in each, and the logs all the same."""
+        root = self.report_unit(diag=None, dmesg=None)
+        (root / 'tmp/air.log').write_bytes(b'air: fpvOS\n')
+        listed = dict(self.report_list())
+        self.assertEqual(set(listed), {'kestrel-air.log', 'diag.txt', 'dmesg.txt'})
+        for name in (b'diag.txt', b'dmesg.txt'):
+            self.assertRegex(self.report_read(name, 0, 4096).decode(),
+                             r'^.+/fake-(diag|dmesg): not on this unit \(.+\)\n$')
+
 
 if __name__ == '__main__':
     unittest.main()

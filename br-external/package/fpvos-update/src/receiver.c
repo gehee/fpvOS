@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -79,6 +80,31 @@
 #define DVR_LIST_MAX (60U * 1024)   /* bytes of lines in a DVR_LIST reply */
 #define DVR_READ_MAX (256U * 1024)  /* bytes a DVR_READ returns at most */
 #define DVR_NAME_MAX 128
+/* REPORT_LIST and REPORT_READ's files. A test build puts the unit's own logs
+ * under REPORT_ROOT (in place of "/"), what it makes in REPORT_DIR, and names
+ * the two programs it runs. */
+#ifndef REPORT_ROOT
+#define REPORT_ROOT ""
+#endif
+#ifndef REPORT_DIR
+#define REPORT_DIR "/run/fpvos-update-report"
+#endif
+#ifndef REPORT_DIAG
+#define REPORT_DIAG "/usr/sbin/fpvos-diag"
+#endif
+#ifndef REPORT_DMESG
+#define REPORT_DMESG "dmesg"
+#endif
+/* How long one of the two may run before it is ended, and how much it may
+ * write: the report then holds what it had said. */
+#ifndef REPORT_RUN_SECONDS
+#define REPORT_RUN_SECONDS 20
+#endif
+#ifndef REPORT_MADE_MAX
+#define REPORT_MADE_MAX (2U * 1024 * 1024)
+#endif
+#define REPORT_READ_MAX (60U * 1024)   /* a reply, status included, within a host's 64 KiB */
+#define REPORT_NAME_MAX 64
 /* fpvos-usb (fpvOS_usb) keeps the USB mode here: normal or bridge. */
 #ifndef USB_MODE_FILE
 #define USB_MODE_FILE "/run/fpvos-usb/mode"
@@ -787,6 +813,217 @@ static int dvr_read(const unsigned char *h, uint32_t n)
 	return reply(h, payload, 4 + got);
 }
 
+/* What a bug report needs from the unit, for the fpvOS Companion's Save logs
+ * (REPORT_LIST and REPORT_READ): the logs it keeps in RAM, which are gone at
+ * power-off and are all an air unit has (kestrel-air keeps none on its flash;
+ * a receiver keeps its own on the card only while SYSTEM > Debug is on),
+ * fpvos-diag's report and the kernel's log. Read-only, and only these: a
+ * name is one of this table's or one of the two made here, never a path.
+ * Each is the first of its paths that is a regular file:
+ *   kestrel-gnd's log   the AR9311 receivers' supervisor (kestrel-common
+ *                       supervise.c: 1 MiB, then previous.log), the VRX
+ *                       Pro's S70kestrel (.prev the run before, .first the
+ *                       first that ended since boot)
+ *   kestrel-air's log   the P1 air units' supervisor, the Ascent Lite's
+ *                       start.sh (/tmp/air.log, 1 MiB, then air.log.1)
+ *   the radio's logs    the VRX Pro's S60ar8030 and S70kestrel
+ *   the updater's       the last checking helper's stderr (HELPER_LOG)
+ * Nothing in them is left out here: the Companion takes out what a report
+ * should not carry (the serial number), and says so in its manifest. */
+static const struct report_file {
+	const char *name, *paths[2];
+} report_files[] = {
+	{"kestrel-gnd.log", {"/run/kestrel-gnd/current.log", "/var/log/kestrel-gnd.log"}},
+	{"kestrel-gnd.previous.log", {"/run/kestrel-gnd/previous.log", "/var/log/kestrel-gnd.log.prev"}},
+	{"kestrel-gnd.first.log", {"/var/log/kestrel-gnd.log.first", NULL}},
+	{"kestrel-air.log", {"/run/kestrel-air/current.log", "/tmp/air.log"}},
+	{"kestrel-air.previous.log", {"/run/kestrel-air/previous.log", "/tmp/air.log.1"}},
+	{"radio-boot.log", {"/var/log/ar8030-boot.log", NULL}},
+	{"radio-chip.log", {"/var/log/ar8030-chip.log", NULL}},
+	{"updater-helper.log", {HELPER_LOG, NULL}},
+};
+/* The two made at each REPORT_LIST, in REPORT_DIR (RAM). */
+static const char *const report_made[] = {"diag.txt", "dmesg.txt"};
+#define REPORT_FILES (sizeof(report_files) / sizeof(report_files[0]))
+#define REPORT_MADE (sizeof(report_made) / sizeof(report_made[0]))
+
+/* One of the report's files, opened for reading: -1 when NAME is not one of
+ * them, or the unit has no such file. O_NONBLOCK: a FIFO by that name must
+ * not hold the open; O_NOFOLLOW: never a link someone left in its place. */
+static int report_open(const char *name)
+{
+	char path[320];
+	const char *candidates[2] = {NULL, NULL};
+	int made = 0;
+	for (unsigned i = 0; i < REPORT_MADE; i++)
+		if (!strcmp(name, report_made[i]))
+			made = 1;
+	for (unsigned i = 0; !made && i < REPORT_FILES; i++)
+		if (!strcmp(name, report_files[i].name)) {
+			candidates[0] = report_files[i].paths[0];
+			candidates[1] = report_files[i].paths[1];
+		}
+	for (unsigned i = 0; i < 2; i++) {
+		if (made && i)
+			break;
+		if (made)
+			snprintf(path, sizeof(path), REPORT_DIR "/%s", name);
+		else if (candidates[i])
+			snprintf(path, sizeof(path), REPORT_ROOT "%s", candidates[i]);
+		else
+			continue;
+		int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		struct stat st;
+		if (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode))
+			return fd;
+		if (fd >= 0)
+			close(fd);
+	}
+	return -1;
+}
+
+/* COMMAND's output, both streams, as REPORT_DIR/NAME, anew: at most
+ * REPORT_MADE_MAX bytes of it, and REPORT_RUN_SECONDS to say it (nothing
+ * waits on a hung /proc or NAND read); its whole process group is ended with
+ * it either way, and a last line says which limit cut it short. A program
+ * the unit does not have leaves its one line saying so. */
+static void report_make(const char *name, const char *command)
+{
+	char path[320];
+	snprintf(path, sizeof(path), REPORT_DIR "/%s", name);
+	unlink(path);
+	int out = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (out < 0)
+		return;
+	pid_t p = fork();
+	if (p < 0) {
+		close(out);
+		return;
+	}
+	if (!p) {
+		setpgid(0, 0);
+		signal(SIGHUP, SIG_DFL);
+		signal(SIGINT, SIG_DFL);
+		signal(SIGTERM, SIG_DFL);
+		signal(SIGPIPE, SIG_DFL);
+		struct rlimit most = {REPORT_MADE_MAX, REPORT_MADE_MAX};
+		setrlimit(RLIMIT_FSIZE, &most);
+		int null = open("/dev/null", O_RDONLY);
+		if (null >= 0)
+			dup2(null, STDIN_FILENO);
+		if (dup2(out, STDOUT_FILENO) < 0 || dup2(out, STDERR_FILENO) < 0)
+			_exit(126);
+		execlp(command, command, (char *)NULL);
+		dprintf(STDERR_FILENO, "%s: not on this unit (%s)\n", command, strerror(errno));
+		_exit(127);
+	}
+	close(out);
+	setpgid(p, p);
+	long long end = now() + REPORT_RUN_SECONDS * 1000LL;
+	int status, late = 0;
+	for (;;) {
+		pid_t w = waitpid(p, &status, WNOHANG);
+		if (w == p || (w < 0 && errno != EINTR))
+			break;
+		if (now() >= end) {
+			late = 1;
+			kill(p, SIGKILL);
+			while (waitpid(p, &status, 0) < 0 && errno == EINTR) {
+			}
+			break;
+		}
+		poll(NULL, 0, 20);
+	}
+	/* Whatever it left running goes with it (a script that wrote past the
+	 * limit dies of it, its children still at work). */
+	kill(-p, SIGKILL);
+	struct stat st;
+	int note = open(path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC);
+	if (note >= 0 && late)
+		dprintf(note, "\n(%s: ended after %d s)\n", command, REPORT_RUN_SECONDS);
+	else if (note >= 0 && !fstat(note, &st) && st.st_size >= (off_t)REPORT_MADE_MAX)
+		dprintf(note, "\n(%s: cut at %u bytes)\n", command, REPORT_MADE_MAX);
+	if (note >= 0)
+		close(note);
+}
+
+/* REPORT_LIST (207): fpvos-diag's report and the kernel's log are made anew
+ * (diag.txt, dmesg.txt), then every file of the report this unit has is
+ * listed, one "name\tbytes\n" line each after the status, in the table's
+ * order, the two made here last. A log goes on growing: the bytes are as of
+ * now, and REPORT_READ gives what there is when it is asked. */
+static int report_list(const unsigned char *h)
+{
+	struct stat st;
+	if (mkdir(REPORT_DIR, 0700) && errno != EEXIST)
+		return ack(h, -1, "no room for the report");
+	if (lstat(REPORT_DIR, &st) || !S_ISDIR(st.st_mode))
+		return ack(h, -1, "no room for the report");
+	report_make("diag.txt", REPORT_DIAG);
+	report_make("dmesg.txt", REPORT_DMESG);
+	uint32_t used = 0;
+	for (unsigned i = 0; i < REPORT_FILES + REPORT_MADE; i++) {
+		const char *name = i < REPORT_FILES ? report_files[i].name : report_made[i - REPORT_FILES];
+		int fd = report_open(name);
+		if (fd < 0)
+			continue;
+		if (!fstat(fd, &st))
+			used += (uint32_t)snprintf((char *)payload + 4 + used, REPORT_NAME_MAX + 32, "%s\t%llu\n",
+						   name, (unsigned long long)st.st_size);
+		close(fd);
+	}
+	fpvos_put_le32(payload, 0);
+	return reply(h, payload, 4 + used);
+}
+
+/* REPORT_READ (208): payload u64 offset, u32 length (1 to REPORT_READ_MAX),
+ * then a name REPORT_LIST lists, NUL-terminated. Reply: status 0, then the
+ * file's bytes from offset: length of them, fewer at its end, none past it.
+ * A request not shaped so or a bad length: -1, "invalid read"; a name that is
+ * not one of the report's, or a file this unit does not have: -1, "no such
+ * report file". */
+static int report_read(const unsigned char *h, uint32_t n)
+{
+	if (n < 14 || payload[n - 1])
+		return ack(h, -1, "invalid read");
+	uint64_t offset = (uint64_t)fpvos_get_le32(payload) | (uint64_t)fpvos_get_le32(payload + 4) << 32;
+	uint32_t length = fpvos_get_le32(payload + 8);
+	size_t name_length = n - 13;
+	char name[REPORT_NAME_MAX + 1];
+	if (name_length > REPORT_NAME_MAX || memchr(payload + 12, 0, name_length))
+		return ack(h, -1, "no such report file");
+	memcpy(name, payload + 12, name_length + 1);
+	if (!length || length > REPORT_READ_MAX)
+		return ack(h, -1, "invalid read");
+	int fd = report_open(name);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st)) {
+		if (fd >= 0)
+			close(fd);
+		return ack(h, -1, "no such report file");
+	}
+	uint32_t got = 0;
+	if (offset < (uint64_t)st.st_size) {
+		uint64_t left = (uint64_t)st.st_size - offset;
+		uint32_t want = left < length ? (uint32_t)left : length;
+		while (got < want) {
+			ssize_t k = pread(fd, payload + 4 + got, want - got, (off_t)(offset + got));
+			if (k < 0 && errno == EINTR)
+				continue;
+			if (k < 0) {
+				close(fd);
+				return ack(h, -1, "report file not readable");
+			}
+			if (!k)
+				break;   /* shorter now than when it was looked at (a log started over) */
+			got += (uint32_t)k;
+		}
+	}
+	close(fd);
+	fpvos_put_le32(payload, 0);
+	return reply(h, payload, 4 + got);
+}
+
 /* STOCK_ROOT (202): the SHA-256 of the stock system the unit keeps (the
  * Gnd485's stock bank), as 64 hex characters after the status, for the Flasher
  * to pick the Caddx image whose kernel and device tree go with it. A board
@@ -1078,6 +1315,11 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		if (file >= 0)
 			return ack(h, -1, "transfer active");
 		return cmd == 0xcd ? dvr_list(h) : dvr_read(h, n);
+	}
+	if ((cmd == 0xcf && !n) || cmd == 0xd0) {
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		return cmd == 0xcf ? report_list(h) : report_read(h, n);
 	}
 	if (cmd == 0xc9) {
 		if (file >= 0)
