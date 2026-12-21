@@ -17,7 +17,7 @@ picture has too many artifacts to fly.
 | Feature | Ascent Lite | Ascent Lite+ | P1 Air |
 |---|---|---|---|
 | Video to every fpvOS receiver and goggles | ✅ | ✅ | ✅ |
-| Video modes | 720p60/100, 864p120, 1080p60/100 | 720p60/100, 864p120/144, 1080p60/100 | 720p90, 1080p60 |
+| Video modes | 720p60/100, 864p120, 1080p60/100 | 720p60/100, 864p120/144, 1080p60/100 | 720p60/90/100, 1080p60 |
 | Steady latency: intra refresh instead of keyframe bursts | ✅ | ✅ | ✅ |
 | Latency measured end to end, capture to screen | ✅ | ✅ | ✅ |
 | Camera settings (EV, white balance, 3D DNR, rotation, video modes) | ✅ | ✅ | ✅ |
@@ -87,7 +87,7 @@ below are what fpvOS measured on the bench, not the vendor's figures.
 |---|---|---|---|---|---|---|---|---|
 | Caddx | **Ascent Lite** | HiSilicon Hi3516CV610, 2× Cortex-A7 | 128 MiB (64 Linux, 64 media) | CV2004 | H.265, sent slice by slice, intra refresh | 720p and 1080p up to 100 fps, 864p120 | camera IMU | SDIO |
 | Caddx | **Ascent Lite+** | HiSilicon Hi3516CV610, 2× Cortex-A7 | 128 MiB (64 Linux, 64 media) | OS02K10 | H.265, sent slice by slice, intra refresh | 720p and 1080p up to 100 fps, 864p120, 864p144 | — | SDIO |
-| BETAFPV | **P1 Air** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB | SC231AI | Wave5 HEVC, 4 slices a picture, intra refresh | 1080p60, 720p90 | — | SDIO |
+| BETAFPV | **P1 Air** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB | SC231AI | Wave5 HEVC, 4 slices a picture, intra refresh | 1080p60, 720p60/90/100 | — | SDIO |
 
 **Receivers and goggles**
 
