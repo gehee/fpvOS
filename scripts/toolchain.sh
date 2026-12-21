@@ -9,8 +9,8 @@
 #   scripts/toolchain.sh spec OUTPUT      what its toolchain is made of
 #   scripts/toolchain.sh name OUTPUT      the tarball's name
 #   scripts/toolchain.sh build OUTPUT     build that tarball into $TOOLCHAIN_DIR
-#   scripts/toolchain.sh publish [NAME..] push tarballs to $TOOLCHAIN_REPO and list
-#                                         them in br-external/toolchains/toolchain.hash
+#   scripts/toolchain.sh publish [NAME..] release tarballs on GitHub ($TOOLCHAIN_REPO, with gh)
+#                                         and list them in br-external/toolchains/toolchain.hash
 #
 # Nothing is kept by hand per toolchain: the spec is taken from the board's own
 # configuration (Target options, the Toolchain menu, the build options the C
@@ -34,8 +34,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BR=$ROOT/buildroot EXT=$ROOT/br-external
 TOOLCHAIN_DIR=${TOOLCHAIN_DIR:-$ROOT/output/toolchains}
-TOOLCHAIN_SITE=${TOOLCHAIN_SITE-http://192.168.68.94:3000/Gee/fpvOS_toolchains/raw/tag}
-TOOLCHAIN_REPO=${TOOLCHAIN_REPO:-git@192.168.68.94:Gee/fpvOS_toolchains.git}
+TOOLCHAIN_REPO=${TOOLCHAIN_REPO:-gehee/fpvOS_toolchains}
+TOOLCHAIN_SITE=${TOOLCHAIN_SITE-https://github.com/$TOOLCHAIN_REPO/releases/download}
 HASHES=$EXT/toolchains/toolchain.hash
 
 die() { echo "toolchain.sh: $*" >&2; exit 1; }
@@ -211,24 +211,20 @@ use() {
     echo "toolchain.sh: $out uses $n" >&2
 }
 
+# One GitHub release per tarball, named like it (TOOLCHAIN_SITE/NAME/NAME.tar.gz),
+# with its spec and sum; it takes gh, logged in to an account that may release there.
 publish() {
-    local n base tmp sum names
+    local n base sum names
     names=${*:-$(cd "$TOOLCHAIN_DIR" && ls *.tar.gz 2>/dev/null)}
     for n in $names; do
         n=$(basename "$n"); base=${n%.tar.gz}
         [ -n "$(hash_of "$n")" ] && { echo "$n: published already"; continue; }
         [ -f "$TOOLCHAIN_DIR/$n" ] && [ -f "$TOOLCHAIN_DIR/$base.spec" ] || die "no $n (and its .spec) in $TOOLCHAIN_DIR"
         sum=$(sha256sum < "$TOOLCHAIN_DIR/$n" | cut -c1-64)
-        tmp=$(mktemp -d)
-        git -C "$tmp" init -q
-        cp "$TOOLCHAIN_DIR/$n" "$TOOLCHAIN_DIR/$base.spec" "$tmp/"
-        echo "$sum  $n" > "$tmp/$base.sha256"
-        git -C "$tmp" add -A
-        git -C "$tmp" -c user.name="$(git -C "$ROOT" config user.name)" -c user.email="$(git -C "$ROOT" config user.email)" \
-            commit -q -m "$base" -m "Built by scripts/toolchain.sh from fpvOS $(git -C "$ROOT" rev-parse --short HEAD), Buildroot $(git -C "$ROOT" rev-parse --short HEAD:buildroot)."
-        git -C "$tmp" tag "$base"
-        git -C "$tmp" push -q "$TOOLCHAIN_REPO" "refs/tags/$base"
-        rm -rf "$tmp"
+        echo "$sum  $n" > "$TOOLCHAIN_DIR/$base.sha256"
+        gh release create "$base" --repo "$TOOLCHAIN_REPO" --title "$base" --notes \
+            "Prebuilt cross toolchain, built by fpvOS scripts/toolchain.sh from fpvOS $(git -C "$ROOT" rev-parse --short HEAD) (Buildroot $(git -C "$ROOT" rev-parse --short HEAD:buildroot), make sdk) from $base.spec, the toolchain configuration taken from the boards that use it." \
+            "$TOOLCHAIN_DIR/$n" "$TOOLCHAIN_DIR/$base.spec" "$TOOLCHAIN_DIR/$base.sha256"
         echo "sha256  $sum  $n" >> "$HASHES"
         echo "published $n"
     done
