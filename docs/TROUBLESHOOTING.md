@@ -150,9 +150,10 @@ The [fpvOS Companion](https://gehee.github.io/fpvOS_companion/) collects them
 for you: connect the unit over USB, open **Diagnostics** and press **Save
 logs**. It takes a receiver's card logs and, from the connected unit (an air
 unit too), its logs in memory, `fpvos-diag`'s report and the kernel's log,
-read over the USB serial port. It saves one `.zip` on your computer, with the
-serial number replaced by a short hash, and sends nothing anywhere: attach the
-file to your report.
+read over the USB serial port; and **Take a screenshot** there adds a picture
+of the receiver's screen, the video with the HUD over it. It saves one `.zip`
+on your computer, with the serial number replaced by a short hash, and sends
+nothing anywhere: attach the file to your report.
 
 By hand, connect the goggle to a computer over USB (see
 [connecting over USB](INSTALL.md#connecting-over-usb-advanced)), then:
