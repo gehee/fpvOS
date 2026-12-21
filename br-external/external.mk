@@ -10,6 +10,15 @@ ifeq ($(BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_PANFROST),y)
 MESA3D_CONF_OPTS += -Dllvm=disabled
 endif
 
+# Target LLVM through ccache across fresh outputs. Buildroot builds it with
+# LLVM_CCACHE_BUILD=ON, which puts a second ccache in front of the toolchain
+# wrapper; that outer ccache checks the compiler by mtime, and the wrapper is
+# new in every fresh output, so all ~1430 compiles missed in every release
+# (636 s of alpha11's VRX Pro build). Without it the wrapper's own ccache
+# call applies, with Buildroot's content-based compiler check. host-llvm,
+# built by the build host's compiler, keeps LLVM's launcher and its hits.
+LLVM_CONF_OPTS += -DLLVM_CCACHE_BUILD=OFF
+
 # The kernel against its board's linux.hash (board/ascent-vrx-pro for the goggle,
 # board/ascent-lite for the air unit, common/ar9311 for Gnd485: the folder
 # of the first kernel config fragment): its tarball, and its licence files for legal-info. Buildroot's own
