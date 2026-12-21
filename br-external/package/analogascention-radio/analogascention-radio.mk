@@ -17,6 +17,9 @@
 #   analogascention-dmawide.img  firmware/open8030-analog-dmawide.patch: the
 #                                16 MHz DMA stream of antenna A (mode 43), what
 #                                its receiver takes without the one above
+# Not built: firmware/open8030-analog-dmafuse.patch (from 0.1.0-beta10 on), the
+# two-antenna pair stream's image for its receiver's experimental Antennas
+# FUSION, which kestrel-gnd does not offer.
 # Each patch is against the pinned commit itself (its release builds each in a
 # fresh clone): the variants are built in copies of the source taken before
 # the first patch, under variants/ (made by the patch step, on a fresh
@@ -28,7 +31,7 @@
 ANALOGASCENTION_RADIO_VERSION = 61f4dc7093f61049491fa8732141c7b1a8f32ad5
 ANALOGASCENTION_RADIO_SITE ?= https://github.com/gehee/Open8030.git
 ANALOGASCENTION_RADIO_SITE_METHOD = git
-ANALOGASCENTION_RADIO_LICENSE = MIT, GPL-3.0-or-later (AnalogAscention's patches), Apache-2.0 (Zephyr), GPL-3.0+ with GCC runtime exception (libgcc)
+ANALOGASCENTION_RADIO_LICENSE = MIT, GPL-3.0-or-later (the AnalogAscention patches), Apache-2.0 (Zephyr), GPL-3.0+ with GCC runtime exception (libgcc)
 ANALOGASCENTION_RADIO_LICENSE_FILES = LICENSE THIRD_PARTY.md
 ANALOGASCENTION_RADIO_PROFILE = profiles/ascent-vrx-pro.c
 
