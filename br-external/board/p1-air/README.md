@@ -205,17 +205,20 @@ come only when the receiver asks for one (the Wave5 control of
 `0019-media-wave5-hevc-intra-refresh.patch`, its band kept at 2 rows or more by
 `0027-media-wave5-intra-refresh-band.patch`; strips refresh by columns,
 `0028-media-wave5-intra-refresh-columns.patch`). A receiver's 720p request
-at 60 fps or below runs 720p60; above 60 it runs 720p90, and the Ascent
-goggles' "720p100" (sent as 120) runs at 100 where the sensor has the faster
-link clock, else at 90. Everything else runs 1080p60. Every 720p mode is a
-crop, the centre 67% of what 1080p60 shows: nothing before the encoder scales
-(the CVISP's output size, set to 1280x720 with its input at 1080p, writes the
-top-left 1280x720 of the picture unscaled, tried 2026-11-18). It stores and
-reports the mode that runs (a 720p100 request without the faster clock:
-1280x720@90). kestrel-air says `720p90=1` and
-`modes=1920x1080@60,1280x720@60,1280x720@90` (and `1280x720@120` with the
-faster clock) in its info: a kestrel-gnd that knows them offers those alone,
-each with its field of view (`fov=`: "720p60 (67%)").
+at 60 fps or below runs 720p60: the sensor at 1080p60 and the whole picture
+scaled down to 1280x720 by the CVISP's output 3 (`0014-cvisp-scaled-output.patch`:
+the capture node takes a 1280x720 format). The CVISP's output 1, which carries
+every other mode, only windows: its output size, set to 1280x720 with its
+input at 1080p, writes the top-left 1280x720 unscaled (tried 2026-11-18).
+Above 60 a 720p request runs 720p90, and the Ascent goggles' "720p100" (sent
+as 120) runs at 100 where the sensor has the faster link clock, else at 90:
+those are the sensor's centre 720 rows, the encoder the centre 1280 columns,
+67% of the width. Everything else runs 1080p60. It stores and reports the
+mode that runs (a 720p100 request without the faster clock: 1280x720@90).
+kestrel-air says `720p90=1` and `modes=1920x1080@60,1280x720@60,1280x720@90`
+(and `1280x720@120` with the faster clock) in its info: a kestrel-gnd that
+knows them offers those alone, each with its field of view (`fov=`:
+"720p60 (100%)", "720p90 (67%)").
 
 Until the backend is published and the package revision is updated, use a local
 Kestrel checkout containing the AR9311 backend. After configuring the source

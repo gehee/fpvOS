@@ -1,0 +1,385 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-cvisp: a smaller picture scaled from the whole frame
+
+The block's output 1, which the capture node has used, cannot scale: its
+size registers crop (a 1280x720 there wrote the top-left of the picture).
+Its output 3 scales down from the same picture, in-line: the vendor's
+library programs it (isp_output.c, set_format_snr1_scaler3) and its setup
+table carries it as 1920x1080 -> 960x540, never enabled.
+
+S_FMT now takes a size smaller than the frame, down to half on each side:
+output 3 is programmed for it at STREAMON (Q10 step ratio, phase 1.0 -
+ratio, whole-frame crop, output 1's strides) and enabled as the vendor
+enables an output, and it writes the node's buffers, output 1 the
+driver's scratch planes. STREAMOFF turns it off onto the scratch planes
+before the buffers go. Any other size is the frame, as before.
+
+diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/artosyn/ar-cvisp.c
+--- a/overlay/drivers/media/artosyn/ar-cvisp.c
++++ b/overlay/drivers/media/artosyn/ar-cvisp.c
+@@ -93,6 +93,58 @@
+ #define AR_CVISP_PLANE_V		0x8194
+ 
+ /*
++ * fpvOS: the block at 0x8000 is the vendor's scaler_reg, three outputs reading
++ * the ISP's picture (libmpp_service.so isp_output.c: set_format_snr1_scaler1/2/3
++ * at 0x23f428/0x240b58/0x23fd70, its register image copied to the hardware at
++ * 0x1c2208). Output 1, the planes above, cannot scale ("isp out1 have no scaler
++ * function"): its 0x8004/0x8008 only crop, which is why a 1280x720 size there
++ * wrote the top-left of the picture. Output 3 scales down, from the same
++ * picture: a record of input size, control, anti-alias sizes, Q10 step ratio
++ * (0x400 = 1.0), phases and output size for luma, the same at half size for
++ * chroma, then its crops, plane bases and strides. The vendor's setup programs
++ * it for 1920x1080 -> 960x540 (ratio 0x800, phase 0x3ffffc00, control
++ * 0x08000b33) and never enables it; its enable is 0x8000 bit 5 then bit 6, as
++ * output 1's is bits 1 then 2 (0x00800802 -> 0x00800806 above).
++ */
++#define AR_S3_IN			0x80c8
++#define AR_S3_CTRL			0x80cc
++#define AR_S3_AA_W			0x80d0
++#define AR_S3_AA_H			0x80d4
++#define AR_S3_RATIO			0x80d8
++#define AR_S3_PHASE_H			0x80dc
++#define AR_S3_PHASE_V			0x80e0
++#define AR_S3_OUT			0x80e4
++#define AR_S3_PLANE_Y			0x80e8
++#define AR_S3_Y_STRIDE			0x80ec
++#define AR_S3_C_IN			0x80f0
++#define AR_S3_C_CTRL			0x80f4
++#define AR_S3_C_AA_W			0x80f8
++#define AR_S3_C_AA_H			0x80fc
++#define AR_S3_C_RATIO			0x8100
++#define AR_S3_C_PHASE_H			0x8104
++#define AR_S3_C_PHASE_V			0x8108
++#define AR_S3_C_OUT			0x810c
++#define AR_S3_CROP_X			0x8118	/* x | w << 16 */
++#define AR_S3_CROP_Y			0x811c	/* y | h << 16 */
++#define AR_S3_C_CROP_X			0x8120
++#define AR_S3_C_CROP_Y			0x8124
++#define AR_S3_PLANE_U			0x817c
++#define AR_S3_PLANE_V			0x819c
++#define AR_S3_C_STRIDE			0x81bc	/* U | V << 16 */
++#define AR_S3_FORMAT			0x8024
++#define AR_S3_FORMAT_BIT		BIT(29)
++#define AR_S3_ENABLE_A			BIT(5)
++#define AR_S3_ENABLE_B			BIT(6)
++/*
++ * Control as output 1 runs it (0x08000b33: bit 0 on, one-sample horizontal and
++ * vertical averaging, an 0x800 >> 11 = 1.0 gain) with bit 4, the anti-alias
++ * filter, off: the vendor turns it on only when both sides shrink by more than
++ * 2 (ceil(in / (2 out)) > 1), with its in/out sizes then set apart.
++ */
++#define AR_S3_CTRL_ON			0x08000b23
++#define AR_S3_PHASE_FIELD		GENMASK(26, 0)
++
++/*
+  * Output geometry as the block is actually configured, which is what the
+  * capture node has to describe.
+  *
+@@ -300,6 +352,13 @@
+ 	void *scratch[AR_CVISP_PLANES];
+ 	dma_addr_t scratch_dma[AR_CVISP_PLANES];
+ 	u32 frame_w, frame_h;	/* the frame the block was configured for */
++	/*
++	 * fpvOS: the size the node delivers (S_FMT), 0 for the frame itself. A
++	 * smaller one is the frame scaled down by output 3 (scaled while it
++	 * runs), output 1 then writing the driver's scratch planes.
++	 */
++	u32 out_w, out_h;
++	bool scaled;
+ };
+ 
+ /*
+@@ -335,9 +394,107 @@
+ 		   !(fmt.width % 8) && !(fmt.height % 8)) {
+ 		*w = fmt.width;
+ 		*h = fmt.height;
++	}
++}
++
++/*
++ * fpvOS: whether output 3 can make w x h from a fw x fh frame. Down only (the
++ * vendor refuses larger: "isp out3 not supported out larger size than
++ * input"), to half at most (the vendor's own 2:1 is the shrink it programs),
++ * in whole chroma pixels and 16-pixel lines (the encoder's raw step).
++ */
++static bool ar_cvisp_scale_ok(u32 fw, u32 fh, u32 w, u32 h)
++{
++	return w && h && w <= fw && h <= fh && w * 2 >= fw && h * 2 >= fh &&
++	       !(w % 16) && !(h % 8) && (w != fw || h != fh);
++}
++
++/* The size the node delivers: the frame, or the size S_FMT set within it. */
++static void ar_cvisp_out(struct ar_cvisp *cv, u32 *w, u32 *h)
++{
++	u32 fw, fh;
++
++	ar_cvisp_frame(cv, &fw, &fh);
++	*w = fw;
++	*h = fh;
++	if (cv->out_w && ar_cvisp_scale_ok(fw, fh, cv->out_w, cv->out_h)) {
++		*w = cv->out_w;
++		*h = cv->out_h;
+ 	}
++}
++
++/* A phase register: its upper bits kept, the field 1.0 - ratio, signed. */
++static u32 ar_cvisp_s3_phase(struct ar_cvisp *cv, u32 reg, u32 ratio)
++{
++	return (readl(cv->base + reg) & ~AR_S3_PHASE_FIELD) |
++	       ((0x400 - ratio) & AR_S3_PHASE_FIELD);
++}
++
++/*
++ * Program output 3 for the frame scaled to w x h, its planes at the given
++ * bases, and enable it as the vendor enables an output: 0x8000 bit 5, then bit
++ * 6 in a write of its own, the controls' bit 0 with them. Output 1 runs on.
++ */
++static void ar_cvisp_s3_start(struct ar_cvisp *cv, u32 w, u32 h,
++			      const u32 plane[AR_CVISP_PLANES])
++{
++	const u32 fw = cv->frame_w, fh = cv->frame_h;
++	const u32 rh = DIV_ROUND_CLOSEST(fw << 10, w);
++	const u32 rv = DIV_ROUND_CLOSEST(fh << 10, h);
++	const u32 ratio = rv << 16 | rh;
++
++	writel(fh << 16 | fw, cv->base + AR_S3_IN);
++	writel(fw << 16 | fw, cv->base + AR_S3_AA_W);
++	writel(fh << 16 | fh, cv->base + AR_S3_AA_H);
++	writel(ratio, cv->base + AR_S3_RATIO);
++	writel(ar_cvisp_s3_phase(cv, AR_S3_PHASE_H, rh), cv->base + AR_S3_PHASE_H);
++	writel(ar_cvisp_s3_phase(cv, AR_S3_PHASE_V, rv), cv->base + AR_S3_PHASE_V);
++	writel(h << 16 | w, cv->base + AR_S3_OUT);
++	writel((fh / 2) << 16 | fw / 2, cv->base + AR_S3_C_IN);
++	writel((fw / 2) << 16 | fw / 2, cv->base + AR_S3_C_AA_W);
++	writel((fh / 2) << 16 | fh / 2, cv->base + AR_S3_C_AA_H);
++	writel(ratio, cv->base + AR_S3_C_RATIO);
++	writel(ar_cvisp_s3_phase(cv, AR_S3_C_PHASE_H, rh), cv->base + AR_S3_C_PHASE_H);
++	writel(ar_cvisp_s3_phase(cv, AR_S3_C_PHASE_V, rv), cv->base + AR_S3_C_PHASE_V);
++	writel((h / 2) << 16 | w / 2, cv->base + AR_S3_C_OUT);
++	/* The whole frame in: the vendor's default crop (2112x1188) is larger. */
++	writel(fw << 16, cv->base + AR_S3_CROP_X);
++	writel(fh << 16, cv->base + AR_S3_CROP_Y);
++	writel((fw / 2) << 16, cv->base + AR_S3_C_CROP_X);
++	writel((fh / 2) << 16, cv->base + AR_S3_C_CROP_Y);
++	/* The same strides as output 1 (0x809c 0x800, 0x81b4 0x04000400). */
++	writel((readl(cv->base + AR_S3_Y_STRIDE) & 0xffff0000) | AR_CVISP_Y_STRIDE,
++	       cv->base + AR_S3_Y_STRIDE);
++	writel(AR_CVISP_C_STRIDE << 16 | AR_CVISP_C_STRIDE, cv->base + AR_S3_C_STRIDE);
++	writel(plane[0], cv->base + AR_S3_PLANE_Y);
++	writel(plane[1], cv->base + AR_S3_PLANE_U);
++	writel(plane[2], cv->base + AR_S3_PLANE_V);
++	writel(readl(cv->base + AR_S3_FORMAT) & ~AR_S3_FORMAT_BIT, cv->base + AR_S3_FORMAT);
++	writel(AR_S3_CTRL_ON, cv->base + AR_S3_CTRL);
++	writel(AR_S3_CTRL_ON, cv->base + AR_S3_C_CTRL);
++	writel(readl(cv->base + AR_CVISP_CONTROL) | AR_S3_ENABLE_A, cv->base + AR_CVISP_CONTROL);
++	writel(readl(cv->base + AR_CVISP_CONTROL) | AR_S3_ENABLE_B, cv->base + AR_CVISP_CONTROL);
++	cv->scaled = true;
++
++	dev_info(cv->dev, "output 3: %ux%u -> %ux%u, ratio 0x%08x, control 0x%08x\n",
++		 fw, fh, w, h, ratio, readl(cv->base + AR_CVISP_CONTROL));
+ }
+ 
++/* Output 3 off again, in the reverse order; its planes to the scratch ones. */
++static void ar_cvisp_s3_stop(struct ar_cvisp *cv)
++{
++	if (!cv->scaled)
++		return;
++	writel(readl(cv->base + AR_CVISP_CONTROL) & ~AR_S3_ENABLE_B, cv->base + AR_CVISP_CONTROL);
++	writel(readl(cv->base + AR_CVISP_CONTROL) & ~AR_S3_ENABLE_A, cv->base + AR_CVISP_CONTROL);
++	writel(AR_S3_CTRL_ON & ~1u, cv->base + AR_S3_CTRL);
++	writel(AR_S3_CTRL_ON & ~1u, cv->base + AR_S3_C_CTRL);
++	writel(lower_32_bits(cv->scratch_dma[0]), cv->base + AR_S3_PLANE_Y);
++	writel(lower_32_bits(cv->scratch_dma[1]), cv->base + AR_S3_PLANE_U);
++	writel(lower_32_bits(cv->scratch_dma[2]), cv->base + AR_S3_PLANE_V);
++	cv->scaled = false;
++}
++
+ static inline struct ar_cvisp_buffer *to_ar_cvisp_buffer(struct vb2_v4l2_buffer *vb)
+ {
+ 	return container_of(vb, struct ar_cvisp_buffer, vb);
+@@ -374,6 +531,13 @@
+ 		else if (tbl[i].off == AR_CVISP_PLANE_U)
+ 			val = lower_32_bits(cv->scratch_dma[1]);
+ 		else if (tbl[i].off == AR_CVISP_PLANE_V)
++			val = lower_32_bits(cv->scratch_dma[2]);
++		/* fpvOS: nor output 3's, which the vendor's setup carries too. */
++		else if (tbl[i].off == AR_S3_PLANE_Y)
++			val = lower_32_bits(cv->scratch_dma[0]);
++		else if (tbl[i].off == AR_S3_PLANE_U)
++			val = lower_32_bits(cv->scratch_dma[1]);
++		else if (tbl[i].off == AR_S3_PLANE_V)
+ 			val = lower_32_bits(cv->scratch_dma[2]);
+ 		else if (cv->frame_w && (cv->frame_w != AR_FRAME_REF_W ||
+ 					 cv->frame_h != AR_FRAME_REF_H))
+@@ -394,6 +558,11 @@
+ 	writel(lower_32_bits(cv->scratch_dma[0]), cv->base + AR_CVISP_PLANE_Y);
+ 	writel(lower_32_bits(cv->scratch_dma[1]), cv->base + AR_CVISP_PLANE_U);
+ 	writel(lower_32_bits(cv->scratch_dma[2]), cv->base + AR_CVISP_PLANE_V);
++	if (cv->scaled) {
++		writel(lower_32_bits(cv->scratch_dma[0]), cv->base + AR_S3_PLANE_Y);
++		writel(lower_32_bits(cv->scratch_dma[1]), cv->base + AR_S3_PLANE_U);
++		writel(lower_32_bits(cv->scratch_dma[2]), cv->base + AR_S3_PLANE_V);
++	}
+ }
+ 
+ /*
+@@ -431,10 +600,19 @@
+ 	ar_cvisp_cycle(cv);
+ }
+ 
+-/* Point the block at one vb2 buffer's three planes. */
++/*
++ * Point the block at one vb2 buffer's three planes: output 1's, or scaled,
++ * output 3's (output 1 then keeps the scratch planes it was given at start).
++ */
+ static void ar_cvisp_arm_buffer(struct ar_cvisp *cv,
+ 				const struct ar_cvisp_buffer *buf)
+ {
++	if (cv->scaled) {
++		writel(buf->plane[0], cv->base + AR_S3_PLANE_Y);
++		writel(buf->plane[1], cv->base + AR_S3_PLANE_U);
++		writel(buf->plane[2], cv->base + AR_S3_PLANE_V);
++		return;
++	}
+ 	writel(buf->plane[0], cv->base + AR_CVISP_PLANE_Y);
+ 	writel(buf->plane[1], cv->base + AR_CVISP_PLANE_U);
+ 	writel(buf->plane[2], cv->base + AR_CVISP_PLANE_V);
+@@ -759,15 +937,16 @@
+  * ring happens to use stops mattering: every base is written every frame from
+  * the same table the vendor writes it from, so nothing derives U or V from Y.
+  *
+- * Geometry is not negotiable. It is the geometry ar_cvisp_setup configures the
+- * block for, and changing it would mean changing that replay.
++ * The frame is the geometry ar_cvisp_setup configures the block for. fpvOS: a
++ * smaller size (S_FMT) is that frame scaled down by output 3, written at the
++ * same strides into the same buffers.
+  */
+ static void ar_cvisp_fill_format(struct ar_cvisp *cv,
+ 				 struct v4l2_pix_format_mplane *pix)
+ {
+ 	u32 w, h;
+ 
+-	ar_cvisp_frame(cv, &w, &h);
++	ar_cvisp_out(cv, &w, &h);
+ 	memset(pix, 0, sizeof(*pix));
+ 
+ 	pix->width = w;
+@@ -844,7 +1023,7 @@
+ 	unsigned int plane_written[AR_CVISP_PLANES];
+ 	u32 w, h;
+ 
+-	ar_cvisp_frame(cv, &w, &h);
++	ar_cvisp_out(cv, &w, &h);
+ 	plane_written[0] = AR_CVISP_Y_STRIDE * h;
+ 	plane_written[1] = plane_written[2] = AR_CVISP_C_STRIDE * (h / 2);
+ 
+@@ -997,6 +1176,16 @@
+ 	cv->held[0] = first;
+ 	cv->depth = clamp_val(READ_ONCE(depth), 1, AR_CVISP_MAX_DEPTH);
+ 	cv->sequence = 0;
++	/* fpvOS: scaled, output 3 takes the buffers, output 1 the scratch. */
++	{
++		u32 w, h;
++
++		ar_cvisp_out(cv, &w, &h);
++		if (w != cv->frame_w || h != cv->frame_h) {
++			ar_cvisp_arm(cv, 0);
++			ar_cvisp_s3_start(cv, w, h, first->plane);
++		}
++	}
+ 	ar_cvisp_arm_buffer(cv, first);
+ 
+ 	/* Last, so the tick cannot see a half-set-up queue. */
+@@ -1004,8 +1193,8 @@
+ 
+ 	spin_unlock_irqrestore(&cv->buffer_lock, flags);
+ 
+-	dev_info(cv->dev, "streaming: %ux%u YUV420M, %u buffers, depth %u\n",
+-		 cv->frame_w, cv->frame_h, count, cv->depth);
++	dev_info(cv->dev, "streaming: %ux%u YUV420M%s, %u buffers, depth %u\n",
++		 cv->frame_w, cv->frame_h, cv->scaled ? " scaled" : "", count, cv->depth);
+ 
+ 	return 0;
+ }
+@@ -1029,6 +1218,7 @@
+ 	 * here interleaves with it and publishes a mixed slot.
+ 	 */
+ 	ar_cvisp_arm(cv, 0);
++	ar_cvisp_s3_stop(cv);	/* fpvOS: output 3 off, on the scratch planes */
+ 	cv->next = 1 % ARRAY_SIZE(ar_cvisp_ring);
+ 
+ 	spin_unlock_irqrestore(&cv->buffer_lock, flags);
+@@ -1075,10 +1265,58 @@
+ 			    struct v4l2_format *f)
+ {
+ 	ar_cvisp_fill_format(video_drvdata(file), &f->fmt.pix_mp);
++
++	return 0;
++}
++
++/*
++ * fpvOS: the frame, or a smaller size output 3 scales it to (see
++ * ar_cvisp_scale_ok); any other request gets the frame. Strides and buffers
++ * stay the 1080p ones.
++ */
++static void ar_cvisp_pick(struct ar_cvisp *cv, const struct v4l2_pix_format_mplane *want,
++			  u32 *w, u32 *h)
++{
++	u32 fw, fh;
++
++	ar_cvisp_frame(cv, &fw, &fh);
++	*w = *h = 0;
++	if (ar_cvisp_scale_ok(fw, fh, want->width, want->height)) {
++		*w = want->width;
++		*h = want->height;
++	}
++}
++
++static int ar_cvisp_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
++{
++	struct ar_cvisp *cv = video_drvdata(file);
++	u32 w, h, keep_w = cv->out_w, keep_h = cv->out_h;
+ 
++	ar_cvisp_pick(cv, &f->fmt.pix_mp, &w, &h);
++	cv->out_w = w;
++	cv->out_h = h;
++	ar_cvisp_fill_format(cv, &f->fmt.pix_mp);
++	cv->out_w = keep_w;
++	cv->out_h = keep_h;
++
+ 	return 0;
+ }
+ 
++static int ar_cvisp_set_fmt(struct file *file, void *priv, struct v4l2_format *f)
++{
++	struct ar_cvisp *cv = video_drvdata(file);
++	u32 w, h;
++
++	if (vb2_is_busy(&cv->queue))
++		return -EBUSY;
++	ar_cvisp_pick(cv, &f->fmt.pix_mp, &w, &h);
++	cv->out_w = w;
++	cv->out_h = h;
++	ar_cvisp_fill_format(cv, &f->fmt.pix_mp);
++
++	return 0;
++}
++
+ static int ar_cvisp_enum_framesizes(struct file *file, void *priv,
+ 				    struct v4l2_frmsizeenum *fsize)
+ {
+@@ -1096,10 +1334,10 @@
+ 	.vidioc_querycap = ar_cvisp_querycap,
+ 	.vidioc_enum_fmt_vid_cap = ar_cvisp_enum_fmt,
+ 	.vidioc_enum_framesizes = ar_cvisp_enum_framesizes,
+-	/* One geometry, so get, set and try are the same answer. */
++	/* fpvOS: the frame, or the frame scaled down by output 3. */
+ 	.vidioc_g_fmt_vid_cap_mplane = ar_cvisp_get_fmt,
+-	.vidioc_s_fmt_vid_cap_mplane = ar_cvisp_get_fmt,
+-	.vidioc_try_fmt_vid_cap_mplane = ar_cvisp_get_fmt,
++	.vidioc_s_fmt_vid_cap_mplane = ar_cvisp_set_fmt,
++	.vidioc_try_fmt_vid_cap_mplane = ar_cvisp_try_fmt,
+ 	.vidioc_reqbufs = vb2_ioctl_reqbufs,
+ 	.vidioc_querybuf = vb2_ioctl_querybuf,
+ 	.vidioc_qbuf = vb2_ioctl_qbuf,
