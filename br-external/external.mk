@@ -86,3 +86,29 @@ define FPVOS_VERSION_FILE
 	$(BR2_EXTERNAL_FPVOS_PATH)/../scripts/fpvos-version > $(TARGET_DIR)/etc/fpvos-version
 endef
 TARGET_FINALIZE_HOOKS += FPVOS_VERSION_FILE
+
+# A prebuilt toolchain (scripts/toolchain.sh) for a board whose headers come
+# from its patched kernel: the same patches on the same kernel, as a tarball.
+ifeq ($(BR2_KERNEL_HEADERS_CUSTOM_TARBALL),y)
+ifneq ($(call qstrip,$(BR2_FPVOS_TOOLCHAIN_HEADERS_PATCH)),)
+define FPVOS_LINUX_HEADERS_PATCHES
+	for p in $(call qstrip,$(BR2_FPVOS_TOOLCHAIN_HEADERS_PATCH)); do \
+		if test -d $$p; then \
+			$(APPLY_PATCHES) $(@D) $$p \*.patch || exit 1; \
+		else \
+			$(APPLY_PATCHES) $(@D) `dirname $$p` `basename $$p` || exit 1; \
+		fi; \
+	done
+endef
+LINUX_HEADERS_POST_PATCH_HOOKS += FPVOS_LINUX_HEADERS_PATCHES
+endif
+endif
+# ccache: Buildroot's own gcc names itself to ccache by a hash of its
+# configuration, so its cache outlives every rebuild of it; an external
+# compiler gets no such name and ccache falls back to its mtime. Here the name
+# is the tarball's own sha256 (taken when the wrapper is built, after the
+# download): warm for every build on the same tarball, cold once when it
+# changes, and never objects from another compiler under the same file name.
+ifeq ($(BR2_TOOLCHAIN_EXTERNAL_CUSTOM)$(BR2_TOOLCHAIN_EXTERNAL_DOWNLOAD)$(BR2_CCACHE),yyy)
+TOOLCHAIN_WRAPPER_ARGS += -DBR_CCACHE_HASH=\"$(shell sha256sum $(TOOLCHAIN_EXTERNAL_CUSTOM_DL_DIR)/$(TOOLCHAIN_EXTERNAL_CUSTOM_SOURCE) | cut -c1-64)\"
+endif

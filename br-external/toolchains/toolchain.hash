@@ -1,0 +1,7 @@
+# Published prebuilt toolchains (scripts/toolchain.sh publish), in
+# git@192.168.68.94:Gee/fpvOS_toolchains.git, one tag per tarball. A build
+# downloads only what is listed here, and checks it against the sum. Drop a
+# line when no board takes that tarball any more.
+sha256  7c25cdb19fe888f40f3f2369071e0c1fad9c4a1fdac77dfca534b2fcc9faf414  aarch64-glibc-4ae27a43f3ee.tar.gz
+sha256  f0424ea5aea6d71ee9d3a3d0c1489d9f7a44e09931842b5cafff3ffd6f5489ef  aarch64-musl-ec1d94a5002f.tar.gz
+sha256  1df6cde009bcba8f2e5569476662ca26e7e01665704ee2a60fb5fee4a2c7a80e  arm-musl-1fdeaf8b3ccb.tar.gz
