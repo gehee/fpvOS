@@ -472,8 +472,11 @@ static int usb_mode(const unsigned char *h, const char *name)
 }
 /* SET_LOCATION's payload: three NUL-terminated ASCII fields of 64, 64 and 8
  * bytes, each only of the characters its kind uses (so a file of them is
- * safe to read from a shell script). */
+ * safe to read from a shell script), then from the Companion's Sync time one
+ * byte of flags: LOCATION_FORCE, the pilot asked (an older Companion sends
+ * none). */
 #define LOCATION_LEN 136
+#define LOCATION_FORCE 0x01
 static const char *location_field(unsigned off, unsigned size, const char *allowed, unsigned min)
 {
 	const char *s = (const char *)payload + off;
@@ -484,16 +487,19 @@ static const char *location_field(unsigned off, unsigned size, const char *allow
 		if (payload[off + i]) return NULL;
 	return s;
 }
-/* SET_LOCATION (200), from the Flasher after a flash: where its computer is
- * (TZ a POSIX TZ string, ZONE its tzdata name, COUNTRY its ISO 3166 code;
- * ZONE and COUNTRY may be empty). A goggle's profile names the file it is kept
- * in, for kestrel-gnd, which takes the zone when none is set and removes the
- * file. The fields hold no quote or shell character, so a script may read it
- * with ".". Written only when it changes. */
-static int keep_location(const char *tz, const char *zone, const char *country)
+/* SET_LOCATION (200), from the Companion after a flash and from its Sync
+ * time: where its computer is (TZ a POSIX TZ string, ZONE its tzdata name,
+ * COUNTRY its ISO 3166 code; ZONE and COUNTRY may be empty), and FORCE='1'
+ * when the pilot asked. A goggle's profile names the file it is kept in, for
+ * kestrel-gnd, which takes the zone when none is set (or, forced, in place of
+ * the one set), at once if it is running, and removes the file. The fields
+ * hold no quote or shell character, so a script may read it with ".".
+ * Written only when it changes. */
+static int keep_location(const char *tz, const char *zone, const char *country, int force)
 {
 	char line[256], old[256] = {0}, tmp[512];
-	snprintf(line, sizeof(line), "TZ='%s'\nZONE='%s'\nCOUNTRY='%s'\n", tz, zone, country);
+	snprintf(line, sizeof(line), "TZ='%s'\nZONE='%s'\nCOUNTRY='%s'\n%s", tz, zone, country,
+		 force ? "FORCE='1'\n" : "");
 	FILE *f = fopen(location_file(), "r");
 	if (f) {
 		size_t got = fread(old, 1, sizeof(old) - 1, f);
@@ -529,12 +535,14 @@ static int set_location(const unsigned char *h, uint32_t n)
 	snprintf(zone_chars, sizeof(zone_chars), "%s+-_/", alnum);
 	if (!location_file() || !location_file()[0])
 		return ack(h, -1, "location not kept on this unit");
-	const char *tz = n == LOCATION_LEN ? location_field(0, 64, tz_chars, 4) : NULL;
+	const int flags = n == LOCATION_LEN + 1 ? payload[LOCATION_LEN] : 0;
+	const char *tz = (n == LOCATION_LEN || n == LOCATION_LEN + 1) && !(flags & ~LOCATION_FORCE)
+		? location_field(0, 64, tz_chars, 4) : NULL;
 	const char *zone = tz ? location_field(64, 64, zone_chars, 0) : NULL;
 	const char *country = zone ? location_field(128, 8, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 0) : NULL;
 	if (!country || (country[0] && strlen(country) != 2))
 		return ack(h, -1, "invalid location");
-	if (keep_location(tz, zone, country))
+	if (keep_location(tz, zone, country, flags & LOCATION_FORCE))
 		return ack(h, -1, "location not saved");
 	return ack(h, 0, "OK");
 }

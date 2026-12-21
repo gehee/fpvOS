@@ -322,6 +322,19 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         out = subprocess.run(['sh', '-c', '. "$1"; echo "$ZONE $COUNTRY"', 'sh', str(kept)],
                              capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(out, 'Europe/Paris FR')
+        # Sync time: one more byte, LOCATION_FORCE; the file says the pilot
+        # asked, and back without it once a flash sends the location again.
+        self.client.ack(200, location('EST5EDT,M3.2.0,M11.1.0', 'America/Toronto', 'CA') + b'\x01')
+        self.assertEqual(kept.read_text(),
+                         "TZ='EST5EDT,M3.2.0,M11.1.0'\nZONE='America/Toronto'\nCOUNTRY='CA'\nFORCE='1'\n")
+        self.client.ack(200, location('EST5EDT,M3.2.0,M11.1.0', 'America/Toronto', 'CA') + b'\x00')
+        self.assertEqual(kept.read_text(), "TZ='EST5EDT,M3.2.0,M11.1.0'\nZONE='America/Toronto'\nCOUNTRY='CA'\n")
+        for bad in (location('UTC0') + b'\x02', location('UTC0') + b'\x01\x00'):
+            with self.assertRaisesRegex(ValueError, 'invalid location'):
+                self.client.ack(200, bad)
+        out = subprocess.run(['sh', '-c', '. "$1"; echo "$ZONE ${FORCE:-0}"', 'sh', str(kept)],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out, 'America/Toronto 0')
 
     def test_config_carried_to_the_receiver_app(self):
         """GET_CONFIG (203) and SET_CONFIG (204), the Flasher's HUD page: the
