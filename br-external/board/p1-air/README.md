@@ -183,6 +183,7 @@ The sensor and camera drivers still remain initialized between recordings.
 `WB_RED` and `WB_BLUE` are initial Q8 gains and anchor the neutral-selection
 window. If insufficient neutral regions are available, the controller holds
 its last valid gains. Set `WB_MODE=fixed` to use the configured gains directly.
+The NT99235 camera (board M25007) is `fixed` at x1, as on stock.
 Automatic gain changes are bounded and rate limited; stale statistics cause
 the controller to fail and the recorder to report an error.
 

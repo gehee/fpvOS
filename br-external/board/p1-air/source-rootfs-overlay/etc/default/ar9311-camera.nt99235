@@ -13,10 +13,14 @@ TUNING=/lib/firmware/artosyn/nt99235-tuning-preview-fpv.bin
 # Q8 initial gains: x1. The P1 Air's NT99235 module comes out of the sensor
 # already balanced (a tester's unit, 2026-12-08: indoor statistics R/G 1.03,
 # B/G 1.01, and a natural picture at 256/256). The ISP's statistics are taken
-# before these gains, so the AWB starts from neutral and corrects from there.
+# before these gains.
 # (435/537, ml-kernel's VR04 replay, turned this module's picture green.)
 WB_RED=256
 WB_BLUE=256
+# And they stay there, as on stock: its tuning file for this sensor has the AWB
+# off (the word at 0xbbe98 is 0, 1 in the SC231AI's) and its ISP runs at x1.
+# Ours takes the scene's average for grey, which can tint a balanced picture.
+WB_MODE=fixed
 # Measured on the same unit: red objects in channel 0, blue in 3, the two
 # greens equal in 1 and 2.
 WB_STATS_ORDER=rggb

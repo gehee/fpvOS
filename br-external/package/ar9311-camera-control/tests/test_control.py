@@ -1,4 +1,5 @@
 """Private camera protocol validation and live AWB lock/resume with fake ISP I/O."""
+import contextlib
 from pathlib import Path
 import os
 import socket
@@ -64,6 +65,36 @@ FILE *__wrap_fopen(const char *p,const char *mode) {
         subprocess.run([str(self.root/'check')],check=True)
 
     def test_lock_resume_restore_and_reject(self):
+        with self.service() as (command, wb, close):
+            time.sleep(.3)
+            locked=command('SET -1')
+            self.assertEqual(locked[:2],['OK','-1'])
+            gains=tuple(map(int,locked[2:]))
+            packed=wb()
+            self.assertEqual(packed,gains[0]*65536+gains[1])
+            time.sleep(.4)
+            self.assertEqual(wb(),packed)
+            self.assertEqual(command('SET 5200')[0],'ERR')
+            self.assertEqual(wb(),packed)
+            self.assertEqual(command('SET -1 400 700'),['OK','-1','400','700'])
+            self.assertEqual(command('SET 0')[:2],['OK','0'])
+            time.sleep(.4)
+            self.assertNotEqual(wb(),400*65536+700)
+            self.assertEqual(close(),0)
+
+    def test_fixed_mode_holds_the_launcher_gains_in_auto(self):
+        with self.service(WB_MODE='fixed') as (command, wb, close):
+            self.assertEqual(command('SET 0'),['OK','0','313','807'])
+            time.sleep(.5)
+            self.assertEqual(wb(),313*65536+807)
+            # A preset still applies, and Auto after it is the launcher's again.
+            self.assertEqual(command('SET -1 400 700'),['OK','-1','400','700'])
+            self.assertEqual(command('SET 0'),['OK','0','313','807'])
+            self.assertEqual(wb(),313*65536+807)
+            self.assertEqual(close(),0)
+
+    @contextlib.contextmanager
+    def service(self, **extra):
         stats = bytearray(4+36*512+4096+4)
         for block in range(36):
             for cell in range(16):
@@ -84,27 +115,15 @@ FILE *__wrap_fopen(const char *p,const char *mode) {
         thread=threading.Thread(target=feed);thread.start()
         parent,child=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET)
         parent.settimeout(2)
-        env=dict(os.environ,TEST_STATS=str(self.root/'stats'),TEST_WB=str(self.root/'wb'))
+        env=dict(os.environ,TEST_STATS=str(self.root/'stats'),TEST_WB=str(self.root/'wb'),**extra)
         proc=subprocess.Popen([str(self.root/'awbd'),'grbg','313','807','--control-fd',str(child.fileno())],pass_fds=[child.fileno()],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         child.close()
         def command(value):
             parent.send(value.encode());return parent.recv(64).decode().split()
+        def close():
+            parent.close();return proc.wait(timeout=2)
         try:
-            time.sleep(.3)
-            locked=command('SET -1')
-            self.assertEqual(locked[:2],['OK','-1'])
-            gains=tuple(map(int,locked[2:]))
-            packed=int((self.root/'wb').read_text())
-            self.assertEqual(packed,gains[0]*65536+gains[1])
-            time.sleep(.4)
-            self.assertEqual(int((self.root/'wb').read_text()),packed)
-            self.assertEqual(command('SET 5200')[0],'ERR')
-            self.assertEqual(int((self.root/'wb').read_text()),packed)
-            self.assertEqual(command('SET -1 400 700'),['OK','-1','400','700'])
-            self.assertEqual(command('SET 0')[:2],['OK','0'])
-            time.sleep(.4)
-            self.assertNotEqual(int((self.root/'wb').read_text()),400*65536+700)
-            parent.close();self.assertEqual(proc.wait(timeout=2),0)
+            yield command,lambda:int((self.root/'wb').read_text()),close
         finally:
             parent.close();stop.set();thread.join()
             if proc.poll() is None:proc.terminate();proc.wait(timeout=2)
