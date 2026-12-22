@@ -463,7 +463,7 @@ class SharedReceiverScripts(unittest.TestCase):
 
     def test_boards_keep_their_own_usb_identity_and_stock_checks(self):
         def values(backend):
-            keys = ('USB_MANUFACTURER', 'USB_PRODUCT', 'USB_SERIAL', 'USB_DEVICE_MAC', 'USB_HOST_MAC', 'STOCK_PROCESSES', 'UNMOUNT_SDCARD')
+            keys = ('USB_MANUFACTURER', 'USB_PRODUCT', 'USB_SERIAL', 'USB_DEVICE_MAC', 'USB_HOST_MAC', 'STOCK_PROCESSES')
             out = [subprocess.run(['sh', '-euc', '. "$1"; eval "value=\\$$2"; printf %s "$value"', 'sh', str(backend/'bootstrap-ram.env'), key],
                                   capture_output=True, text=True, check=True).stdout for key in keys]
             return dict(zip(keys, out))
@@ -471,13 +471,36 @@ class SharedReceiverScripts(unittest.TestCase):
         self.assertEqual(sd, {'USB_MANUFACTURER': 'Skyzone', 'USB_PRODUCT': 'SteadyDigital - fpvOS [bootstrap]',
                               'USB_SERIAL': 'fpvos-steadydigital', 'USB_DEVICE_MAC': '02:93:11:00:02:01',
                               'USB_HOST_MAC': '02:93:11:00:02:02',
-                              'STOCK_PROCESSES': 'ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
-                              'UNMOUNT_SDCARD': '0'})
+                              'STOCK_PROCESSES': 'ar_lowdelay ota_upgrade auto_sync daemon servicemanager'})
         self.assertEqual(draco, {'USB_MANUFACTURER': 'HGLRC', 'USB_PRODUCT': 'Draco - fpvOS [bootstrap]',
                                  'USB_SERIAL': 'fpvos-draco', 'USB_DEVICE_MAC': '02:93:11:00:07:01',
                                  'USB_HOST_MAC': '02:93:11:00:07:02',
-                                 'STOCK_PROCESSES': 'arlink_fpv ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
-                                 'UNMOUNT_SDCARD': '1'})
+                                 'STOCK_PROCESSES': 'arlink_fpv ar_lowdelay ota_upgrade auto_sync daemon servicemanager'})
+
+    def test_stock_mounts_are_released_and_tmp_takes_a_whole_install(self):
+        """The part between the checks and the gadget, run with commands that
+        only say what they were given: a card stock mounted is let go of (a
+        busy one stops it), a mount stock does not have is passed over, and
+        /tmp grows, which failing stops nothing."""
+        body = (self.SD/'bootstrap-ram.sh').read_text()
+        part = body[body.index('if mountpoint -q /tmp/sdcard'):body.index('if [ ! -d /sys/kernel/config')]
+        def run(mounted, fails=''):
+            script = ('set -eu; mountpoint() { case " $MOUNTED " in *" $2 "*) ;; *) return 1 ;; esac; }; '
+                      'say() { echo "$*"; [ "$*" != "$FAILS" ]; }; umount() { say umount "$@"; }; mount() { say mount "$@"; }; sync() { :; }\n')
+            result = subprocess.run(['sh', '-c', script + part + 'echo reached\n'], capture_output=True, text=True,
+                                    env={'PATH': os.environ['PATH'], 'MOUNTED': mounted, 'FAILS': fails})
+            return result.returncode, result.stdout.splitlines()
+        grow = 'mount -t tmpfs -o remount,size=75% tmpfs /tmp'
+        flash = ['umount /tmp/usrlog', 'umount /factory', 'umount /usrdata']
+        self.assertEqual(run('/tmp/usrlog /factory /usrdata'), (0, [*flash, grow, 'reached']))
+        self.assertEqual(run('/tmp/sdcard /tmp/usrlog /factory /usrdata'), (0, ['umount /tmp/sdcard', *flash, grow, 'reached']))
+        self.assertEqual(run('/factory /usrdata'), (0, [*flash[1:], grow, 'reached']))
+        code, said = run('/tmp/sdcard /usrdata', 'umount /tmp/sdcard')
+        self.assertEqual((code, said[0], len(said)), (1, 'umount /tmp/sdcard', 2))
+        code, said = run('/usrdata', 'umount /usrdata')
+        self.assertNotEqual(code, 0); self.assertNotIn('reached', said)
+        code, said = run('/usrdata', grow)
+        self.assertEqual((code, said[-1]), (0, 'reached'))
 
     def test_script_without_a_values_file_is_packed_as_it_is(self):
         self.assertFalse((BACKEND/'bootstrap-ram.env').exists())
