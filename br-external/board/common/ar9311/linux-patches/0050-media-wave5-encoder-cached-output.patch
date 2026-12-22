@@ -1,0 +1,73 @@
+From: fpvOS contributors
+Subject: [PATCH] media: wave5: the encoder's output in cached memory
+
+A receiver's recording copies each coded picture out of the encoder's
+capture buffer, which is mapped uncached: 90 MB/s on a P1 Nano VRX, over half
+of the recorder's encoder thread. V4L2 has cached buffers for this
+(V4L2_MEMORY_FLAG_NON_COHERENT at REQBUFS), for a queue that allows cache
+hints: the encoder's capture queue now does. Nothing changes for a program
+that does not ask.
+
+videobuf2 would invalidate the whole buffer at each picture, 1 MB for ~40 KB,
+which costs about what the cached copy saves. The driver invalidates the
+bytes the VPU wrote instead, and tells videobuf2 to leave it.
+
+Only where the codec's pool is a CMA area ("reusable", the ground units):
+cached memory cannot come from a no-map pool, and the buffers would be taken
+from Linux's own memory, a megabyte in one piece.
+
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c	2026-12-21 21:27:33.887841264 -0500
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c	2026-12-21 21:27:57.603894014 -0500
+@@ -399,6 +399,24 @@
+ 	mutex_unlock(&inst->dev->irq_lock);
+ }
+ 
++/*
++ * Artosyn: a coded buffer in cached memory (V4L2_MEMORY_FLAG_NON_COHERENT, see
++ * wave5_vpu_enc_queue_init): only the bytes the VPU wrote are invalidated.
++ * vb2 would go over the whole buffer, 1 MB for a ~40 KB picture.
++ */
++static void wave5_vpu_enc_sync_coded(struct vb2_buffer *vb)
++{
++	struct vb2_queue *q = vb->vb2_queue;
++	unsigned long bytes = min(vb2_get_plane_payload(vb, 0), vb2_plane_size(vb, 0));
++
++	if (!q->non_coherent_mem)
++		return;
++	vb->skip_cache_sync_on_finish = 1;
++	if (bytes)
++		dma_sync_single_for_cpu(q->dev, vb2_dma_contig_plane_dma_addr(vb, 0),
++					bytes, DMA_FROM_DEVICE);
++}
++
+ static void wave5_vpu_enc_finish_encode(struct vpu_instance *inst)
+ {
+ 	struct v4l2_m2m_ctx *m2m_ctx = inst->v4l2_fh.m2m_ctx;
+@@ -524,6 +542,7 @@
+ 		}
+ 
+ 		vb2_set_plane_payload(&dst_buf->vb2_buf, 0, enc_output_info.bitstream_size);
++		wave5_vpu_enc_sync_coded(&dst_buf->vb2_buf);
+ 
+ 		dst_buf->vb2_buf.timestamp = inst->timestamp;
+ 		dst_buf->field = V4L2_FIELD_NONE;
+@@ -2035,7 +2054,18 @@
+ 
+ static int wave5_vpu_enc_queue_init(void *priv, struct vb2_queue *src_vq, struct vb2_queue *dst_vq)
+ {
+-	return wave5_vpu_queue_init(priv, src_vq, dst_vq, &wave5_vpu_enc_vb2_ops);
++	int ret = wave5_vpu_queue_init(priv, src_vq, dst_vq, &wave5_vpu_enc_vb2_ops);
++
++	/*
++	 * Artosyn: the coded buffers may be asked for in cached memory. Only
++	 * where the codec's pool is a CMA area: from a no-map pool there is no
++	 * cached memory, and they would come from Linux's own instead.
++	 */
++#ifdef CONFIG_DMA_CMA
++	if (!ret && dst_vq->dev->cma_area)
++		dst_vq->allow_cache_hints = 1;
++#endif
++	return ret;
+ }
+ 
+ static const struct vpu_instance_ops wave5_vpu_enc_inst_ops = {
