@@ -24,7 +24,9 @@
 		compatible = "adc-keys";
 		io-channels = <&adc 0>;
 		io-channel-names = "buttons";
-		poll-interval = <10>;
+		/* Each poll reads the ADC 20 times over, by the CPU: 25 a second is
+		 * quick enough for a finger. */
+		poll-interval = <40>;
 		keyup-threshold-microvolt = <0>;
 		button-bind { label = "bind"; linux,code = <KEY_CONNECT>; press-threshold-microvolt = <200000>; };
 		button-back { label = "back"; linux,code = <KEY_BACK>; press-threshold-microvolt = <400000>; };
