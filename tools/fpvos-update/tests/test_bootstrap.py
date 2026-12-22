@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -441,6 +442,46 @@ class SharedReceiverScripts(unittest.TestCase):
                 self.assertTrue((self.DRACO/name).is_symlink())
                 self.assertEqual(os.readlink(self.DRACO/name), '../skyzone-steadydigital/'+name)
                 self.assertTrue((self.SD/name).is_file() and not (self.SD/name).is_symlink())
+
+    def test_launcher_runs_a_packed_installer_from_ram_and_a_plain_one_as_before(self):
+        """Run as stock's clean mode does: sourced by start_clean_system.sh,
+        the flag consumed. /usrdata, /tmp and /proc's check are the fixture's."""
+        for packed in (True, False):
+            with self.subTest(packed=packed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve(); usrdata = root/'usrdata'; ram = root/'tmp'
+                usrdata.mkdir(); ram.mkdir(); (root/'etc/init.d').mkdir(parents=True)
+                installer = b'#!/bin/sh\necho "$0 $* hook=${FPVOS_BOOTSTRAP_HOOK:-} cwd=$(pwd)"\n'
+                if packed:
+                    (usrdata/'fpvos-update.xz').write_bytes(lzma.compress(installer, check=lzma.CHECK_CRC32))
+                else:
+                    (usrdata/'fpvos-update').write_bytes(installer)
+                script = (self.SD/'bootstrap.sh').read_text().replace('/tmp/', f'{ram}/').replace(' /usrdata/', f' {usrdata}/').replace('=/usrdata/', f'={usrdata}/')
+                (usrdata/'fpvos-bootstrap.sh').write_text(script)
+                clean = root/'etc/init.d/start_clean_system.sh'
+                clean.write_text(f'upgrade_mode=web\nflagfile={usrdata}/sirius-clean-system-flag\n. {usrdata}/fpvos-bootstrap.sh\n')
+                result = subprocess.run(['/bin/sh', str(clean)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if packed:
+                    work, = ram.iterdir()
+                    self.assertRegex(work.name, r'^fpvos-bootstrap\.\w{6}$')
+                    self.assertEqual(work.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(result.stdout, f'{work}/fpvos-update bootstrap --ram {work} update hook= cwd={work}\n')
+                    self.assertEqual(list(usrdata.iterdir()), [], 'nothing left on /usrdata')
+                else:
+                    self.assertTrue(result.stdout.startswith(f'{usrdata}/fpvos-update bootstrap hook=stock-clean'), result.stdout)
+                    self.assertEqual(list(ram.iterdir()), [])
+        # a file cut short is not run, and stock's flag is gone already
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); (root/'etc/init.d').mkdir(parents=True); (root/'tmp').mkdir()
+            (root/'fpvos-update.xz').write_bytes(lzma.compress(b'#!/bin/sh\necho RAN\n' * 50, check=lzma.CHECK_CRC32)[:-20])
+            (root/'boot.sh').write_text((self.SD/'bootstrap.sh').read_text().replace('/tmp/', f'{root}/tmp/').replace(' /usrdata/', f' {root}/').replace('=/usrdata/', f'={root}/'))
+            clean = root/'etc/init.d/start_clean_system.sh'
+            clean.write_text(f'upgrade_mode=web\nflagfile={root}/sirius-clean-system-flag\n. {root}/boot.sh\n')
+            result = subprocess.run(['/bin/sh', str(clean)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('RAN', result.stdout)
+            self.assertEqual(len(list((root/'tmp').iterdir())), 1, 'it did get to unpacking')
+            self.assertTrue((root/'fpvos-update.xz').exists(), 'left for the next try to remove')
 
     def test_packed_script_has_each_boards_values_under_its_first_line(self):
         body = (self.SD/'bootstrap-ram.sh').read_text()
