@@ -522,6 +522,32 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         self.assertEqual(self.client.verify(path)['state'], 2)
         self.assertEqual((self.dir / 'calls').read_text(), 'clean\nclean\nclean\nverify\n')
 
+    def test_a_recovery_on_another_units_flash_says_whose_it_is(self):
+        """The recovery loaded for one receiver on another (the Flasher was
+        told the wrong unit): the flash check's own line is what the unit
+        reports from its first answer on, and nothing can be sent to it."""
+        reason = "wrong unit: flash is a SteadyDigital's, not a Draco's"
+        args = self.process.args
+        self.process.terminate(); self.process.wait(timeout=3)
+        (self.bin / 'clean-boot').touch()
+        helper = self.dir / 'helper'
+        # as the backend's preflight writes it: the reason first, its usual line after
+        helper.write_text(f'#!/bin/sh\necho "$1" >> "{self.dir / "calls"}"\n'
+                          f'echo "{reason}" >&2\necho "Unrecognized Draco partition layout/selection" >&2\nexit 1\n')
+        self.process = subprocess.Popen(args)
+        info = self.client.info()
+        self.assertEqual(info['detail'], reason)
+        status = self.client.exchange(0x76)
+        self.assertEqual(struct.unpack_from('<Ii', status), (0, -1))
+        self.assertEqual(status[8:].split(b'\0', 1)[0].decode(), reason)
+        for command, payload in ((0x72, b''), (0x73, bytes(328)), (0x74, b'payload'), (0x75, b'')):
+            with self.assertRaisesRegex(ValueError, 'clean mode'):
+                self.client.ack(command, payload)
+        with self.assertRaisesRegex(ValueError, 'wrong unit: flash is a SteadyDigital'):
+            self.client.clean()
+        self.assertEqual(self.client.info()['detail'], reason)
+        self.assertFalse((self.dir / 'stage/package.fwu').exists())
+
     def test_failed_restore_status_is_not_overridden_by_clean_boot(self):
         args = self.process.args
         self.process.terminate(); self.process.wait(timeout=3)

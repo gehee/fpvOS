@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -442,6 +443,46 @@ class SharedReceiverScripts(unittest.TestCase):
                 self.assertEqual(os.readlink(self.DRACO/name), '../skyzone-steadydigital/'+name)
                 self.assertTrue((self.SD/name).is_file() and not (self.SD/name).is_symlink())
 
+    def test_launcher_runs_a_packed_installer_from_ram_and_a_plain_one_as_before(self):
+        """Run as stock's clean mode does: sourced by start_clean_system.sh,
+        the flag consumed. /usrdata, /tmp and /proc's check are the fixture's."""
+        for packed in (True, False):
+            with self.subTest(packed=packed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve(); usrdata = root/'usrdata'; ram = root/'tmp'
+                usrdata.mkdir(); ram.mkdir(); (root/'etc/init.d').mkdir(parents=True)
+                installer = b'#!/bin/sh\necho "$0 $* hook=${FPVOS_BOOTSTRAP_HOOK:-} cwd=$(pwd)"\n'
+                if packed:
+                    (usrdata/'fpvos-update.xz').write_bytes(lzma.compress(installer, check=lzma.CHECK_CRC32))
+                else:
+                    (usrdata/'fpvos-update').write_bytes(installer)
+                script = (self.SD/'bootstrap.sh').read_text().replace('/tmp/', f'{ram}/').replace(' /usrdata/', f' {usrdata}/').replace('=/usrdata/', f'={usrdata}/')
+                (usrdata/'fpvos-bootstrap.sh').write_text(script)
+                clean = root/'etc/init.d/start_clean_system.sh'
+                clean.write_text(f'upgrade_mode=web\nflagfile={usrdata}/sirius-clean-system-flag\n. {usrdata}/fpvos-bootstrap.sh\n')
+                result = subprocess.run(['/bin/sh', str(clean)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if packed:
+                    work, = ram.iterdir()
+                    self.assertRegex(work.name, r'^fpvos-bootstrap\.\w{6}$')
+                    self.assertEqual(work.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(result.stdout, f'{work}/fpvos-update bootstrap --ram {work} update hook= cwd={work}\n')
+                    self.assertEqual(list(usrdata.iterdir()), [], 'nothing left on /usrdata')
+                else:
+                    self.assertTrue(result.stdout.startswith(f'{usrdata}/fpvos-update bootstrap hook=stock-clean'), result.stdout)
+                    self.assertEqual(list(ram.iterdir()), [])
+        # a file cut short is not run, and stock's flag is gone already
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); (root/'etc/init.d').mkdir(parents=True); (root/'tmp').mkdir()
+            (root/'fpvos-update.xz').write_bytes(lzma.compress(b'#!/bin/sh\necho RAN\n' * 50, check=lzma.CHECK_CRC32)[:-20])
+            (root/'boot.sh').write_text((self.SD/'bootstrap.sh').read_text().replace('/tmp/', f'{root}/tmp/').replace(' /usrdata/', f' {root}/').replace('=/usrdata/', f'={root}/'))
+            clean = root/'etc/init.d/start_clean_system.sh'
+            clean.write_text(f'upgrade_mode=web\nflagfile={root}/sirius-clean-system-flag\n. {root}/boot.sh\n')
+            result = subprocess.run(['/bin/sh', str(clean)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('RAN', result.stdout)
+            self.assertEqual(len(list((root/'tmp').iterdir())), 1, 'it did get to unpacking')
+            self.assertTrue((root/'fpvos-update.xz').exists(), 'left for the next try to remove')
+
     def test_packed_script_has_each_boards_values_under_its_first_line(self):
         body = (self.SD/'bootstrap-ram.sh').read_text()
         used = set(re.findall(r'\$\{?([A-Z][A-Z0-9_]*)', body))
@@ -463,7 +504,7 @@ class SharedReceiverScripts(unittest.TestCase):
 
     def test_boards_keep_their_own_usb_identity_and_stock_checks(self):
         def values(backend):
-            keys = ('USB_MANUFACTURER', 'USB_PRODUCT', 'USB_SERIAL', 'USB_DEVICE_MAC', 'USB_HOST_MAC', 'STOCK_PROCESSES', 'UNMOUNT_SDCARD')
+            keys = ('USB_MANUFACTURER', 'USB_PRODUCT', 'USB_SERIAL', 'USB_DEVICE_MAC', 'USB_HOST_MAC', 'STOCK_PROCESSES')
             out = [subprocess.run(['sh', '-euc', '. "$1"; eval "value=\\$$2"; printf %s "$value"', 'sh', str(backend/'bootstrap-ram.env'), key],
                                   capture_output=True, text=True, check=True).stdout for key in keys]
             return dict(zip(keys, out))
@@ -471,13 +512,36 @@ class SharedReceiverScripts(unittest.TestCase):
         self.assertEqual(sd, {'USB_MANUFACTURER': 'Skyzone', 'USB_PRODUCT': 'SteadyDigital - fpvOS [bootstrap]',
                               'USB_SERIAL': 'fpvos-steadydigital', 'USB_DEVICE_MAC': '02:93:11:00:02:01',
                               'USB_HOST_MAC': '02:93:11:00:02:02',
-                              'STOCK_PROCESSES': 'ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
-                              'UNMOUNT_SDCARD': '0'})
+                              'STOCK_PROCESSES': 'ar_lowdelay ota_upgrade auto_sync daemon servicemanager'})
         self.assertEqual(draco, {'USB_MANUFACTURER': 'HGLRC', 'USB_PRODUCT': 'Draco - fpvOS [bootstrap]',
                                  'USB_SERIAL': 'fpvos-draco', 'USB_DEVICE_MAC': '02:93:11:00:07:01',
                                  'USB_HOST_MAC': '02:93:11:00:07:02',
-                                 'STOCK_PROCESSES': 'arlink_fpv ar_lowdelay ota_upgrade auto_sync daemon servicemanager',
-                                 'UNMOUNT_SDCARD': '1'})
+                                 'STOCK_PROCESSES': 'arlink_fpv ar_lowdelay ota_upgrade auto_sync daemon servicemanager'})
+
+    def test_stock_mounts_are_released_and_tmp_takes_a_whole_install(self):
+        """The part between the checks and the gadget, run with commands that
+        only say what they were given: a card stock mounted is let go of (a
+        busy one stops it), a mount stock does not have is passed over, and
+        /tmp grows, which failing stops nothing."""
+        body = (self.SD/'bootstrap-ram.sh').read_text()
+        part = body[body.index('if mountpoint -q /tmp/sdcard'):body.index('if [ ! -d /sys/kernel/config')]
+        def run(mounted, fails=''):
+            script = ('set -eu; mountpoint() { case " $MOUNTED " in *" $2 "*) ;; *) return 1 ;; esac; }; '
+                      'say() { echo "$*"; [ "$*" != "$FAILS" ]; }; umount() { say umount "$@"; }; mount() { say mount "$@"; }; sync() { :; }\n')
+            result = subprocess.run(['sh', '-c', script + part + 'echo reached\n'], capture_output=True, text=True,
+                                    env={'PATH': os.environ['PATH'], 'MOUNTED': mounted, 'FAILS': fails})
+            return result.returncode, result.stdout.splitlines()
+        grow = 'mount -t tmpfs -o remount,size=75% tmpfs /tmp'
+        flash = ['umount /tmp/usrlog', 'umount /factory', 'umount /usrdata']
+        self.assertEqual(run('/tmp/usrlog /factory /usrdata'), (0, [*flash, grow, 'reached']))
+        self.assertEqual(run('/tmp/sdcard /tmp/usrlog /factory /usrdata'), (0, ['umount /tmp/sdcard', *flash, grow, 'reached']))
+        self.assertEqual(run('/factory /usrdata'), (0, [*flash[1:], grow, 'reached']))
+        code, said = run('/tmp/sdcard /usrdata', 'umount /tmp/sdcard')
+        self.assertEqual((code, said[0], len(said)), (1, 'umount /tmp/sdcard', 2))
+        code, said = run('/usrdata', 'umount /usrdata')
+        self.assertNotEqual(code, 0); self.assertNotIn('reached', said)
+        code, said = run('/usrdata', grow)
+        self.assertEqual((code, said[-1]), (0, 'reached'))
 
     def test_script_without_a_values_file_is_packed_as_it_is(self):
         self.assertFalse((BACKEND/'bootstrap-ram.env').exists())

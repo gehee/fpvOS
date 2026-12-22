@@ -118,7 +118,9 @@ older test packages reject Draco's measured GPT or silently fail preflight.
 3. Copy the updater to `/usrdata/fpvos-update` and the build's
    `output/draco/images/fpvos-draco-bootstrap.sh` to
    `/usrdata/fpvos-bootstrap.sh`, both mode 0700. Confirm there is no
-   existing `/usrdata/sirius-clean-system-flag`.
+   existing `/usrdata/sirius-clean-system-flag`. With little room on `/usrdata`,
+   copy `output/draco/images/fpvos-update-draco.xz` to
+   `/usrdata/fpvos-update.xz` instead: the launcher unpacks it in RAM.
 4. Write `web:/usrdata/fpvos-bootstrap.sh` followed by a newline to that flag,
    sync, and reboot. Stock consumes the flag and starts the temporary updater
    with USB serial identity `fpvos-draco`. The bootstrap normally unmounts

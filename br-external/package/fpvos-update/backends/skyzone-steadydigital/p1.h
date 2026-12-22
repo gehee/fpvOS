@@ -14,6 +14,11 @@
 #ifndef SD_LABEL
 #define SD_LABEL "SteadyDigital"
 #endif
+/* Why a unit that is another receiver's is refused (layout.h, sd_other_unit),
+ * with that unit's label. The helper's first line on stderr is the reason the
+ * receiver sends (59 characters at most), and the Flasher reads "wrong unit: "
+ * and the name after "flash is a ". */
+#define SD_WRONG_UNIT "wrong unit: flash is a %s's, not a " SD_LABEL "'s\n"
 #ifndef SD_REQUIRE_EMPTY_GPT1
 #define SD_REQUIRE_EMPTY_GPT1 0
 #endif

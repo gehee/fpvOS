@@ -65,3 +65,14 @@ CONFIG_USB_CONFIGFS_NCM=y
 # back in the time of a boot.
 CONFIG_PANIC_ON_OOPS=y
 CONFIG_PANIC_TIMEOUT=5
+
+# The timer tick: 1000 a second (stock: 300). A thread that becomes runnable
+# behind another of the same class waits until a tick ends the other's slice:
+# steps of 3.3 ms at 300 Hz, 1 ms at 1000 Hz. A receiver that draws fields as
+# they come has to leave room for that wait. Measured on a VRX Pro with a
+# low-delay analog receiver: margin 8.9 ms at 300 Hz, 6.2 ms at 1000 Hz
+# (3.3 ms with the radio's USB interrupt on core 2). kestrel-gnd's analog
+# display (whole fields, Refresh Sync FOLLOW) measured the same at both rates:
+# about 1.5 ms from a field to its refresh.
+# CONFIG_HZ_300 is not set
+CONFIG_HZ_1000=y

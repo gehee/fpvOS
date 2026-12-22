@@ -168,6 +168,115 @@ class DracoLayoutTests(unittest.TestCase):
             g = self.record(); g[offset] ^= 1
             self.assertEqual(self.lib.valid(ctypes.create_string_buffer(bytes(g))), 0)
 
+class WrongUnitTests(unittest.TestCase):
+    """The SteadyDigital and the Draco look the same on USB and in the
+    bootloader: a recovery loaded for one of them on the other must name whose
+    flash it found (layout.h sd_other_unit, p1.h SD_WRONG_UNIT), in the one
+    line the receiver passes on as its reason."""
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.d = Path(cls.tmp.name)
+        cls.libs = {}
+        for board, config in (('draco', '#include "config.h"\n'), ('skyzone-steadydigital', '')):
+            source = cls.d / (board + '.c')
+            source.write_text(config + '#include <stdio.h>\n#include "p1.h"\n'
+                              'int valid(unsigned char *p) { return sd_layout(p, 0); }\n'
+                              'const char *other(unsigned char *p) { return sd_other_unit(p); }\n'
+                              'int reason(const char *unit, char *out, size_t n) { return snprintf(out, n, SD_WRONG_UNIT, unit); }\n')
+            subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+                            '-I'+str(PKG/'src'), '-I'+str(PKG/'backends'/board),
+                            '-I'+str(PKG/'backends/skyzone-steadydigital'), str(source),
+                            '-o', str(cls.d/(board+'.so'))], check=True)
+            lib = ctypes.CDLL(str(cls.d/(board+'.so')))
+            lib.valid.argtypes = [ctypes.c_void_p]
+            lib.other.argtypes = [ctypes.c_void_p]
+            lib.other.restype = ctypes.c_char_p
+            lib.reason.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+            cls.libs[board] = lib
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @staticmethod
+    def record(board):
+        from test_steadydigital import sd_record
+        g = bytearray(sd_record()) + bytearray(0x800)   # 0x5000: what either build reads
+        if board == 'draco':
+            struct.pack_into('<Q', g, 512+32, 0x3f7ff)
+            struct.pack_into('<Q', g, 512+48, 0x3f7de)
+            DracoLayoutTests.header_crc(g)
+        return g
+
+    def other(self, build, g):
+        return self.libs[build].other(ctypes.create_string_buffer(bytes(g)))
+
+    def test_each_build_names_the_other_units_flash_and_not_its_own(self):
+        for build, own, foreign, label in (('draco', 'draco', 'skyzone-steadydigital', b'SteadyDigital'),
+                                           ('skyzone-steadydigital', 'skyzone-steadydigital', 'draco', b'Draco')):
+            with self.subTest(build):
+                lib = self.libs[build]
+                mine = self.record(own)
+                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(mine))), 1)
+                self.assertIsNone(self.other(build, mine))
+                theirs = self.record(foreign)
+                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(theirs))), 0)
+                self.assertEqual(self.other(build, theirs), label)
+                # whichever bank the other unit boots
+                for attr in (0, 1 << 47):
+                    flipped = bytearray(theirs)
+                    for i in range(128):
+                        e = 1024 + 128*i
+                        if any(flipped[e:e+128]): struct.pack_into('<Q', flipped, e+48, attr)
+                    self.assertEqual(self.other(build, flipped), label)
+
+    def test_only_a_real_header_of_a_known_unit_is_named(self):
+        for build in self.libs:
+            for foreign in ('draco', 'skyzone-steadydigital'):
+                with self.subTest(build=build, flash=foreign):
+                    damaged = self.record(foreign); damaged[512+32] ^= 1          # CRC no longer holds
+                    self.assertIsNone(self.other(build, damaged))
+                    unknown = self.record(foreign)
+                    struct.pack_into('<Q', unknown, 512+32, 0x7ffff); struct.pack_into('<Q', unknown, 512+48, 0x7ffde)
+                    DracoLayoutTests.header_crc(unknown)
+                    self.assertIsNone(self.other(build, unknown))
+                    mixed = self.record(foreign)                                  # one unit's backup, another's end
+                    struct.pack_into('<Q', mixed, 512+48, 0x3f7de if foreign != 'draco' else 0x3ffde)
+                    DracoLayoutTests.header_crc(mixed)
+                    self.assertIsNone(self.other(build, mixed))
+                    self.assertIsNone(self.other(build, bytearray(0x5000)))        # nothing there
+                    self.assertIsNone(self.other(build, bytearray(b'\xff' * 0x5000)))   # erased
+
+    def test_own_table_with_another_fault_is_not_called_another_unit(self):
+        for build in self.libs:
+            with self.subTest(build):
+                g = self.record(build); g[1024+6*128+32] ^= 1    # an entry moved: the entries CRC fails
+                self.assertEqual(self.libs[build].valid(ctypes.create_string_buffer(bytes(g))), 0)
+                self.assertIsNone(self.other(build, g))
+
+    def test_the_reason_fits_the_receivers_reply_and_reads_as_the_flasher_expects(self):
+        expected = {'draco': b"wrong unit: flash is a SteadyDigital's, not a Draco's\n",
+                    'skyzone-steadydigital': b"wrong unit: flash is a Draco's, not a SteadyDigital's\n"}
+        for build, lib in self.libs.items():
+            with self.subTest(build):
+                label = b'SteadyDigital' if build == 'draco' else b'Draco'
+                out = ctypes.create_string_buffer(128)
+                lib.reason(label, out, 128)
+                self.assertEqual(out.value, expected[build])
+                # receiver.c keeps 59 characters of the helper's first line (helper_reason[60])
+                self.assertLessEqual(len(out.value.rstrip(b'\n')), 59)
+        reason = (PKG/'src/receiver.c').read_text()
+        self.assertIn('static char helper_reason[60];', reason)
+
+    def test_the_gpt_read_says_so_before_this_boards_own_checks(self):
+        source = (PKG/'backends/skyzone-steadydigital/storage.c').read_text()
+        body = source.split('int p1_gpt_read(', 1)[1].split('\n}\n', 1)[0]
+        self.assertLess(body.index('sd_other_unit(gpt)'), body.index('SD_REQUIRE_EMPTY_GPT1'))
+        self.assertLess(body.index('sd_other_unit(gpt)'), body.index('sd_layout(gpt,NULL)'))
+        self.assertIn('fprintf(stderr,SD_WRONG_UNIT,other); return -1;', body)
+
+
 class DracoFlashTests(unittest.TestCase):
     """Exercise real shared NAND code with Draco's extra GPT page."""
     @classmethod

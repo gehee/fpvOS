@@ -62,7 +62,17 @@ endef
 define FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS
 	$(INSTALL) -D -m 0755 $(FPVOS_UPDATE_SITE)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.sh \
 		$(BINARIES_DIR)/fpvos-$(FPVOS_UPDATE_BOARD)-bootstrap.sh
+	$(FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS)
 endef
+# The boards whose launcher also takes the installer packed (it unpacks it in
+# RAM). As stock's busybox 1.25 reads it: CRC32, and a dictionary that small
+# since xz -d takes that much memory.
+ifneq ($(filter skyzone-steadydigital draco,$(FPVOS_UPDATE_BOARD)),)
+define FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS
+	xz -c --check=crc32 --lzma2=preset=9e,dict=2MiB $(@D)/fpvos-update \
+		> $(BINARIES_DIR)/fpvos-update-$(FPVOS_UPDATE_BOARD).xz
+endef
+endif
 
 define FPVOS_UPDATE_BUILD_CMDS
 	python3 $(@D)/generate-profile.py $(FPVOS_UPDATE_PROFILE) $(@D)/profile.c
