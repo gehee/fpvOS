@@ -81,6 +81,7 @@
 	cpu-release-addr = <0 0x00100000>;
 };
 &uart0 { status = "okay"; };
+&scaler { status = "okay"; };
 
 /* Stock goggles use the same SPI GRB status chain as the P1 VRX. */
 &spi1 {

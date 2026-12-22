@@ -1,0 +1,11 @@
+config BR2_PACKAGE_AR9311_SCALER
+	bool "AR9311 scaler (V4L2 memory-to-memory)"
+	depends on BR2_FPVOS_SOC_AR9311
+	depends on BR2_LINUX_KERNEL
+	help
+	  The AR9311's scaler as a V4L2 memory-to-memory device: grey,
+	  NV12/NV21, NV16/NV61, I420/YV12, YUV422P, NV12M/NV21M,
+	  YUV420M/YVU420M, RGB24/BGR24 and 32-bit RGB, up to 4096x4096,
+	  with an optional source crop and a multi-tap or bilinear filter.
+	  Needs the kernel's V4L2 mem2mem and videobuf2-dma-contig, and the
+	  artosyn,ar9311-scaler node enabled in the board's device tree.
