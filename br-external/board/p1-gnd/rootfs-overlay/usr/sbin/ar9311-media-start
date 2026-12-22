@@ -14,7 +14,9 @@ if [ "${actual%% *}" != "$expected" ]; then
     exit 1
 fi
 modprobe wave5
-# The scaler is optional; a failure must not prevent live reception.
+# The scaler is optional; a failure must not prevent live reception. It loads
+# after wave5, never before: kestrel-gnd opens the decoder as /dev/video0, and
+# both drivers change the media CRG's power-domain word without a shared lock.
 if ! modprobe ar9311_scaler; then
     echo "Media: scaler unavailable" >&2
 fi

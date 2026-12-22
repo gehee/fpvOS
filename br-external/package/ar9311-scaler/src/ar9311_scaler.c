@@ -151,6 +151,9 @@ struct sc_dev {
 	spinlock_t lock;		/* the running job */
 	struct sc_ctx *curr;
 	unsigned int job;
+	/* The running frame's rectangles, taken under lock when it starts, so a
+	 * selection set meanwhile cannot change them between its planes. */
+	struct v4l2_rect crop, compose;
 	struct delayed_work timeout;
 	u32 *lut;
 	dma_addr_t lut_dma;
@@ -248,11 +251,11 @@ static void sc_start_job(struct sc_dev *sc, struct sc_ctx *ctx, unsigned int j)
 	struct vb2_v4l2_buffer *dst = v4l2_m2m_next_dst_buf(ctx->fh.m2m_ctx);
 	const struct sc_plane *p = &ctx->src.fmt->plane[j];
 	u32 sw = ctx->src.width / p->hdiv, sh = ctx->src.height / p->vdiv;
-	u32 cx = ctx->crop.left / p->hdiv, cy = ctx->crop.top / p->vdiv;
-	u32 cw = ctx->crop.width / p->hdiv, chh = ctx->crop.height / p->vdiv;
-	u32 dw = ctx->compose.width / p->hdiv, dh = ctx->compose.height / p->vdiv;
-	u32 dst_off = (ctx->compose.top / p->vdiv) * ctx->dst.bpl[j] +
-		      (ctx->compose.left / p->hdiv) * p->channels;
+	u32 cx = sc->crop.left / p->hdiv, cy = sc->crop.top / p->vdiv;
+	u32 cw = sc->crop.width / p->hdiv, chh = sc->crop.height / p->vdiv;
+	u32 dw = sc->compose.width / p->hdiv, dh = sc->compose.height / p->vdiv;
+	u32 dst_off = (sc->compose.top / p->vdiv) * ctx->dst.bpl[j] +
+		      (sc->compose.left / p->hdiv) * p->channels;
 	u32 burst = 8 / p->channels;
 
 	if (cw >= dw && (chh * 100 / dh) * p->channels <= 0xc7f)
@@ -302,6 +305,8 @@ static void sc_device_run(void *priv)
 	spin_lock_irqsave(&sc->lock, flags);
 	sc->curr = ctx;
 	sc->job = 0;
+	sc->crop = ctx->crop;
+	sc->compose = ctx->compose;
 	/* Re-armed per frame, so an earlier frame's timer cannot cut this one short. */
 	mod_delayed_work(system_wq, &sc->timeout, msecs_to_jiffies(SC_TIMEOUT_MS));
 	sc_start_job(sc, ctx, 0);
@@ -498,10 +503,19 @@ static int sc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 
 	if (vb2_is_busy(vq))
 		return -EBUSY;
-	sc_try(ctx, f->type, &f->fmt.pix_mp, frame);
 	if (V4L2_TYPE_IS_OUTPUT(f->type)) {
 		struct vb2_queue *cq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
+		struct sc_frame tmp;
 
+		/* Each job takes its pixel size and plane count from the source and
+		 * its strides and planes from the destination: once the destination
+		 * has buffers, its format is fixed, and so is the source's. */
+		if (vb2_is_busy(cq)) {
+			sc_try(ctx, f->type, &f->fmt.pix_mp, &tmp);
+			if (tmp.fmt != ctx->dst.fmt)
+				return -EBUSY;
+		}
+		sc_try(ctx, f->type, &f->fmt.pix_mp, frame);
 		ctx->crop = (struct v4l2_rect){ 0, 0, frame->width, frame->height };
 		/* The destination follows the source's format, at its own size. */
 		if (!vb2_is_busy(cq)) {
@@ -515,6 +529,7 @@ static int sc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 			ctx->compose = (struct v4l2_rect){ 0, 0, ctx->dst.width, ctx->dst.height };
 		}
 	} else {
+		sc_try(ctx, f->type, &f->fmt.pix_mp, frame);
 		ctx->compose = (struct v4l2_rect){ 0, 0, frame->width, frame->height };
 	}
 	return 0;
@@ -575,10 +590,14 @@ static void sc_fit_rect(const struct sc_frame *f, struct v4l2_rect *r, u32 xalig
 static int sc_s_selection(struct file *file, void *priv, struct v4l2_selection *s)
 {
 	struct sc_ctx *ctx = file_to_ctx(file);
+	unsigned long flags;
 
+	/* Set under the job lock: a frame starting copies both at once. */
 	if (V4L2_TYPE_IS_OUTPUT(s->type) && s->target == V4L2_SEL_TGT_CROP) {
 		sc_fit_rect(&ctx->src, &s->r, 1);
+		spin_lock_irqsave(&ctx->sc->lock, flags);
 		ctx->crop = s->r;
+		spin_unlock_irqrestore(&ctx->sc->lock, flags);
 		return 0;
 	}
 	if (!V4L2_TYPE_IS_OUTPUT(s->type) && s->target == V4L2_SEL_TGT_COMPOSE) {
@@ -589,7 +608,9 @@ static int sc_s_selection(struct file *file, void *priv, struct v4l2_selection *
 		for (j = 0; j < fmt->jobs; j++)
 			xalign = max_t(u32, xalign, 16 * fmt->plane[j].hdiv / gcd(16, fmt->plane[j].channels));
 		sc_fit_rect(&ctx->dst, &s->r, xalign);
+		spin_lock_irqsave(&ctx->sc->lock, flags);
 		ctx->compose = s->r;
+		spin_unlock_irqrestore(&ctx->sc->lock, flags);
 		return 0;
 	}
 	return -EINVAL;
@@ -916,11 +937,13 @@ static void sc_remove(struct platform_device *pdev)
 {
 	struct sc_dev *sc = platform_get_drvdata(pdev);
 
+	/* Nothing runs once the node is gone: the interrupt and the timer
+	 * stopped before the queues they finish into are released. */
 	video_unregister_device(sc->vfd);
-	v4l2_m2m_release(sc->m2m);
-	v4l2_device_unregister(&sc->v4l2_dev);
 	sc_write(sc, SC_IRQ_EN, 0);
 	cancel_delayed_work_sync(&sc->timeout);
+	v4l2_m2m_release(sc->m2m);
+	v4l2_device_unregister(&sc->v4l2_dev);
 }
 
 static const struct of_device_id sc_match[] = {
