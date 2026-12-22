@@ -1,0 +1,321 @@
+From: fpvOS developers
+Subject: [PATCH] media: nt99235: mirror and flip, and the crop that follows them
+
+The goggle's Rotate did nothing on a P1 Air with the NT99235 camera
+(board M25007): kestrel-air turns the picture with the sensor driver's
+V4L2_CID_HFLIP and VFLIP, which sc231ai has and this driver did not.
+
+The sensor's is SMIA image_orientation, 0x0101, as the vendor's
+cmos_mirror_flip writes it (libsns_nt99235.so of the P1 Air's stock,
+0x69dc): 1 mirror, 2 flip, 3 both, under the group hold. Written at each
+stream start and while streaming, both controls in one cluster.
+
+Unlike the SC231AI's, this sensor's Bayer order moves with them. The
+vendor starts the CVISP's crop (0x4100, 0x4108) one column in with the
+mirror and one row in with the flip. The driver now reports the order it
+reads out (the controls carry V4L2_CTRL_FLAG_MODIFY_LAYOUT), the CSI-2
+receiver and the ISP take RAW12 in any order, and the CVISP sets its crop
+by it at each capture's start.
+
+---
+diff --git a/overlay/drivers/media/artosyn/ar-camera-hook.h b/overlay/drivers/media/artosyn/ar-camera-hook.h
+index 734675c..6af6b53 100644
+--- a/overlay/drivers/media/artosyn/ar-camera-hook.h
++++ b/overlay/drivers/media/artosyn/ar-camera-hook.h
+@@ -24,6 +24,9 @@
+ #ifndef AR_CAMERA_HOOK_H
+ #define AR_CAMERA_HOOK_H
+ 
++#include <linux/media-bus-format.h>
++#include <linux/types.h>
++
+ /*
+  * Install or remove the per-frame callback. Passing NULL removes it. Safe
+  * against a concurrent interrupt: the ISP holds a spinlock across both the
+@@ -42,6 +45,24 @@ void ar_isp_set_frame_hook(void (*fn)(void *ctx), void *ctx);
+  */
+ struct v4l2_mbus_framefmt;
+ int ar_vif_get_input_format(struct v4l2_mbus_framefmt *fmt);
++
++/*
++ * fpvOS: RAW12 in any of its four Bayer orders, and how many columns and rows
++ * into the frame its RGGB phase starts. The chain is set up for RGGB; a sensor
++ * whose mirror and flip move the phase (the NT99235) reports the order it is
++ * left with, and the CVISP's crop starts that far in (ar-cvisp.c).
++ */
++static inline bool ar_raw12_phase(u32 code, u32 *x, u32 *y)
++{
++	switch (code) {
++	case MEDIA_BUS_FMT_SRGGB12_1X12: *x = 0; *y = 0; return true;
++	case MEDIA_BUS_FMT_SGRBG12_1X12: *x = 1; *y = 0; return true;
++	case MEDIA_BUS_FMT_SGBRG12_1X12: *x = 0; *y = 1; return true;
++	case MEDIA_BUS_FMT_SBGGR12_1X12: *x = 1; *y = 1; return true;
++	default: return false;
++	}
++}
++
+ int ar_vif_input_start(void);
+ void ar_vif_input_stop(void);
+ 
+diff --git a/overlay/drivers/media/artosyn/ar-csi2.c b/overlay/drivers/media/artosyn/ar-csi2.c
+index f9fa7d3..c8c56f2 100644
+--- a/overlay/drivers/media/artosyn/ar-csi2.c
++++ b/overlay/drivers/media/artosyn/ar-csi2.c
+@@ -354,6 +354,9 @@ static int ar_csi2_input_type(struct ar_csi2 *csi2)
+  case MEDIA_BUS_FMT_SBGGR10_1X10:
+   return MIPI_CSI2_DT_RAW10;
+  case MEDIA_BUS_FMT_SRGGB12_1X12:
++ case MEDIA_BUS_FMT_SGRBG12_1X12:
++ case MEDIA_BUS_FMT_SGBRG12_1X12:
++ case MEDIA_BUS_FMT_SBGGR12_1X12:
+   return MIPI_CSI2_DT_RAW12;
+  default: return -EINVAL;
+  }
+diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/artosyn/ar-cvisp.c
+index 8437292..c0aaeba 100644
+--- a/overlay/drivers/media/artosyn/ar-cvisp.c
++++ b/overlay/drivers/media/artosyn/ar-cvisp.c
+@@ -1137,6 +1137,27 @@ static int ar_cvisp_chain_start(struct ar_cvisp *cv)
+  * configured before its ring means anything, so that happens here too when
+  * nobody has done it.
+  */
++/*
++ * fpvOS: a turned NT99235 (Rotate) reads out in another Bayer order. The
++ * vendor's cmos_mirror_flip (libsns_nt99235.so, 0x69dc) starts the crop one
++ * column in with the mirror and one row in with the flip, its size as it was,
++ * which leaves everything behind it on RGGB. The sensor streams on across
++ * captures, so this is done at each one's start: a turn made during a capture
++ * has its colours right from the next. RAW10 (the SC231AI, whose order does
++ * not move) leaves the crop alone.
++ */
++static void ar_cvisp_bayer_phase(struct ar_cvisp *cv)
++{
++	struct v4l2_mbus_framefmt fmt;
++	u32 x, y;
++
++	if (ar_vif_get_input_format(&fmt) || !ar_raw12_phase(fmt.code, &x, &y))
++		return;
++
++	writel(x, cv->base + AR_CVISP_CROP_X);
++	writel(y, cv->base + AR_CVISP_CROP_Y);
++}
++
+ static int ar_cvisp_start_streaming(struct vb2_queue *q, unsigned int count)
+ {
+ 	struct ar_cvisp *cv = vb2_get_drv_priv(q);
+@@ -1160,6 +1181,7 @@ static int ar_cvisp_start_streaming(struct vb2_queue *q, unsigned int count)
+ 
+ 	if (!cv->configured)
+ 		ar_cvisp_configure(cv, true);
++	ar_cvisp_bayer_phase(cv);
+ 
+ 	spin_lock_irqsave(&cv->buffer_lock, flags);
+ 
+diff --git a/overlay/drivers/media/artosyn/ar-isp-main.c b/overlay/drivers/media/artosyn/ar-isp-main.c
+index fe52f27..79358d7 100644
+--- a/overlay/drivers/media/artosyn/ar-isp-main.c
++++ b/overlay/drivers/media/artosyn/ar-isp-main.c
+@@ -806,8 +806,10 @@ int ar_isp_pipeline_start(void)
+ 
+ 	ret = ar_vif_get_input_format(&fmt);
+ 	if (ret) return ret;
++	u32 phase_x, phase_y;	/* RAW12: the CVISP's crop brings it back to RGGB */
++
+ 	if (fmt.code != MEDIA_BUS_FMT_SBGGR10_1X10 &&
+-	    fmt.code != MEDIA_BUS_FMT_SRGGB12_1X12) return -EINVAL;
++	    !ar_raw12_phase(fmt.code, &phase_x, &phase_y)) return -EINVAL;
+ 	if (!isp->tuning || !isp->gamma || !isp->drc || !isp->lsc ||
+ 	    !isp->tone || !isp->rro || !isp->rro_face || !isp->hist ||
+ 	    !isp->ltm_page || !isp->ltm_stats || !isp->de3d[0] ||
+diff --git a/overlay/drivers/media/artosyn/nt99235.c b/overlay/drivers/media/artosyn/nt99235.c
+index ade52b6..49de5d6 100644
+--- a/overlay/drivers/media/artosyn/nt99235.c
++++ b/overlay/drivers/media/artosyn/nt99235.c
+@@ -71,6 +71,18 @@
+  * at runtime either: see nt99235_shading_regs.
+  */
+ #define NT99235_REG_GROUP_HOLD		0x0104
++
++/*
++ * fpvOS: SMIA's image_orientation, 0 at power-on and in no mode table. The
++ * vendor's cmos_mirror_flip (libsns_nt99235.so, 0x69dc) writes 0 to 3 to it
++ * under the group hold. Each bit moves the Bayer phase by one, a column for
++ * the mirror and a row for the flip: the vendor moves the CVISP's crop with
++ * them, here ar-cvisp does so by the bus format (nt99235_mbus_code).
++ */
++#define NT99235_REG_ORIENTATION		0x0101
++#define NT99235_ORIENTATION_MIRROR	BIT(0)
++#define NT99235_ORIENTATION_FLIP	BIT(1)
++
+ #define NT99235_REG_EXPOSURE_HI		0x0202
+ #define NT99235_REG_EXPOSURE_LO		0x0203
+ #define NT99235_REG_AGAIN_0		0x0206
+@@ -633,6 +645,10 @@ struct nt99235 {
+ 	struct v4l2_ctrl *again;
+ 	struct v4l2_ctrl *hblank;
+ 	struct v4l2_ctrl *vblank;
++	struct {	/* fpvOS: a cluster, one register */
++		struct v4l2_ctrl *hflip;
++		struct v4l2_ctrl *vflip;
++	};
+ 
+ 	/* fpvOS: the sensor's own address when the device tree node is shared
+ 	 * with another sensor at another address (P1 Air: one camera node at
+@@ -937,6 +953,25 @@ static int nt99235_commit_frame_length(struct nt99235 *nt99235, u32 lines)
+ 	return ret;
+ }
+ 
++/* fpvOS: Rotate. Mirror and flip together, on a frame boundary. */
++static int nt99235_commit_orientation(struct nt99235 *nt99235, bool mirror, bool flip)
++{
++	int ret;
++
++	ret = nt99235_write(nt99235, NT99235_REG_GROUP_HOLD, 1);
++	if (ret)
++		return ret;
++
++	ret = nt99235_write(nt99235, NT99235_REG_ORIENTATION,
++			    (mirror ? NT99235_ORIENTATION_MIRROR : 0) |
++			    (flip ? NT99235_ORIENTATION_FLIP : 0));
++
++	if (nt99235_write(nt99235, NT99235_REG_GROUP_HOLD, 0) && !ret)
++		ret = -EIO;
++
++	return ret;
++}
++
+ /*
+  * Apply the current module-parameter values to a bound, powered sensor, and
+  * keep the V4L2 controls showing the same thing.
+@@ -1032,6 +1067,10 @@ static int nt99235_s_ctrl(struct v4l2_ctrl *ctrl)
+ 		ret = nt99235_commit_frame_length(nt99235,
+ 						  nt99235->mode->height + ctrl->val);
+ 		break;
++	case V4L2_CID_HFLIP:	/* fpvOS: the cluster's, for both */
++		ret = nt99235_commit_orientation(nt99235, nt99235->hflip->val,
++						 nt99235->vflip->val);
++		break;
+ 	}
+ 
+ 	pm_runtime_put(nt99235->dev);
+@@ -1115,6 +1154,12 @@ static int nt99235_start_stream(struct nt99235 *nt99235)
+ 	if (ret)
+ 		return ret;
+ 
++	/* fpvOS: as last asked, whether set before this stream or in one. */
++	ret = nt99235_commit_orientation(nt99235, v4l2_ctrl_g_ctrl(nt99235->hflip),
++					 v4l2_ctrl_g_ctrl(nt99235->vflip));
++	if (ret)
++		return ret;
++
+ 	/* The vendor programs the table and issues stream-on from two separate
+ 	 * framework phases, so the sensor PLL and MCU settle for tens of
+ 	 * milliseconds before streaming; back-to-back writes are a case the
+@@ -1172,6 +1217,18 @@ static int nt99235_set_stream(struct v4l2_subdev *sd, int enable)
+ 	return ret;
+ }
+ 
++/* fpvOS: the Bayer order as turned (NT99235_REG_ORIENTATION). */
++static u32 nt99235_mbus_code(struct nt99235 *nt99235)
++{
++	static const u32 codes[2][2] = {	/* [flip][mirror] */
++		{ NT99235_MBUS_CODE, MEDIA_BUS_FMT_SGRBG12_1X12 },
++		{ MEDIA_BUS_FMT_SGBRG12_1X12, MEDIA_BUS_FMT_SBGGR12_1X12 },
++	};
++
++	return codes[!!v4l2_ctrl_g_ctrl(nt99235->vflip)]
++		    [!!v4l2_ctrl_g_ctrl(nt99235->hflip)];
++}
++
+ /* nt99235_fill_format - describe the currently selected mode. */
+ static void nt99235_fill_format(const struct nt99235_mode *mode,
+ 				struct v4l2_mbus_framefmt *format)
+@@ -1206,7 +1263,7 @@ static int nt99235_enum_mbus_code(struct v4l2_subdev *sd,
+ 	if (code->index > 0)
+ 		return -EINVAL;
+ 
+-	code->code = NT99235_MBUS_CODE;
++	code->code = nt99235_mbus_code(to_nt99235(sd));
+ 
+ 	return 0;
+ }
+@@ -1218,7 +1275,7 @@ static int nt99235_enum_frame_size(struct v4l2_subdev *sd,
+ 	struct nt99235 *nt99235 = to_nt99235(sd);
+ 	unsigned int seen = 0;
+ 
+-	if (fse->code != NT99235_MBUS_CODE)
++	if (fse->code != nt99235_mbus_code(nt99235))
+ 		return -EINVAL;
+ 
+ 	for (unsigned int i = 0; i < ARRAY_SIZE(nt99235_modes); i++) {
+@@ -1280,6 +1337,7 @@ static int nt99235_set_pad_format(struct v4l2_subdev *sd,
+ 		return -EINVAL;
+ 
+ 	nt99235_fill_format(mode, &fmt->format);
++	fmt->format.code = nt99235_mbus_code(nt99235);
+ 	*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
+ 
+ 	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
+@@ -1316,6 +1374,19 @@ static int nt99235_set_pad_format(struct v4l2_subdev *sd,
+ 	return 0;
+ }
+ 
++/* fpvOS: the active format's order follows the mirror and flip as they are now. */
++static int nt99235_get_pad_format(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *sd_state,
++				  struct v4l2_subdev_format *fmt)
++{
++	int ret = v4l2_subdev_get_fmt(sd, sd_state, fmt);
++
++	if (!ret && fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE)
++		fmt->format.code = nt99235_mbus_code(to_nt99235(sd));
++
++	return ret;
++}
++
+ static int nt99235_init_state(struct v4l2_subdev *sd,
+ 			      struct v4l2_subdev_state *sd_state)
+ {
+@@ -1334,7 +1405,7 @@ static const struct v4l2_subdev_video_ops nt99235_video_ops = {
+ static const struct v4l2_subdev_pad_ops nt99235_pad_ops = {
+ 	.enum_mbus_code = nt99235_enum_mbus_code,
+ 	.enum_frame_size = nt99235_enum_frame_size,
+-	.get_fmt = v4l2_subdev_get_fmt,
++	.get_fmt = nt99235_get_pad_format,
+ 	.set_fmt = nt99235_set_pad_format,
+ };
+ 
+@@ -1457,7 +1528,7 @@ static int nt99235_init_controls(struct nt99235 *nt99235)
+ 	struct v4l2_ctrl_handler *handler = &nt99235->ctrl_handler;
+ 	struct v4l2_ctrl *pixel_rate;
+ 
+-	int ret = v4l2_ctrl_handler_init(handler, 6);
++	int ret = v4l2_ctrl_handler_init(handler, 8);
+ 
+ 	if (ret)
+ 		return ret;
+@@ -1509,12 +1580,24 @@ static int nt99235_init_controls(struct nt99235 *nt99235)
+ 				  V4L2_CID_ANALOGUE_GAIN, NT99235_AGAIN_MIN,
+ 				  NT99235_AGAIN_MAX, 1, gain);
+ 
++	/* fpvOS: Rotate. Both change the Bayer order (nt99235_mbus_code). */
++	nt99235->hflip = v4l2_ctrl_new_std(handler, &nt99235_ctrl_ops,
++					   V4L2_CID_HFLIP, 0, 1, 1, 0);
++	nt99235->vflip = v4l2_ctrl_new_std(handler, &nt99235_ctrl_ops,
++					   V4L2_CID_VFLIP, 0, 1, 1, 0);
++	if (nt99235->hflip)
++		nt99235->hflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
++	if (nt99235->vflip)
++		nt99235->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
++
+ 	if (handler->error) {
+ 		ret = handler->error;
+ 		v4l2_ctrl_handler_free(handler);
+ 		return ret;
+ 	}
+ 
++	v4l2_ctrl_cluster(2, &nt99235->hflip);
++
+ 	nt99235->sd.ctrl_handler = handler;
+ 
+ 	return 0;
