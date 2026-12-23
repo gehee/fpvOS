@@ -43,14 +43,13 @@ define AR_LIBRE_INSTALL_STAGING_CMDS
 		$(STAGING_DIR)/usr/share/ar-libre/lib/
 endef
 
-# On the unit they go next to kestrel-air, in the app volume.
+# On the unit they go next to kestrel-air, in the app volume. The version
+# file every variant needs goes down in AR_LIBRE_VERSION_FILE below.
 define AR_LIBRE_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/lib/libar8030_client.so \
 		$(TARGET_DIR)/usrdata/fpv/air/lib/libar8030_client.so
 	$(INSTALL) -D -m 0644 $(@D)/driver/arlink.ko \
 		$(TARGET_DIR)/usrdata/fpv/air/arlink.ko
-	echo "$(if $(AR_LIBRE_OVERRIDE_SRCDIR),$(shell git -C $(AR_LIBRE_OVERRIDE_SRCDIR) describe --always --dirty 2>/dev/null),$(AR_LIBRE_VERSION))" \
-		> $(TARGET_DIR)/usrdata/fpv/air/ar-libre.version
 endef
 
 else
@@ -95,6 +94,16 @@ define AR_LIBRE_STAGE_STATIC_AIR
 endef
 AR_LIBRE_POST_INSTALL_STAGING_HOOKS += AR_LIBRE_STAGE_STATIC_AIR
 endif
+
+# The info message's radio= key reads this file next to kestrel-air, on every
+# variant: the static one defines no install commands of its own, so the
+# version goes down here whatever the variant is.
+define AR_LIBRE_VERSION_FILE
+	mkdir -p $(TARGET_DIR)/usrdata/fpv/air
+	echo "$(if $(AR_LIBRE_OVERRIDE_SRCDIR),$(shell git -C $(AR_LIBRE_OVERRIDE_SRCDIR) describe --always --dirty 2>/dev/null),$(AR_LIBRE_VERSION))" \
+		> $(TARGET_DIR)/usrdata/fpv/air/ar-libre.version
+endef
+AR_LIBRE_POST_INSTALL_TARGET_HOOKS += AR_LIBRE_VERSION_FILE
 
 $(eval $(kernel-module))
 $(eval $(generic-package))
