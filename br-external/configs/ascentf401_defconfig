@@ -1,0 +1,86 @@
+# Caddx Ascent Goggles CX10 (Gnd401; Artosyn AR9311, Cortex-A53).
+# EXPERIMENTAL board target: a clean in-tree build's colours are
+# still garbled (root cause unknown) -- see board/ascent-f401/README.md.
+# Linux 6.18 platform: codec, BT.1120 DRM, SDIO radio, NAND update.
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_FPVOS_BOARD_ASCENT_F401=y
+BR2_TOOLCHAIN_BUILDROOT_MUSL=y
+BR2_STATIC_LIBS=y
+BR2_KERNEL_HEADERS_6_18=y
+BR2_TARGET_GENERIC_HOSTNAME="fpvos-ascent-f401"
+BR2_TARGET_GENERIC_ROOT_PASSWD="root"
+BR2_TARGET_GENERIC_ISSUE="fpvOS Ascent Goggles CX10 (experimental)"
+BR2_INIT_BUSYBOX=y
+# The board's inittab opens a local shell on ttyS0, preserving the baud rate
+# set by the kernel (console=ttyS0,1152000).
+# BR2_TARGET_GENERIC_GETTY is not set
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/rootfs-overlay $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/rootfs-overlay"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/post-image.sh"
+BR2_PACKAGE_HOST_LZ4=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/busybox.fragment"
+BR2_PACKAGE_DROPBEAR=y
+# BR2_PACKAGE_DROPBEAR_CLIENT is not set
+BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
+# Real i2c-tools for the S45 panel script's bias-IC writes (i2c4 0x3e)
+# and on-device display diagnosis (i2cdetect/i2cget).
+BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
+BR2_PACKAGE_I2C_TOOLS=y
+BR2_PACKAGE_AR9311_MMC=y
+BR2_PACKAGE_AR9311_MEDIA_TEST=y
+BR2_PACKAGE_AR9311_GE2D=y
+BR2_PACKAGE_AR9311_TEMP=y
+BR2_PACKAGE_KESTREL_NATIVE=y
+# DVR fmt3 audio (kestrel-gnd) encodes its AAC track with vo-aacenc;
+# without it the shipped image records video only.
+BR2_PACKAGE_VO_AACENC=y
+BR2_PACKAGE_AR9311_FIRMWARE=y
+# The CX10 stock 18.21.17 decoder blob (chagall.bin, 998,144 bytes,
+# SHA-256 99bc74cd...fd8ac) is byte-identical to the VRX blob,
+# verified by extraction and comparison, so the existing profile is
+# used as-is: build-time extract from Caddx's official image, hash
+# checked, no vendor binary in this tree.
+BR2_PACKAGE_AR9311_FIRMWARE_ASCENT_17_5_15=y
+BR2_PACKAGE_AR9311_RADIO=y
+# Needs profiles/ascent-f401.c in Open8030 (the CX10 pin-mux differs
+# from the VRX in 10 of 29 pins; do not borrow ascent-vrx.c).
+BR2_PACKAGE_OPEN8030_PROFILE="ascent-f401.c"
+BR2_PACKAGE_OPEN8030_TRANSPORT_SDIO=y
+BR2_PACKAGE_OPEN8030_HARDWARE="caddx"
+# Stock boot runs the pin-mux before factory access.
+BR2_PACKAGE_OPEN8030_PINS_BEFORE_FACTORY=y
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_EXFATPROGS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_E2FSPROGS=y
+BR2_PACKAGE_MEMTESTER=y
+BR2_PACKAGE_FPVOS_UPDATE=y
+BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401=y
+BR2_PACKAGE_FPVOS_RECOVERY=y
+BR2_TARGET_ROOTFS_CPIO=y
+BR2_TARGET_ROOTFS_CPIO_GZIP=y
+BR2_TARGET_ROOTFS_CPIO_UIMAGE=y
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_GZIP=y
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.36.tar.xz"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.defconfig"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux.fragment $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/linux.fragment"
+# ascent-vrx/linux-patches carries only 0009, the bank-aware MTD
+# partition parser the F401 DTS declares; referencing it avoids a
+# diverging copy. ascent-f401/linux-patches carries 0049.
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-vrx/linux-patches $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/linux-patches"
+BR2_LINUX_KERNEL_IMAGE=y
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_FPVOS_PATH)/board/common/ar9311/dts $(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-f401/dts"
+# Bridge mode (fpvOS_usb): the AR8030 on USB for another device, until a restart
+BR2_PACKAGE_FPVOS_USB=y
+BR2_PACKAGE_FPVOS_USB_BOARD="ascent-f401"
+# Compiler cache: a fresh output recompiles only what changed (the toolchain
+# wrapper keys entries by the toolchain config, not its mtime). Location:
+# $(HOME)/.buildroot-ccache, or the BR2_CCACHE_DIR environment variable.
+BR2_CCACHE=y
+BR2_CCACHE_INITIAL_SETUP="--max-size=40G"
