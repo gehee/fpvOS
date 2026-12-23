@@ -19,6 +19,10 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 FPVOS_UPDATE_BOARD = p1-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
+FPVOS_UPDATE_BOARD = draco-air
+FPVOS_UPDATE_DEPENDENCIES += host-dtc
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIO),y)
 FPVOS_UPDATE_BOARD = p1-aio
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
@@ -116,6 +120,9 @@ endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/p1-air/backend.mk
+endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
+include $(FPVOS_UPDATE_SITE)/backends/draco-air/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL),y)
