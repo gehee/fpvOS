@@ -6,6 +6,9 @@
 . /etc/default/ar9311-camera
 SENSOR_ARGS=${SENSOR_ARGS:-}
 CSI_ARGS=${CSI_ARGS:-}
+VIF_ARGS=${VIF_ARGS:-}
+ISP_ARGS=${ISP_ARGS:-}
+CVIS_ARGS=${CVIS_ARGS:-}
 ar9311_sensor=$(cat /run/ar9311-camera.sensor 2>/dev/null || :)
 if [ -n "$ar9311_sensor" ] && [ "$ar9311_sensor" != "$SENSOR_MODULE" ] &&
     [ -r "/etc/default/ar9311-camera.$ar9311_sensor" ]; then

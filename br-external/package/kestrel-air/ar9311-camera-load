@@ -53,14 +53,16 @@ else
     load_sensor "$SENSOR_MODULE" "$SENSOR_ARGS"
 fi
 # The ISP and CVISP load the board's tuning name (device tree): this sensor's.
+# Both boards' names, so this one script serves the P1 and the Draco air.
 ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/p1-air-camera-tuning.bin
+ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/draco-air-camera-tuning.bin
 modprobe ar-csi2 $CSI_ARGS
-modprobe ar-vif
-modprobe ar-isp gates=1 seed=0
+modprobe ar-vif ${VIF_ARGS:-}
+modprobe ar-isp gates=1 seed=0 ${ISP_ARGS:-}
 # depth 2: each buffer reaches the encoder one frame (16.7 ms) sooner than at
 # the default 3. With an exposure toggled every 100 ms, 600 pictures at 2 and
 # at 3 came out whole, while at 1 half of them mixed two frames.
-modprobe ar-cvisp assert_clk=1 depth=2
+modprobe ar-cvisp assert_clk=1 depth=2 ${CVIS_ARGS:-}
 # kestrel-air reads a frame's rows as they land (KA_EARLY_ROW): depth 1 for its
 # streams, 5.5 ms sooner again (0008-depth-per-stream.patch; read at stream start).
 echo 1 > /sys/module/ar_cvisp/parameters/depth
