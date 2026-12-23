@@ -118,6 +118,14 @@ latency or smoothness.
 applies the setting, then asks *Keep it?*. If you do nothing it goes back after
 15 seconds.
 
+**Nothing on an HDMI screen?** Hold **Back** (ESC) on the front of the receiver
+for 8 seconds: it sends 720p at 60 Hz, with one beep. Hold it for 8 seconds
+again and it sends 1080p at 60 Hz, with two beeps. On the SteadyDigital, which
+has no beeper, it is the OK/Back key. The mode is kept for that screen;
+**Screen Mode › Auto** undoes it. It is refused while armed, while Calibrate
+Screen runs, while the card is being formatted, and on goggles with a built-in
+screen. Your radio's keys can't do it.
+
 ### AIR UNIT
 
 | Tab | Setting | Values |
