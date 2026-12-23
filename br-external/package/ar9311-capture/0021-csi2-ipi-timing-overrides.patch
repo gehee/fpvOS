@@ -1,0 +1,42 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-csi2: IPI timing overrides
+
+ipi_hsa, ipi_hbp and ipi_hsd override the IPI timing triple parsed from the
+device tree, so the lane timing the sensor actually emits can be programmed
+without a DT rebuild. 0 keeps the device tree or default value.
+---
+--- a/overlay/drivers/media/artosyn/ar-csi2.c
++++ b/overlay/drivers/media/artosyn/ar-csi2.c
+@@ -884,6 +884,18 @@
+ module_param(dt_ipi_timing, bool, 0444);
+ MODULE_PARM_DESC(dt_ipi_timing, "use the device tree's artosyn,ipi-timing (default 1)");
+ 
++static uint ipi_hsa;
++module_param(ipi_hsa, uint, 0444);
++MODULE_PARM_DESC(ipi_hsa, "IPI HSA time override (0: keep the DT or default value)");
++
++static uint ipi_hbp;
++module_param(ipi_hbp, uint, 0444);
++MODULE_PARM_DESC(ipi_hbp, "IPI HBP time override (0: keep the DT or default value)");
++
++static uint ipi_hsd;
++module_param(ipi_hsd, uint, 0444);
++MODULE_PARM_DESC(ipi_hsd, "IPI HSD time override (0: keep the DT or default value)");
++
+ static int ar_csi2_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -906,6 +918,13 @@
+ 				return -EINVAL;
+ 	}
+ 
++	if (ipi_hsa)
++		csi2->ipi_timing[0] = ipi_hsa;
++	if (ipi_hbp)
++		csi2->ipi_timing[1] = ipi_hbp;
++	if (ipi_hsd)
++		csi2->ipi_timing[2] = ipi_hsd;
++
+ 	csi2->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(csi2->base))
+ 		return PTR_ERR(csi2->base);
