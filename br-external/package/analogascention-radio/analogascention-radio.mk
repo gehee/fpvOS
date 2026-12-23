@@ -17,9 +17,11 @@
 #   analogascention-dmawide.img  firmware/open8030-analog-dmawide.patch: the
 #                                16 MHz DMA stream of antenna A (mode 43), what
 #                                its receiver takes without the one above
-# Not built: firmware/open8030-analog-dmafuse.patch (from 0.1.0-beta10 on), the
-# two-antenna pair stream's image for its receiver's experimental Antennas
-# FUSION, which kestrel-gnd does not offer.
+#   analogascention-dmafuse.img  firmware/open8030-analog-dmafuse.patch (from
+#                                0.1.0-beta10 on): the dmadiv image plus the
+#                                two-antenna pair stream (mode 61), for the
+#                                experimental RADIO > Antennas FUSION; loaded
+#                                only when that is chosen
 # Each patch is against the pinned commit itself (its release builds each in a
 # fresh clone): the variants are built in copies of the source taken before
 # the first patch, under variants/ (made by the patch step, on a fresh
@@ -47,7 +49,7 @@ ANALOGASCENTION_RADIO_PATCH_DEPENDENCIES = analogascention
 # The variants, by image name without .img: the patch of each is
 # firmware/open8030-NAME.patch with "analogascention" read as "analog", its
 # reference SHA-256 firmware/NAME.img.sha256.
-ANALOGASCENTION_RADIO_VARIANTS = analogascention-dmadiv analogascention-dmawide
+ANALOGASCENTION_RADIO_VARIANTS = analogascention-dmadiv analogascention-dmawide analogascention-dmafuse
 
 define ANALOGASCENTION_RADIO_APPLY_PATCH
 	grep -qx 'commit=$(ANALOGASCENTION_RADIO_VERSION)' $(ANALOGASCENTION_DIR)/firmware/build.sh || \
