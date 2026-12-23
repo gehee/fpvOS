@@ -232,6 +232,25 @@ nothing bank-specific in it.
   (2026-12-04). Its active U-Boot is `uboot1`, which the Companion's loader
   check had not seen before.
 
+### Stock on bank 1 by a record 1 in the factory's form
+
+Another tester's unit (2026-12-22, hardware V1.3, stock 2.1.2.rel) runs stock
+from bank 1 with record 0 erased too, but its record 1
+(`stock-2.1.2-gpt-backup-bank1-factory.bin`) is not the one above: it is the
+factory's record 0 with every active bit moved to bank 1, in a backup record's
+place (generation 1, `my_lba` 0xfb7f, entries at 0xfb5f), with no flags or
+leftover bytes in the entries and zeros after the header. What wrote it is not
+known.
+
+fpvOS takes bank 0 there as in the table, by a record 0 in the factory's form
+(`tests/gpt-head-bank1-factory.bin`): the factory's own record 0 but for the
+generation (2) and `env1` and `uboot1` left active. `install.sh`, `nor.c`, the
+Companion and `mkgptbank.py --from-backup` take either form of record 1.
+fpvOS 2026.12.alpha11 and older do not know this one: their updater would
+refuse updates and the return to stock, so the Companion does not install them
+on such a unit. Simulated only (`tests/install-sim-bank1.sh ... factory`,
+`test_p1_aio.py`'s `NorBank1Factory` and `FlasherExchangeBank1Factory`).
+
 ### A record 0 written by stock's updater
 
 That bank-1 record is what stock's own updater writes when it moves stock to

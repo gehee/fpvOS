@@ -34,6 +34,10 @@
 # record 0 in that form (a tester's, 2026-12-05). fpvOS takes bank 1 there as
 # on the factory's record 0, and its backup record is in that form too
 # (mkgptbank.py makes it); going back to stock is the same.
+#
+# And a unit can run stock from bank 1 by a backup record in the factory's form
+# (a tester's, 2026-12-22): fpvOS takes bank 0 there as on the other bank-1
+# units, by a record 0 in the factory's form.
 set -eu
 export PATH=/sbin:/usr/sbin:/bin:/usr/bin
 cd "$(dirname "$0")"
@@ -60,6 +64,11 @@ TAILU_PLACE_MD5=9ee6bbc4dde2c691c47112752dd51f61
 STOCK1_LAYOUT_MD5=115b44526d95bfd4043fb99acc9d885c
 HEAD_PLACE_MD5=bc76a0cce80eccc30651b8817b60ba27
 HEAD_MBR_MD5=0848e3ebe7979a6b8577bff1eaaeff0c
+# The same for a bank-1 unit whose backup record is in the factory's form
+# (without its GUIDs and CRCs only).
+STOCK1F_LAYOUT_MD5=bf6272da36c64f629ab0c71b89081d90
+HEADF_PLACE_MD5=686c48ae07b2e2fcd58220a56e07b3db
+HEADF_MBR_MD5=fe571696b8e39e17e73a5b31bb0d48d6
 TAIL=33533952          # 0x1ffb000: the flash's last five 4 KiB sectors
 TAIL_BLOCKS=5
 BLOCK=4096
@@ -190,17 +199,24 @@ else
 # --- stock on bank 1: its backup record, and the record 0 made for it -------
 dd if=/dev/mtd0 bs=$BLOCK skip=$((TAIL / BLOCK)) count=$TAIL_BLOCKS 2>/dev/null > gpt1.now
 gpt1=$(sha256sum < gpt1.now | cut -d' ' -f1)
-layout1() { # the flash's last 20 KiB without what differs between units
+layout1() { # the flash's last 20 KiB without what differs between units; $2: the
+    # bytes checked after each entry's GUIDs: 92, or 96 with its last 4 too
     piece "$1" 0 3584
     i=0
     while [ $i -lt 13 ]; do
-        piece "$1" $((3584 + i * 128)) 16; piece "$1" $((3616 + i * 128)) 92
+        piece "$1" $((3584 + i * 128)) 16; piece "$1" $((3616 + i * 128)) "$2"
         i=$((i + 1))
     done
     piece "$1" 5248 14720
     piece "$1" 19968 16; piece "$1" 19988 36; piece "$1" 20040 16; piece "$1" 20060 420
 }
-if [ "$gpt1" != "$(cat gpt1.sha256)" ] || [ "$(layout1 gpt1.now | sum)" != "$STOCK1_LAYOUT_MD5" ] || ! whole gpt1.now 19968 3584; then
+# As stock's updater writes it, or in the factory's form; and what the record
+# 0 made from each says of its place.
+form=none place=none mbr=none
+if [ "$(layout1 gpt1.now 92 | sum)" = "$STOCK1_LAYOUT_MD5" ]; then form=updater place=$HEAD_PLACE_MD5 mbr=$HEAD_MBR_MD5
+elif [ "$(layout1 gpt1.now 96 | sum)" = "$STOCK1F_LAYOUT_MD5" ]; then form=factory place=$HEADF_PLACE_MD5 mbr=$HEADF_MBR_MD5
+fi
+if [ "$gpt1" != "$(cat gpt1.sha256)" ] || [ $form = none ] || ! whole gpt1.now 19968 3584; then
     say "GPT record 1 SHA-256 $gpt1, this bundle's $(cat gpt1.sha256); the flash's last 20 KiB:"
     { od -A x -t x1 gpt1.now 2>/dev/null || hexdump -C gpt1.now; } | sed 's/^/fpvOS: gpt1 /'
     [ "$gpt1" = "$(cat gpt1.sha256)" ] ||
@@ -218,11 +234,11 @@ set -- $(cmp -l gpt1.entries gpt0.entries)
 moved="$*"
 same_header1() { piece "$1" "$2" 16; piece "$1" $(($2 + 40)) 32; piece "$1" $(($2 + 80)) 8; }
 [ "$(wc -c < gpt-head.bin)" = 20480 ] && [ "$(piece gpt-head.bin 17408 3072 | sum)" = "$(ones 3072)" ] &&
-    [ "$(piece gpt-head.bin 0 512 | sum)" = "$HEAD_MBR_MD5" ] &&
+    [ "$(piece gpt-head.bin 0 512 | sum)" = "$mbr" ] &&
     [ "$(piece gpt-head.bin 604 420 | sum)" = "$(head -c 420 /dev/zero | sum)" ] &&
     [ "$moved" = "950 0 200 1078 200 0 1206 0 200 1334 200 0 1462 0 200 1590 200 0" ] &&
     [ "$(same_header1 gpt1.now 19968 | sum)" = "$(same_header1 gpt-head.bin 512 | sum)" ] &&
-    [ "$({ piece gpt-head.bin 532 20; piece gpt-head.bin 584 8; } | sum)" = "$HEAD_PLACE_MD5" ] &&
+    [ "$({ piece gpt-head.bin 532 20; piece gpt-head.bin 584 8; } | sum)" = "$place" ] &&
     whole gpt-head.bin 512 1024 ||
     { rm -f gpt1.now gpt0.entries gpt1.entries; die "the bundle's boot record (gpt-head.bin) is not this unit's GPT record 1 with bank 0 selected"; }
 rm -f gpt1.now gpt0.entries gpt1.entries
