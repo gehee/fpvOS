@@ -1,0 +1,72 @@
+# Experimental P1 RAM boot. Camera modules are started explicitly.
+CONFIG_USB_DWC2_PERIPHERAL=y
+# Sensor clock/reset sequencing uses runtime PM; system sleep stays disabled.
+CONFIG_PM=y
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_MEDIA_CONTROLLER=y
+CONFIG_VIDEO_V4L2_SUBDEV_API=y
+CONFIG_V4L2_FWNODE=m
+# DT exposes factory read-only, user data, and the bank-0 updater partitions.
+CONFIG_MTD=y
+CONFIG_MTD_SPI_NAND=y
+CONFIG_MTD_OF_PARTS=y
+# CONFIG_MTD_CMDLINE_PARTS is not set
+# CONFIG_MTD_PARTITIONED_MASTER is not set
+CONFIG_SPI_ARTOSYN_QSPI=y
+CONFIG_MTD_UBI=y
+# CONFIG_MTD_UBI_FASTMAP is not set
+CONFIG_UBIFS_FS=y
+CONFIG_UBIFS_FS_ADVANCED_COMPR=y
+CONFIG_UBIFS_FS_LZO=y
+CONFIG_UBIFS_FS_ZLIB=y
+# CONFIG_UBIFS_FS_ZSTD is not set
+# The main root is a squashfs inside the bank's bundle volume, mounted where
+# it lies: UBI's block layer under a loop device, with a RAM overlay on top
+# (as the SteadyDigital). The overlay's RAM layer needs xattrs (without them
+# replacing anything from the root, as dropbear's start does with
+# /etc/dropbear, fails with EIO) and POSIX ACLs (without them overlayfs
+# creates over a whiteout with the umask ignored).
+CONFIG_MTD_UBI_BLOCK=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_ZLIB=y
+CONFIG_VIDEO_WAVE_VPU=m
+# CONFIG_DRM is not set
+CONFIG_VIDEO_ARTOSYN_CAPTURE_SUPPORT=y
+
+# Board controls use standard Linux classes; the SoC GPIO driver has no IRQs yet.
+CONFIG_INPUT=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_KEYBOARD=y
+CONFIG_KEYBOARD_GPIO_POLLED=y
+CONFIG_NEW_LEDS=y
+CONFIG_LEDS_CLASS=y
+CONFIG_LEDS_GPIO=y
+
+CONFIG_MFD_SYSCON=y
+CONFIG_SYSCON_REBOOT_MODE=y
+CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y
+
+# SPL supplies stock root arguments; this image always starts its own recovery.
+# Both Cortex-A53s: the stock SPL leaves the second one in the spin table, as on
+# the P1 goggles (a CPU that does not come up only costs itself, the kernel
+# boots on one). The console prints warnings and worse (loglevel=4): every
+# kernel message at 1152000 baud is time the CPUs spend on the UART in flight;
+# dmesg still has them all.
+CONFIG_CMDLINE="console=ttyS0,1152000 earlycon loglevel=4 mem=128M rdinit=/init clk_ignore_unused"
+CONFIG_CMDLINE_FORCE=y
+CONFIG_WATCHDOG_OPEN_TIMEOUT=60
+
+CONFIG_COMMON_CLK_AR9311_QSPI=y
+
+# The console and the flight controller's UART (8250 has one port otherwise).
+CONFIG_SERIAL_8250_NR_UARTS=2
+CONFIG_SERIAL_8250_RUNTIME_UARTS=2
+
+# The AR9311's 8-channel SAR ADC: the board-ID voltage behind the goggle's
+# hw version / serial number fields (stock ran it; its FDT had it enabled).
+CONFIG_IIO=y
+CONFIG_ARTOSYN_ADC=y

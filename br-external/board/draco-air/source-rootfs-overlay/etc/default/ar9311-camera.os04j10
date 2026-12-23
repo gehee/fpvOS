@@ -1,0 +1,61 @@
+# A Draco A2 Pro Air camera module option: OmniVision OS04J10 RAW10 at 0x3c,
+# 2560x1440 at 60 fps on two lanes, its linear mode -- the sensor's full
+# frame; the capture chain scales it to the encode size. Read over
+# /etc/default/ar9311-camera when ar9311-camera-load found this sensor
+# (/run/ar9311-camera.sensor).
+SENSOR_MODULE=os04j10
+SENSOR_NAME='os04j10*'
+# The receiver's default IPI timing is the OS04J10's too (the device tree's is
+# the SC231AI's) until its HSA/HBP/HSD are measured on the bench.
+CSI_ARGS=dt_ipi_timing=0
+# ar-isp's own arguments. The replay tables are the P1's 1080p-native, internally
+# coherent set, so the bench runs the whole chain at 1080p and the remap stays a
+# no-op: frame_w_ovr/frame_h_ovr configure the replay for 1920x1080 -- the size
+# the ISP measures its input at and the vendor library's own os04j10 mode declares
+# -- which latches the tables' input geometry (0x04380780, its documented streaming
+# value) and line time, and the statistics events follow at the frame rate. de3d's
+# line length goes back to the vendor default (0: the NT99235's 2200), the 2750
+# override having been for the remapped 1440p path. gates=1 writes the tuning
+# file's stage gates as a veto pass; seed=0 leaves the table seed at its default.
+ISP_ARGS="gates=1 seed=0 ar_isp_de3d_hts=0 frame_w_ovr=1920 frame_h_ovr=1080"
+# ar-vif's own arguments. The view's completion gate counts 3-pixel groups and
+# 2560 is 853 groups and one pixel, so the round-up frame-end the driver
+# programs is one group too many and no frame completes; src_width/src_height
+# override the source's frame instead, so the FE geometry, the ISP's replay and
+# the encoder all agree on 1920x1080 and frames complete at 60 fps (the sensor
+# keeps its full 2560x1440 readout; the view takes the 1920x1080 window).
+VIF_ARGS="src_width=1920 src_height=1080"
+# ar-cvisp's own arguments. s3_aa opts this board into the scaled output's
+# anti-alias filter: the vendor's control word carries it on (0x08000b33),
+# the P1's tested build runs without it (0x08000b23). The AA filter's sizes
+# are the input's, which the driver programs for every ratio, so the bit is
+# a per-board choice and nothing else.
+CVIS_ARGS="s3_aa=1"
+# The race tuning: stock's low-latency variant of this sensor's file. Its AE
+# table caps exposure at 893 lines (10.34 ms at 60 fps) where every other
+# os04j10 file pins 1481 lines (17.14 ms) from index 224 up -- the full-frame
+# motion smear that made the other tunings lag unflyably. The image's copy
+# carries the bench-verified AE patch (damping 32, tolerance 5 at 0xba5fc /
+# 0xba600; see draco-air-camera-firmware.mk), without which race's stock
+# tolerance of 2 limit-cycles the AE against its own noise floor. Bench
+# 2026-12-22: no measurable camera lag, steady-state AE settling in +/-1-luma
+# steps. Switch per unit without a reflash -- to the night file for its
+# low-light denoise, or back to artosyn -- with a TUNING= line for it in
+# /persist/fpvos/camera.env (sourced last by ar9311-camera-env) and a reboot.
+TUNING=/lib/firmware/artosyn/os04j10-tuning-preview-race.bin
+# Q8 WB anchors: the stock P1's measured indoor balance (the SC231AI file's
+# own). The AWB's grey-window check works against these anchors, so x1 left a
+# warm room's blue channel below the window and no zone ever counted; with
+# them the daemon finds hundreds of zones on this module and converges to its
+# own balance (bench 2026-12-22: zones 361+, settling at red 317 blue 775).
+WB_RED=313
+WB_BLUE=807
+WB_MODE=auto
+# The statistics channel order is distinct from the sensor bus Bayer order
+# (the driver's bus format is BGGR); this is the ISP's view of it, as the
+# SC231AI's file carries it. Bench-verified 2026-12-22: under grbg the two
+# close channels are the greys the AWB's G1/G2 agreement check wants, and the
+# anchored grey window admits the warm room's cells -- keep.
+WB_STATS_ORDER=grbg
+# Longest exposure the AE may use, in us. Empty: the table's own.
+MAX_EXPOSURE_US=
