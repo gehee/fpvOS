@@ -1,5 +1,5 @@
 # The P1 Air's other camera module (board M25007): Novatek NT99235 RAW12
-# RGGB at 0x1a, 1920x1080@60 on two lanes, its only mode here (its 720p90 is
+# RGGB at 0x1a, 1920x1080 at 60 and 50 on two lanes, its only modes here (its 720p90 is
 # a four-lane table). Read over /etc/default/ar9311-camera when
 # ar9311-camera-load found this sensor (/run/ar9311-camera.sensor).
 SENSOR_MODULE=nt99235

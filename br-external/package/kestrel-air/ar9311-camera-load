@@ -1,6 +1,7 @@
 #!/bin/sh
 # Load the source-camera drivers with the sensor in MODE (<height>p<fps>, the
-# sc231ai mode parameter: 1080p60, 720p90, 720p60, ...), or reload them when
+# sensor's mode parameter: sc231ai's 1080p60, 1080p50, 720p90, ..., nt99235's
+# 1080p60 and 1080p50), or reload them when
 # they are loaded in another mode. The capture chain is brought up once per
 # load and never torn down (ar-cvisp), so another mode is another load.
 # Without MODE: the mode loaded now, else 1080p60.

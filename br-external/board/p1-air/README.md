@@ -105,6 +105,7 @@ module's `mode` parameter (`1080p60`, `1080p50`, `1080p30`, `720p90`,
 | Mode | Sensor readout | Measured on the P1 |
 |---|---|---|
 | 1080p60 | 1920x1080, line 2240, frame 1125 | 60.02 fps |
+| 1080p50 | 1920x1080, line 2240, frame 1350 | not run yet |
 | 720p90 | 1920x720 (rows 180-907), line 2240, frame 750 | 90.03 fps captured, ~90 fps encoded, no drops |
 | 720p60 | 1920x720, frame 1125 | 59.98 fps |
 
@@ -214,7 +215,9 @@ input at 1080p, writes the top-left 1280x720 unscaled (tried 2026-11-18).
 Above 60 a 720p request runs 720p90, and the Ascent goggles' "720p100" (sent
 as 120) runs at 100 where the sensor has the faster link clock, else at 90:
 those are the sensor's centre 720 rows, the encoder the centre 1280 columns,
-67% of the width. Everything else runs 1080p60. It stores and reports the
+67% of the width. At 50 fps, for a 100 Hz screen, 1080p and 720p run the
+sensor's 1080p50, with either camera (the NT99235's: `ar9311-capture` 0016);
+not run on a unit yet. Everything else runs 1080p60. It stores and reports the
 mode that runs (a 720p100 request without the faster clock: 1280x720@90).
 kestrel-air says `720p90=1` and `modes=1920x1080@60,1280x720@60,1280x720@90`
 (and `1280x720@120` with the faster clock) in its info: a kestrel-gnd that
