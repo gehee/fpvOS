@@ -102,11 +102,11 @@ units flies with any of these receivers and goggles, whatever the brand.
 
 | Brand | Device | Role | Install | On fpvOS |
 |---|---|---|---|---|
-| Caddx | **Ascent Lite+** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/100, 864p120/144, 1080p60/100 |
-| | **Ascent Lite** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/100, 864p120, 1080p60/100 |
+| Caddx | **Ascent Lite+** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p50/60/100, 864p120/144, 1080p50/60/100/120 (120: 97% of the width) |
+| | **Ascent Lite** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p50/60/100, 864p120, 1080p50/60/100 |
 | | **Ascent VRX Pro** | receiver | microSD card | HDMI, up to 1080p120 |
 | | **Ascent VRX** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 or 720p120 |
-| BETAFPV | **P1 Air** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p60/90/100, 1080p60 |
+| BETAFPV | **P1 Air** | air unit | [Flasher](https://gehee.github.io/fpvOS_flasher/) | 720p50/60/90/100, 1080p50/60 |
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Flasher](https://gehee.github.io/fpvOS_flasher/) | screen, up to 1080p60 or 720p60 |
 | Skyzone | **SteadyDigital** | receiver | [Flasher](https://gehee.github.io/fpvOS_flasher/) | HDMI, up to 1080p60 |

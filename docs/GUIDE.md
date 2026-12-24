@@ -130,7 +130,9 @@ screen. Your radio's keys can't do it.
 
 | Tab | Setting | Values |
 |---|---|---|
-| **VIDEO** (only while linked) | Video Mode | 720p60 · 720p100 · 1080p60 · 1080p100, and with an fpvOS air unit whose camera has them 864p120 · 864p144 (1536x864). An air unit that runs others offers only its own: the P1 Air and P1 AIO 720p60 · 720p90 · 720p100 · 1080p60 (720p60 shows the whole picture; 720p90 and 720p100 its centre 67%) |
+| **VIDEO** (only while linked) | Video Mode | Every size and rate the air unit has, largest and fastest first. Any air unit: 1080p100 · 1080p60 · 720p100 · 720p60. An fpvOS air unit whose camera has them adds 864p144 · 864p120 (1536x864) and, for a 100 Hz screen, 1080p50 · 720p50 (each picture shown twice). The Ascent Lite+ also has 1080p120 (1856x1044, 97% of the width) on the VRX Pro. An air unit that runs others offers only its own: the P1 Air and P1 AIO 1080p60 · 1080p50 · 720p100 · 720p90 · 720p60 · 720p50 (720p100 and 720p90 show the centre 67% of the picture, the others all of it) |
+| | Aspect Ratio | 16:9 · 4:3, with an fpvOS air unit that has 4:3: the middle of the picture at full height, black bars at the sides. Video Mode then lists the 4:3 modes |
+| | Field of View | A reading: how much of the camera's view the Video Mode keeps. The sides 4:3 leaves out are not counted |
 | | Max Bitrate | AUTO · 6 · 8 · 10 · 12 · 15 · 18 · 20 · 22 · 25 · 30 · 35 · 40 Mbps. The air unit goes above 20 Mbps only when the link carries it. With a stock air unit the row is dimmed and reads *FPVOS AIR ONLY*: the stock app ignores the cap |
 | | Max Exposure | 1 · 2 · 3 · 4 · 5 · 6 · 8 · 10 ms · OFF (OFF at first): the longest exposure the camera's auto exposure may use, the gain making up the rest - less motion blur, more grain in the dark. OFF is the camera's own. Only with an fpvOS air unit, which takes it as it runs |
 | | Anti-Flicker | OFF · 50 Hz · 60 Hz (your mains frequency): stops mains lighting from flickering or banding in the picture by holding the camera's exposure at whole mains half-cycles (10 ms at 50 Hz, 8.33 ms at 60). Latency: none on the P1 Air and P1 AIO, which only shorten the exposure; the Ascent Lite and Lite+ lengthen a short one to a half-cycle indoors, up to 4 ms more at 60 Hz and 5 ms at 50 Hz (the light is half an exposure old), with more motion blur. No effect in bright light, or with Max Exposure under 10 ms (50 Hz) or 8 ms (60 Hz). Only with an fpvOS air unit that has it |
@@ -140,7 +142,7 @@ screen. Your radio's keys can't do it.
 | | White Balance | Auto, or 4000K to 7000K in steps of 100K. With an fpvOS air unit also Lock current: it holds the colour balance it has now, kept across restarts |
 | | Saturation, Contrast, Sharpness | Auto, or 1 to 10 |
 | | 3D DNR | Off · Low · Mid · High · Auto |
-| | Focus Mode | On · Off |
+| | Focus Mode | On · Off. On an Ascent air unit it does nothing at 864p, 1080p120 or in 4:3 |
 | **RADIO** | Bind | only while unlinked |
 | | Channel | opens the [channel page](#channel-power-and-where-you-fly) |
 | | TX Power Mode | FIXED · AUTO. FIXED holds the TX Power level. AUTO lets the link ask the air unit for the power it needs, up to that level. It reads `--` until the air unit has said which it is |
@@ -149,7 +151,7 @@ screen. Your radio's keys can't do it.
 | | VRX Radio Firmware | OPEN8030 · STOCK: the firmware on **this goggle's** radio chip, not the air unit's. OK applies it: the radio restarts and the picture is back in about 10 s |
 | | Auto Standby | ON · OFF |
 | **SERIAL** | Receiving, Frames, Data | read-only: the flight controller's MSP traffic |
-| **INFO** | Model, HW Version, SN, SW Version | read-only. With an fpvOS air unit also fpvOS, kestrel-air, Radio Driver, Radio Firmware, Kernel, Camera and its Capabilities (Air Timing, Radio Clock, Frame Clock, Sensor Timing, Intra Refresh, Camera IMU, FC IMU, Bandwidth Cap, 864p120, 864p144: whichever it has) |
+| **INFO** | Model, HW Version, SN, SW Version | read-only. With an fpvOS air unit also fpvOS, kestrel-air, Radio Driver, Radio Firmware, Kernel, Camera and its Capabilities (Air Timing, Radio Clock, Frame Clock, Sensor Timing, Intra Refresh, Camera IMU, FC IMU, Bandwidth Cap, 864p120, 864p144, 1080p120: whichever it has) |
 
 Rotate and 3D DNR show what the air unit reports it is really running.
 

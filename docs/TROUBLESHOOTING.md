@@ -115,8 +115,8 @@ won't link anyway, bind it again from the menu.
 
 fpvOS is a beta. Fly it, but keep a stock card handy.
 
-- The **Lite+ has no 1080p mode above 100 fps**: its fast modes are 864p120
-  and 864p144 (1536x864).
+- The **Lite+'s 1080p120** is offered by the VRX Pro only, and shows 97% of the
+  camera's width. Its other fast modes are 864p120 and 864p144 (1536x864).
 - **Early presentation** (the top half first, **SPLIT**) only helps on high
   refresh rate displays. On 60 Hz it stays off.
 - **Small, occasional video artifacts** have been seen in test flights.
