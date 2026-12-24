@@ -1,7 +1,7 @@
 # User guide
 
 How to fly and use fpvOS on the Caddx Ascent VRX Pro. This guide is for release
-**2026.11.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
+**2026.12.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
 
 - [The controls](#the-controls)
 - [The live view](#the-live-view)

@@ -29,7 +29,7 @@ If it can be reproduced, open an issue. Pick the right repository:
 | Anything on screen (HUD, menus, DVR, gallery, stats), video, the link | [kestrel-gnd](https://github.com/gehee/kestrel-gnd/issues) |
 | The air unit's camera, encoder or link | [kestrel-air](https://github.com/gehee/kestrel-air/issues) |
 | The image: boot, install, build, WiFi, the card | [fpvOS](https://github.com/gehee/fpvOS/issues/new/choose) |
-| The air unit flasher | [fpvOS_flasher](https://github.com/gehee/fpvOS_flasher/issues) |
+| The fpvOS Companion (flashing, configuration, gallery) | [fpvOS_companion](https://github.com/gehee/fpvOS_companion/issues) |
 | The radio driver | [ar_libre](https://github.com/gehee/ar_libre/issues) |
 
 Not sure? Use fpvOS; it will be moved if it belongs elsewhere.

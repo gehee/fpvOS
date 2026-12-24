@@ -65,5 +65,5 @@ first, then [Discord](https://discord.gg/CXhNKYFF2v).
 | SSH into the air unit over USB (`root` / `root`) | — | ✅ |
 
 The fpvOS air firmware is flashed like a Caddx update, with the Caddx PC tool
-or the [fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/), and flashing
+or the [fpvOS Companion](https://gehee.github.io/fpvOS_companion/#flasher), and flashing
 the stock update brings the unit back.

@@ -1,7 +1,7 @@
 # Hardware
 
 What fpvOS does on each device it runs on, and each device's specs, as of
-2026.11.beta1. How each device installs and goes back to stock is in the
+2026.12.beta1. How each device installs and goes back to stock is in the
 [README](../README.md#install).
 
 ## Features
@@ -31,8 +31,8 @@ picture has too many artifacts to fly.
 | Thermal back-off: low power on the bench, TX capped in flight | ✅ | ✅ | ✅ |
 | Bridge mode: the radio over USB for another device | ✅ | ✅ | ✅ kept across reboots |
 | USB network (CDC-NCM, `192.168.2.1`) and SSH | ✅ | ✅ | ✅ |
-| Install and update from the flasher | ✅ | ✅ | ✅ (Flasher Companion on macOS and Windows from stock) |
-| Back to stock | ✅ stock kept on the other bank until an fpvOS update; the original firmware from the flasher at any time | ✅ as the Lite | ✅ stock kept on its other bank |
+| Install and update from the Companion | ✅ | ✅ | ✅ (its desktop app on macOS and Windows from stock) |
+| Back to stock | ✅ stock kept on the other bank until an fpvOS update; the original firmware from the Companion at any time | ✅ as the Lite | ✅ stock kept on its other bank |
 
 **Receivers and goggles**
 
@@ -53,18 +53,21 @@ picture has too many artifacts to fly.
 | Refresh Sync: the screen follows the camera | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WiFi spectator view for phones | ✅ | — | — | — | — | — |
 | Settings and pairing kept across reboots and updates | ✅ on the card | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash |
-| Time and time zone from the flasher | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Battery clock: the time kept through power-off | ✅ | ❌ not used yet | ✅ | ✅ | ✅ | ? |
+| Time and time zone from the Companion | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Battery clock: the time kept through power-off | ✅ | ✅ | ✅ | ✅ | ✅ | ? |
 | Supply voltage on the HUD (RX SUPPLY) | — | ✅ | ✅ | ✅ | ✅ | — |
 | Status LEDs | — | — | ✅ | ✅ | ✅ | — |
 | Bridge mode: the radio over USB for another device | — | ✅ | ✅ | ✅ | ✅ | ✅ |
 | USB network (CDC-NCM, `192.168.3.1`) and SSH | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Install and update | ✅ write a new card | ✅ flasher | ✅ flasher | ✅ flasher | ✅ flasher | ✅ flasher |
-| Back to stock | ✅ take the card out | ✅ Caddx's own VRX update, from the flasher | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank |
+| Install and update | ✅ write a new card | ✅ Companion | ✅ Companion | ✅ Companion | ✅ Companion | ✅ Companion |
+| Back to stock | ✅ take the card out | ✅ Caddx's own VRX update, from the Companion | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank |
 
 On macOS and Windows, the first install on a stock P1 HD VRX, VR04 HD, VR04 HD
-Pro or SteadyDigital goes through the fpvOS Flasher Companion app, which the
-flasher offers when it's needed.
+Pro, SteadyDigital or Draco goes through the fpvOS Companion's desktop app, which
+the page offers when it's needed.
+
+**BETAFPV P1 AIO:** the P1 Air's board on NOR flash, with the P1 Air's camera,
+radio, video modes and features.
 
 **HGLRC Draco VRX (experimental).** A contributed port, built as a variant of
 the SteadyDigital's image: the same runtime, kernel, decoder, radio profile and
@@ -72,10 +75,10 @@ updater. It has no column above until more units have run it. Checked on one
 Draco (hardware B07) by the port's author: HDMI video, pairing and live video
 from an Ascent Lite+, all eight front keys (the SteadyDigital's seven and a
 REC key), the supply voltage readout, and install from stock, twice. Not on
-this unit: bridge mode and a beeper. The flasher does not offer it yet: it
-installs by hand, as its
+this unit: bridge mode and a beeper. The Companion installs it, with stock kept
+on the other bank; its
 [board notes](../br-external/board/draco/README.md#first-installation-from-b07)
-describe, with stock kept on the other bank.
+describe the install by hand.
 
 ## Specs
 

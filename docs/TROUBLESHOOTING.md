@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Find what you see, then try the fix. This page is for release **2026.11.beta1**.
+Find what you see, then try the fix. This page is for release **2026.12.beta1**.
 If it doesn't solve it, [get help](../SUPPORT.md): say what you see, your
 versions, and attach the [logs](#collecting-logs).
 
@@ -117,6 +117,12 @@ fpvOS is a beta. Fly it, but keep a stock card handy.
 
 - The **Lite+'s 1080p120** is offered by the VRX Pro only, and shows 97% of the
   camera's width. Its other fast modes are 864p120 and 864p144 (1536x864).
+- **4:3, the 50 fps modes and 1080p120** are new in this release: they ran on the
+  bench, not yet in the air.
+- **Two fpvOS links near each other on AUTO HOP** can move to the same channel
+  and disturb each other. Give each a fixed channel, far apart.
+- **A P1 Air, P1 HD VRX or VR04 goggles on fpvOS 2026.11 or older** refuses
+  2026.12: switch it back to stock from the Companion, then install again.
 - **Early presentation** (the top half first, **SPLIT**) only helps on high
   refresh rate displays. On 60 Hz it stays off.
 - **Small, occasional video artifacts** have been seen in test flights.

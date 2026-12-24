@@ -276,7 +276,7 @@ You don't need to assemble any of it by hand — `./build.sh` does it.
 
 fpvOS also builds firmware for the Caddx Ascent Lite and Lite+ air units
 (Hi3516CV610), as an image the Caddx PC tool or the
-[fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/) flashes, and can always
+[fpvOS Companion](https://gehee.github.io/fpvOS_companion/#flasher) flashes, and can always
 reflash with Caddx's own update.
 
 ```sh

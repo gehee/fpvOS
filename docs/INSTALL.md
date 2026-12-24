@@ -25,7 +25,7 @@ its USB cable, and Chrome or Edge on a desktop computer.
 
 ### Get the image
 
-Download [`fpvOS-vrxpro-<version>.img.xz`](https://github.com/gehee/fpvOS/releases/latest) from the
+Download [`fpvos-ascent-vrxpro-<version>.img.xz`](https://github.com/gehee/fpvOS/releases/latest) from the
 assets of the [latest release](https://github.com/gehee/fpvOS/releases/latest). The same
 assets include `SHA256SUMS` if you want to check the download, and the licences
 and sources that go with every image. Or build it yourself: see [BUILD.md](BUILD.md).
@@ -56,8 +56,8 @@ Then write it (replace `/dev/sdX` with your card). `dd` needs the raw image, so
 unpack the release file first:
 
 ```sh
-xz -dk fpvOS-vrxpro-<version>.img.xz
-sudo dd if=fpvOS-vrxpro-<version>.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk fpvos-ascent-vrxpro-<version>.img.xz
+sudo dd if=fpvos-ascent-vrxpro-<version>.img of=/dev/sdX bs=4M conv=fsync status=progress
 sudo sgdisk -e /dev/sdX     # move the backup GPT to the end of the card
 sync
 ```
@@ -96,17 +96,17 @@ keyframe bursts), and what gives the end-to-end measurements on the stats
 screen, the HUD that moves with the aircraft and the flight controller
 telemetry. [The full list](FAQ.md#what-the-fpvos-air-image-adds).
 
-**This is the one step that writes to your hardware.** The flasher sends the
+**This is the one step that writes to your hardware.** The Companion sends the
 same messages the Caddx PC tool does, to the updater already on the unit, and it
 checks the image before anything is sent. Even so, it is new software: an
 interrupted flash can leave a unit that has to be recovered by hand. Keep the
 cable in and the unit powered until the page says it's done.
 
-1. Download [`fpvOS-<version>-Ascent_H_Sky_18_21_10.img`](https://github.com/gehee/fpvOS/releases/latest) from the assets of the same
+1. Download [`Ascent_H_Sky_18_21_10.img`](https://github.com/gehee/fpvOS/releases/latest) from the assets of the same
    [release](https://github.com/gehee/fpvOS/releases/latest). **Keep the file
-   name**: the flasher and the Caddx PC tool both check that it ends in the
+   name**: the Companion and the Caddx PC tool both check that it ends in the
    stock name.
-2. Open the **[fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/)** in
+2. Open the **[fpvOS Companion](https://gehee.github.io/fpvOS_companion/#flasher)** in
    Chrome or Edge on a desktop computer. Nothing to install.
 3. Close the Caddx PC tool and any serial terminal: only one program can open
    the port. On Linux your user needs access to `/dev/ttyACM*` (the `dialout`
@@ -146,7 +146,7 @@ know first:
 - Settings live on the card too, so they start from the defaults again.
 
 The air unit is updated the same way: flash the newer
-[`fpvOS-<version>-Ascent_H_Sky_18_21_10.img`](https://github.com/gehee/fpvOS/releases/latest).
+[`Ascent_H_Sky_18_21_10.img`](https://github.com/gehee/fpvOS/releases/latest).
 
 ## Going back to stock
 
@@ -154,12 +154,12 @@ The air unit is updated the same way: flash the newer
 internal firmware exactly as it did before: fpvOS never writes to its memory.
 
 **The air unit:** if fpvOS went on over the stock firmware, the unit still keeps
-stock on its other bank. Connect it to the flasher, open Advanced and press
-**Switch to stock firmware** (from fpvOS 2026.10.beta4-100 on): it restarts into
-stock, and installing fpvOS from the flasher brings fpvOS back. An fpvOS update
+stock on its other bank. Connect it to the Companion's Flasher and press
+**Tools › Switch to stock** (from fpvOS 2026.10.beta4-100 on): it restarts into
+stock, and installing fpvOS from the Companion brings fpvOS back. An fpvOS update
 writes over that bank, and the unit then says it holds no stock firmware: then
 flash Caddx's own Ascent air unit update, the same way you flashed ours. The
-flasher takes Caddx's `.zip` download as it is. A unit with the
+Companion takes Caddx's `.zip` download as it is. A unit with the
 fpvOS air image that you've connected to over SSH can also be switched to the
 stock app without flashing, with `touch /usrdata/fpv/air/disable`, from the
 next boot.
@@ -186,9 +186,9 @@ over WiFi - so the default password is not reachable by anyone nearby.
 
 **The air unit** (fpvOS image) answers at **192.168.2.1**, every fpvOS air
 unit, with 192.168.2.200-209 for your computer, once its USB is in network
-mode. An Ascent Lite or Lite+ starts as a USB serial device (what the Flasher
-talks to): switch it with the Flasher's **Switch to network mode** (open the
-Flasher with `?dev` at the end of its address to see it), which lasts until the
+mode. An Ascent Lite or Lite+ starts as a USB serial device (what the Companion
+talks to): switch it with its **Switch to network mode** (open the
+Companion with `?dev` at the end of its address to see it), which lasts until the
 unit restarts, or, once you are in, `echo rndis > /factory/run_rndis_flag`
 to have it start in network mode every time. A P1 Air comes up in network mode. The login is `root` / `root` by default; see
 [BUILD.md](BUILD.md#the-air-unit) to set your own.
