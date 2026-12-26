@@ -43,6 +43,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_P1_AIR
 	  booted) before selecting it; preserve the stock bank, factory
 	  calibration and user settings. Stock clean mode is only an installer.
 
+config BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR
+	bool "HGLRC Draco A2 Pro Air NAND"
+	depends on BR2_FPVOS_BOARD_DRACO_AIR
+	help
+	  Direct boot with an embedded fpvOS recovery system. Write and
+	  verify the target bank (the one holding fpvOS, else the one not
+	  booted) before selecting it; preserve the stock bank, factory
+	  calibration and user settings. Stock clean mode is only an installer.
+
 config BR2_PACKAGE_FPVOS_UPDATE_P1_GOGGLE
 	bool "BETAFPV P1 goggles NAND"
 	depends on BR2_FPVOS_BOARD_P1_GOGGLE

@@ -1,0 +1,365 @@
+diff -ruN a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/artosyn/ar-cvisp.c
+--- a/overlay/drivers/media/artosyn/ar-cvisp.c	2026-12-25 01:18:42.686486574 -0500
++++ b/overlay/drivers/media/artosyn/ar-cvisp.c	2026-12-25 01:18:42.687060118 -0500
+@@ -175,14 +175,14 @@
+  * inside it and its overhang writes exactly the four luma and eight chroma
+  * rows of tail, so that buffer reports the vendor's extents.
+  */
+-#define AR_CVISP_WIDTH			1920
+-#define AR_CVISP_HEIGHT			1080
++#define AR_CVISP_WIDTH			2560
++#define AR_CVISP_HEIGHT			1440
+ #define AR_CVISP_Y_STRIDE		2048
+ #define AR_CVISP_C_STRIDE		1024
+ 
+ /* Y, U and V: the block writes three separate plane bases. */
+ #define AR_CVISP_PLANES			3
+-/* The buffers are sized for 1080p; a smaller frame (the sensor's, see
++/* The buffers are sized for the sensor's full frame; a smaller frame (see
+  * ar_cvisp_frame) is written into them at the same strides.
+  */
+ 
+@@ -385,7 +385,8 @@
+ /*
+  * The frame: as configured once the block is, before that the sensor's
+  * current format (its module parameter or V4L2 format picks the mode), which
+- * is what the chain will be brought up with. 1080p if neither is known.
++ * is what the chain will be brought up with. The largest frame the buffers
++ * hold if neither is known.
+  */
+ static void ar_cvisp_frame(struct ar_cvisp *cv, u32 *w, u32 *h)
+ {
+diff -ruN a/overlay/drivers/media/artosyn/ar-isp-de3d-geom.h b/overlay/drivers/media/artosyn/ar-isp-de3d-geom.h
+--- a/overlay/drivers/media/artosyn/ar-isp-de3d-geom.h	2026-12-25 01:18:42.695867066 -0500
++++ b/overlay/drivers/media/artosyn/ar-isp-de3d-geom.h	2026-12-25 01:18:42.697187091 -0500
+@@ -75,6 +75,53 @@
+ /* The work mode the vendor passes; only bit 0 reaches 0x2e7c. */
+ #define AR_ISP_DE3D_WORK_MODE		1
+ 
++/*
++ * The three working buffers, for a frame of width x height, width being the
++ * padded width the geometry pass sees (the frame plus AR_ISP_DE3D_BUF_PAD).
++ * The same derivation ar-isp-regs.h states against the vendor's arithmetic
++ * and check-de3d-geometry.py runs against the constants there: at the
++ * reference frame these reproduce them exactly.
++ */
++#define AR_ISP_DE3D_BUF_PAD		8
++#define AR_ISP_DE3D_PAGE		0x1000u
++
++static inline u32 ar_isp_de3d_page_align(u32 v)
++{
++	return (v + AR_ISP_DE3D_PAGE - 1) & ~(AR_ISP_DE3D_PAGE - 1);
++}
++
++/* The working stride and the block-grid stride, as ar_isp_de3d_geom_pack
++ * computes them for the descriptor registers.
++ */
++static inline u32 ar_isp_de3d_stride(u32 width)
++{
++	return AR_ISP_DE3D_ALIGN256(AR_ISP_DE3D_CEIL(width,
++						      AR_ISP_DE3D_TILE20) *
++				    AR_ISP_DE3D_BLOCK16);
++}
++
++static inline u32 ar_isp_de3d_stride2(u32 width)
++{
++	return AR_ISP_DE3D_ALIGN256(AR_ISP_DE3D_CEIL(width,
++						     AR_ISP_DE3D_BLOCK8));
++}
++
++static inline u32 ar_isp_de3d_buf0_size(u32 width, u32 height)
++{
++	return ar_isp_de3d_page_align(ar_isp_de3d_stride(width) * height);
++}
++
++static inline u32 ar_isp_de3d_buf1_size(u32 width, u32 height)
++{
++	return ar_isp_de3d_page_align(ar_isp_de3d_stride(width) * height / 2);
++}
++
++static inline u32 ar_isp_de3d_buf2_size(u32 width, u32 height)
++{
++	return ar_isp_de3d_page_align(ar_isp_de3d_stride2(width) *
++				      (AR_ISP_DE3D_CEIL(height, 8) + 2));
++}
++
+ struct ar_isp_de3d_geom_reg {
+ 	u16 off;	/* from AR_ISP_DE3D_BANK */
+ 	u32 mask;	/* the bits this pass owns; the rest are left alone */
+@@ -134,7 +181,10 @@
+ 	 * fixed 200. The vendor truncates the percentage on its own before
+ 	 * adding, so the two terms are computed separately here as well.
+ 	 */
+-	u32 blank = hts - width;
++	/* A line length below the frame width would wrap the subtraction; the
++	 * delay is meaningless there, so it takes the smallest blanking.
++	 */
++	u32 blank = hts > width ? hts - width : 0;
+ 	u32 delay = blank + (blank * AR_ISP_DE3D_DELAY_PCT) / 100 +
+ 		    AR_ISP_DE3D_DELAY_BIAS;
+ 
+diff -ruN a/overlay/drivers/media/artosyn/ar-isp-main.c b/overlay/drivers/media/artosyn/ar-isp-main.c
+--- a/overlay/drivers/media/artosyn/ar-isp-main.c	2026-12-25 01:18:42.689060129 -0500
++++ b/overlay/drivers/media/artosyn/ar-isp-main.c	2026-12-25 01:18:42.690963338 -0500
+@@ -174,12 +174,12 @@
+ MODULE_PARM_DESC(ar_isp_de3d_hts,
+ 		 "de3d sensor line length in pixels (0: the NT99235's 2200)");
+ 
+-static u32 frame_w_ovr;
++u32 frame_w_ovr;
+ module_param(frame_w_ovr, uint, 0444);
+ MODULE_PARM_DESC(frame_w_ovr,
+ 		 "configure the replay for this width instead of the source's (0: the source's own); 1920 keeps the 1080p tables untouched");
+ 
+-static u32 frame_h_ovr;
++u32 frame_h_ovr;
+ module_param(frame_h_ovr, uint, 0444);
+ MODULE_PARM_DESC(frame_h_ovr,
+ 		 "configure the replay for this height instead of the source's (0: the source's own)");
+@@ -206,7 +206,20 @@
+ 	{ AR_ISP_DE3D_BUF2_B,		"de3d_buf2_b" },
+ 	{ AR_ISP_OUT_COMMIT,		"out_commit" },
+ 	{ AR_ISP_IN_GEOMETRY,		"in_geometry" },
++	{ AR_ISP_IN_GEOMETRY_ARM,	"in_geometry_arm" },
++	{ AR_ISP_IN_GEOMETRY2,		"in_geometry2" },
++	{ AR_ISP_IN_GEOMETRY3,		"in_geometry3" },
++	{ AR_ISP_IN_GEOMETRY4,		"in_geometry4" },
++	{ AR_ISP_IN_GEOMETRY_OUT,	"in_geometry_out" },
+ 	{ AR_ISP_IN_LINETIME,		"in_linetime" },
++	{ AR_ISP_DE3D_DELAY,		"de3d_delay" },
++	{ AR_ISP_DE3D_BUF0_DESC,	"de3d_buf0_desc" },
++	{ AR_ISP_DE3D_BUF1_DESC,	"de3d_buf1_desc" },
++	{ AR_ISP_DE3D_DELAY2,		"de3d_delay2" },
++	{ AR_ISP_DE3D_BLOCKS,		"de3d_blocks" },
++	{ AR_ISP_DE3D_TILES,		"de3d_tiles" },
++	{ AR_ISP_DE3D_PAD,		"de3d_pad" },
++	{ AR_ISP_DE3D_MODE,		"de3d_mode" },
+ };
+ 
+ /* The vendor's final ISP run: the 69 writes it issues AFTER re-initialising the CSI-2
+diff -ruN a/overlay/drivers/media/artosyn/ar-isp-priv.h b/overlay/drivers/media/artosyn/ar-isp-priv.h
+--- a/overlay/drivers/media/artosyn/ar-isp-priv.h	2026-12-25 01:18:42.692306957 -0500
++++ b/overlay/drivers/media/artosyn/ar-isp-priv.h	2026-12-25 01:18:42.693846384 -0500
+@@ -168,6 +168,11 @@
+ /* de3d's sensor line-length override; 0 keeps AR_ISP_DE3D_HTS. */
+ extern unsigned int ar_isp_de3d_hts;
+ 
++/* The frame-width and -height overrides; 0 keeps the source's own frame.
++ * The de3d working buffers are sized from them at probe time.
++ */
++extern u32 frame_w_ovr, frame_h_ovr;
++
+ /*
+  * The replayed registers that hold the frame: every one the provenance audit
+  * classes as frame geometry, and the statistics windows whose library image
+diff -ruN a/overlay/drivers/media/artosyn/ar-isp-regs.h b/overlay/drivers/media/artosyn/ar-isp-regs.h
+--- a/overlay/drivers/media/artosyn/ar-isp-regs.h	2026-12-25 01:18:42.701637215 -0500
++++ b/overlay/drivers/media/artosyn/ar-isp-regs.h	2026-12-25 01:18:42.702548190 -0500
+@@ -60,6 +60,23 @@
+ #define AR_ISP_DE3D_BUF2_B		0x2e88
+ 
+ /*
++ * The geometry registers de3d's own pass writes, as offsets from the 0x2e00
++ * bank in ar-isp-de3d-geom.h: the line delay (twice), the buffer 0 and 1
++ * descriptors with their strides, the block counts, the tile count across the
++ * padded width, the tile pad, and the work mode. Dumped beside the descriptors
++ * above, because a frame the block mis-sees shows up here as a wrong delay or
++ * stride before it shows up anywhere else.
++ */
++#define AR_ISP_DE3D_DELAY		0x2e24
++#define AR_ISP_DE3D_BUF0_DESC		0x2e38
++#define AR_ISP_DE3D_BUF1_DESC		0x2e40
++#define AR_ISP_DE3D_DELAY2		0x2e48
++#define AR_ISP_DE3D_BLOCKS		0x2e54
++#define AR_ISP_DE3D_TILES		0x2e68
++#define AR_ISP_DE3D_PAD			0x2e74
++#define AR_ISP_DE3D_MODE		0x2e7c
++
++/*
+  * Sizes, derived from the vendor's own arithmetic rather than from the gaps
+  * between its allocations.
+  *
+@@ -120,6 +137,19 @@
+ #define AR_ISP_IN_LINETIME		0x2e98
+ 
+ /*
++ * The rest of the geometry cluster. The vendor's setup writes the reference
++ * frame to every one of them - 0x04380780 at 0x706c through 0x707c and
++ * 0x021c03c0 at 0x7080 - and 0x7070 is the entry whose write kills the input
++ * geometry during a bisect. Dumped beside in_geometry: when the block stops
++ * seeing the frame, these say which of them moved.
++ */
++#define AR_ISP_IN_GEOMETRY_ARM		0x7070
++#define AR_ISP_IN_GEOMETRY2		0x7074
++#define AR_ISP_IN_GEOMETRY3		0x7078
++#define AR_ISP_IN_GEOMETRY4		0x707c
++#define AR_ISP_IN_GEOMETRY_OUT		0x7080
++
++/*
+  * Coefficient table descriptors. Each holds the physical address of a DMA buffer
+  * the block fetches when the matching bit is written to AR_ISP_TABLE_COMMIT.
+  *
+diff -ruN a/overlay/drivers/media/artosyn/ar-isp-tables.c b/overlay/drivers/media/artosyn/ar-isp-tables.c
+--- a/overlay/drivers/media/artosyn/ar-isp-tables.c	2026-12-25 01:18:42.698927546 -0500
++++ b/overlay/drivers/media/artosyn/ar-isp-tables.c	2026-12-25 01:18:42.700593040 -0500
+@@ -45,6 +45,7 @@
+ #include "ar-isp-lnr.h"
+ #include "ar-isp-de3d.h"
+ #include "ar-isp-de3d-geom.h"
++#include "ar-frame-geom.h"
+ #include "ar-isp-cfa.h"
+ #include "ar-isp-cnf.h"
+ #include "ar-isp-cm.h"
+@@ -1867,6 +1868,23 @@
+ 	return NULL;
+ }
+ 
++/*
++ * The de3d working buffer sizes for the frame the module will run at, by the
++ * vendor's own arithmetic (ar-isp-regs.h and check-de3d-geometry.py). At the
++ * reference frame these reproduce the constants they replace exactly; the
++ * parameters are read-only, so prepare and release compute the same sizes.
++ */
++static void ar_isp_de3d_sizes(u32 *sz)
++{
++	u32 w = (frame_w_ovr ? frame_w_ovr : AR_FRAME_REF_W) +
++		AR_ISP_DE3D_BUF_PAD;
++	u32 h = frame_h_ovr ? frame_h_ovr : AR_FRAME_REF_H;
++
++	sz[0] = ar_isp_de3d_buf0_size(w, h);
++	sz[1] = ar_isp_de3d_buf1_size(w, h);
++	sz[2] = ar_isp_de3d_buf2_size(w, h);
++}
++
+ void ar_isp_tables_prepare(struct ar_isp *isp)
+ {
+ 	struct device *dev = isp->dev;
+@@ -1955,18 +1973,13 @@
+ 	}
+ 
+ 	if (de3d) {
+-		static const struct {
+-			const char *name;
+-			size_t size;
+-		} buf[3] = {
+-			{ "de3d0", AR_ISP_DE3D_BUF0_SIZE },
+-			{ "de3d1", AR_ISP_DE3D_BUF1_SIZE },
+-			{ "de3d2", AR_ISP_DE3D_BUF2_SIZE },
+-		};
+-
+-		for (unsigned int i = 0; i < ARRAY_SIZE(buf); i++)
+-			isp->de3d[i] = ar_isp_alloc(isp, buf[i].name,
+-						    buf[i].size,
++		static const char *const names[3] = { "de3d0", "de3d1",
++						      "de3d2" };
++		u32 size[3];
++
++		ar_isp_de3d_sizes(size);
++		for (unsigned int i = 0; i < ARRAY_SIZE(names); i++)
++			isp->de3d[i] = ar_isp_alloc(isp, names[i], size[i],
+ 						    &isp->de3d_dma[i]);
+ 	}
+ 
+@@ -2037,11 +2050,9 @@
+ 		dma_free_coherent(isp->dev, AR_ISP_LTM_STATS_SIZE,
+ 				  isp->ltm_stats, isp->ltm_stats_dma);
+ 	{
+-		static const size_t sz[3] = {
+-			AR_ISP_DE3D_BUF0_SIZE, AR_ISP_DE3D_BUF1_SIZE,
+-			AR_ISP_DE3D_BUF2_SIZE,
+-		};
++		u32 sz[3];
+ 
++		ar_isp_de3d_sizes(sz);
+ 		for (unsigned int i = 0; i < ARRAY_SIZE(sz); i++)
+ 			if (isp->de3d[i])
+ 				dma_free_coherent(isp->dev, sz[i], isp->de3d[i],
+diff -ruN a/overlay/drivers/media/artosyn/ar-vif.c b/overlay/drivers/media/artosyn/ar-vif.c
+--- a/overlay/drivers/media/artosyn/ar-vif.c	2026-12-25 01:18:42.682060088 -0500
++++ b/overlay/drivers/media/artosyn/ar-vif.c	2026-12-25 01:18:42.685008833 -0500
+@@ -152,10 +152,15 @@
+ 
+ /* Per-view FIFO partition: three 10-bit allocations in bits 29 through 0, with
+  * bits 31 and 30 encoding the AXI burst length as 0 for 4, 1 for 8 and 2 for
+- * 16. A raw capture gets an equal allocation across the three fields.
++ * 16. A raw capture gets an equal allocation across the three fields. The
++ * allocation is the view's line in 8-byte units, so it follows the width: 480
++ * at the vendor's 1920 pixels, 640 at this sensor's full 2560. A line wider
++ * than the allocation overflows the partition mid-frame and the view never
++ * completes one.
+  */
+ #define AR_VIF_VIEW_FIFO(v)		(0x140 + (v) * 4)
+-#define AR_VIF_FIFO_ALLOCATION		480
++#define AR_VIF_FIFO_ALLOCATION(width) \
++	DIV_ROUND_UP((width) * AR_VIF_BYTES_PER_PIXEL, 8)
+ #define AR_VIF_FIFO_BURST_16		BIT(31)
+ 
+ /* Buffer-address latch pulse in the view control register. */
+@@ -209,9 +214,12 @@
+ #define AR_VIF_VIEW_CONTROL_VALUE	0x0000c068
+ #define AR_VIF_VIEW_MUX_VALUE		0xffffffff
+ 
+-/* Per-view FIFO partition the capture is configured with: the enable bit plus
+- * three 480-entry fields. The init-table value is what the register reads back
+- * once the vendor has torn the capture down again.
++/* The vendor's 1920-pixel instance of the FIFO partition: the enable bit plus
++ * three equal 480-entry fields. ar_vif_configure() derives the allocation from
++ * the line's width instead, so a wider frame gets its wider partition; this is
++ * the value the write trace carries and the reference for the derivation. The
++ * init-table value is what the register reads back once the vendor has torn
++ * the capture down again.
+  */
+ #define AR_VIF_VIEW_FIFO_SPLIT		0x1e0781e0
+ #define AR_VIF_VIEW_FIFO_ENABLE		BIT(31)
+@@ -689,6 +697,9 @@
+ 	// then begins inside the last and the view never completes a frame.
+ 	u32 units = DIV_ROUND_UP(vif->format.bytesperline, AR_VIF_STRIDE_UNIT);
+ 	u32 groups = DIV_ROUND_UP(width, AR_VIF_PIXELS_PER_GROUP);
++	u32 fifo_alloc = AR_VIF_FIFO_ALLOCATION(width);
++	u32 fifo_partition = (fifo_alloc << 20) | (fifo_alloc << 10) |
++			     fifo_alloc;
+ 	u32 stride;
+ 	u32 view_control;
+ 
+@@ -754,19 +765,18 @@
+ 	 * enable bit, then the same value with it. A register snapshot of the
+ 	 * streaming vendor reads the init value here because the vendor rewrites
+ 	 * it during a later teardown; the write trace shows the split is what the
+-	 * capture is configured with.
++	 * capture is configured with. The allocation follows the line's width,
++	 * equal across the partition's three fields.
+ 	 */
+ 	if (fifo_split) {
++		ar_vif_write(vif, AR_VIF_VIEW_FIFO(AR_VIF_VIEW), fifo_partition);
+ 		ar_vif_write(vif, AR_VIF_VIEW_FIFO(AR_VIF_VIEW),
+-			     AR_VIF_VIEW_FIFO_SPLIT);
+-		ar_vif_write(vif, AR_VIF_VIEW_FIFO(AR_VIF_VIEW),
+-			     AR_VIF_VIEW_FIFO_SPLIT | AR_VIF_VIEW_FIFO_ENABLE);
++			     fifo_partition | AR_VIF_VIEW_FIFO_ENABLE);
+ 	} else {
+ 		ar_vif_write(vif, AR_VIF_VIEW_FIFO(AR_VIF_VIEW), 0x86018060);
+ 	}
+ 
+-	ar_vif_write(vif, AR_VIF_VIEW_FIFO_BURST(AR_VIF_VIEW),
+-		     AR_VIF_FIFO_ALLOCATION);
++	ar_vif_write(vif, AR_VIF_VIEW_FIFO_BURST(AR_VIF_VIEW), fifo_alloc);
+ 
+ 	/* View source mux: the nibble for this view selects its input, where
+ 	 * 8 + n is MIPI receive pipe n. The reset and teardown value leaves every
+@@ -1019,10 +1029,15 @@
+ 	if (irq_log_n < 64) {
+ 		irq_log_n++;
+ 		dev_info(vif->dev,
+-			 "irq %u: bp 0x%08x intr 0x%08x w184 0x%08x isp %08x %08x %08x %08x meas %08x %08x\n",
++			 "irq %u: bp 0x%08x intr 0x%08x w184 0x%08x isp %08x %08x %08x %08x fe %08x %08x ispif %08x %08x cross %08x %08x meas %08x %08x\n",
+ 			 irq_log_n, bp_status, intr_status, view_full,
+ 			 ar_vif_read(vif, 0x104), ar_vif_read(vif, 0x108),
+ 			 ar_vif_read(vif, 0x10c), ar_vif_read(vif, 0x110),
++			 ar_vif_read(vif, AR_VIF_FE_GEOMETRY_MARGIN),
++			 ar_vif_read(vif, AR_VIF_FE_GEOMETRY),
++			 ar_vif_read(vif, 0x114), ar_vif_read(vif, 0x118),
++			 ar_vif_read(vif, AR_VIF_FE_CONTROL),
++			 ar_vif_read(vif, AR_VIF_FE_EXTRA),
+ 			 ar_vif_read(vif, 0x1f0), ar_vif_read(vif, 0x1f8));
+ 	}
+ 

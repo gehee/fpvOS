@@ -1,0 +1,8 @@
+config BR2_PACKAGE_DRACO_AIR_VENDOR
+	bool "Draco A2 Pro Air stock runtime"
+	depends on BR2_aarch64
+	help
+	  Extract the pinned HGLRC Draco A2 Pro Air (SZ A1_SKY) 2.0.0 B07
+	  release for the stock-runtime air implementation. The image is
+	  taken from the download directory; this does not install or flash
+	  it. Only the extracted manifest is published.

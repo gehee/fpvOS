@@ -15,6 +15,7 @@
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
+#   ./build.sh draco-air-source [config|all|recovery] # HGLRC Draco A2 Pro Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
 #
 # Prerequisites:
@@ -75,6 +76,7 @@ P1_GND_OUT="$ROOT/output/p1-gnd"
 STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
+DRACO_AIR_SOURCE_OUT="$ROOT/output/draco-air-source"
 P1_AIO_OUT="$ROOT/output/p1-aio"
 
 # The VRX Pro is the default board; ascent-vrx-pro names it like the others.
@@ -133,6 +135,19 @@ case "${1:-all}" in
       # (images/kernel-recovery.img), from a copy of the source build's kernel.
       recovery) "$EXT/board/p1-air/recovery-kernel.sh" "$P1_AIR_SOURCE_OUT" ;;
       *) echo "usage: $0 p1-air-source [config|all|recovery]" >&2; exit 1 ;;
+    esac ;;
+
+  draco-air-source)
+    # The draco_air_pro profile lives beside the board until it is upstreamed.
+    export OPEN8030_PRIVATE_DIR="$EXT/board/draco-air/open8030-profile"
+    case "${2:-all}" in
+      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_AIR_SOURCE_OUT" dracoair_source_defconfig ;;
+      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_AIR_SOURCE_OUT" dracoair_source_defconfig
+              make -C "$DRACO_AIR_SOURCE_OUT" ;;
+      # The slim upload recovery kernel the HID loader boots
+      # (images/kernel-recovery.img), from a copy of the source build's kernel.
+      recovery) "$EXT/board/draco-air/recovery-kernel.sh" "$DRACO_AIR_SOURCE_OUT" ;;
+      *) echo "usage: $0 draco-air-source [config|all|recovery]" >&2; exit 1 ;;
     esac ;;
   p1-aio)
     case "${2:-all}" in

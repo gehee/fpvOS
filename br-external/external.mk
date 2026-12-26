@@ -50,8 +50,9 @@ endif
 # (which includes match-built kernel modules and is packaged afterwards).
 ifeq ($(BR2_PACKAGE_FPVOS_RECOVERY),y)
 LINUX_DEPENDENCIES += fpvos-recovery
-# linux.mk has already instantiated its generic package by this point.
-$(LINUX_DIR)/.stamp_configured: $(FPVOS_RECOVERY_DIR)/.stamp_target_installed
+# linux.mk has already instantiated its generic package by this point. The
+# kconfig fixup chain hangs off .stamp_dotconfig, not .stamp_configured.
+$(LINUX_DIR)/.stamp_dotconfig: $(FPVOS_RECOVERY_DIR)/.stamp_target_installed
 define FPVOS_RECOVERY_KERNEL_CONFIG
 	$(call KCONFIG_SET_OPT,CONFIG_INITRAMFS_SOURCE,"$(FPVOS_RECOVERY_DIR)/root $(FPVOS_RECOVERY_DIR)/nodes.list")
 	$(call KCONFIG_SET_OPT,CONFIG_INITRAMFS_ROOT_UID,$(shell id -u))
@@ -82,8 +83,13 @@ endif
 # Every image names its fpvOS version the same way (scripts/fpvos-version):
 # /etc/fpvos-version, which fpvos-update reports to the Flasher. Written at
 # every build, so it never lags behind the tree it was built from.
+# /etc/app.version carries the same version for the ground: the air app's
+# version message parses its APP_VERSION= line, and the info's stock= key
+# reads it (the goggle shows both as the unit's software version).
 define FPVOS_VERSION_FILE
-	$(BR2_EXTERNAL_FPVOS_PATH)/../scripts/fpvos-version > $(TARGET_DIR)/etc/fpvos-version
+	v=$$($(BR2_EXTERNAL_FPVOS_PATH)/../scripts/fpvos-version); \
+	echo "$$v" > $(TARGET_DIR)/etc/fpvos-version; \
+	printf 'APP_VERSION=%s\n' "$$v" > $(TARGET_DIR)/etc/app.version
 endef
 TARGET_FINALIZE_HOOKS += FPVOS_VERSION_FILE
 

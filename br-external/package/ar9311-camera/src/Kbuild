@@ -1,1 +1,2 @@
 obj-m += sc231ai.o
+obj-m += os04j10.o

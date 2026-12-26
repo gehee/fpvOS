@@ -1,0 +1,26 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-isp: take a frame up to the sensor's own size
+
+The capture start took the 1080p reference's width exactly and at most
+its height: the Draco air's OS04J10 streams its full 2560x1440 frame and
+the check rejected it before any geometry was programmed. The bound is
+now the largest frame the chain scales (the OS04J10's, with the eight-row
+margin the check always had); the replay's geometry is still rewritten
+for anything other than the reference, as it logs.
+--- a/overlay/drivers/media/artosyn/ar-isp-main.c
++++ b/overlay/drivers/media/artosyn/ar-isp-main.c
+@@ -812,10 +812,11 @@
+ 	    !isp->tone || !isp->rro || !isp->rro_face || !isp->hist ||
+ 	    !isp->ltm_page || !isp->ltm_stats || !isp->de3d[0] ||
+ 	    !isp->de3d[1] || !isp->de3d[2]) return -ENOMEM;
+-	/* Fewer rows only: the lines stay the 1080p mode's, the one line de3d's
+-	 * recovered delay (AR_ISP_DE3D_HTS) is for.
++	/* The frame the sensor gives, up to the OS04J10's 2560x1440 with the
++	 * eight-row margin: the 1080p replay's geometry is rewritten for
++	 * anything else, as logged below.
+ 	 */
+-	if (fmt.width != AR_FRAME_REF_W || fmt.height > AR_FRAME_REF_H ||
++	if (fmt.width > 2560 || fmt.height > 1448 ||
+ 	    fmt.height % 8)
+ 		return -EINVAL;
+ 	isp->frame_w = fmt.width;
