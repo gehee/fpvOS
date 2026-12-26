@@ -146,7 +146,7 @@ screen. Your radio's keys can't do it.
 | **RADIO** | Bind | only while unlinked |
 | | Channel | opens the [channel page](#channel-power-and-where-you-fly) |
 | | TX Power Mode | FIXED · AUTO. FIXED holds the TX Power level. AUTO lets the link ask the air unit for the power it needs, up to that level. It reads `--` until the air unit has said which it is |
-| | TX Power | The level; in AUTO, the most the air unit may use. Lite: 25 mW · 100 mW (AUTO: 100). Lite+ with the fpvOS air image: 25 · 100 · 150 · 200 · 316 · 400 · 500 mW (AUTO: 150 to 500). Lite+ with Caddx's own air app: 25 · 100 · 200 · 500 mW (AUTO: 500 only) |
+| | TX Power | The level; in AUTO, the most the air unit may use. Lite: 25 mW · 100 mW (AUTO: 100). Lite+ with the fpvOS air image: 25 · 100 · 150 · 200 · 316 · 400 · 500 mW (AUTO: 150 to 500). GT Pro 4W with the fpvOS air image: 25 · 100 · 200 · 500 mW · 1 · 2.5 · 4 W, in both modes. Lite+ with Caddx's own air app: 25 · 100 · 200 · 500 mW (AUTO: 500 only) |
 | | Max MCS | AUTO · MCS 0 to 11: the highest MCS the goggle's radio may receive at (shown while it runs Open8030) |
 | | VRX Radio Firmware | OPEN8030 · STOCK: the firmware on **this goggle's** radio chip, not the air unit's. OK applies it: the radio restarts and the picture is back in about 10 s |
 | | Auto Standby | ON · OFF |

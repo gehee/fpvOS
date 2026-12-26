@@ -10,9 +10,9 @@
 #   gtpro-settings apply          the next boot (app-volume), before the apps
 #
 # What is carried: the paired receiver, the camera's settings, SSH's
-# authorized_keys (public keys alone) and whether the apps start at boot. Not
-# the power limit, air/max_dbm: that is raised again by hand. Only a unit that
-# has no settings of its own takes them, and only its own (the chip's ID).
+# authorized_keys (public keys alone), whether the apps start at boot, and the
+# power limit, air/max_dbm, where one is set. Only a unit that has no settings of
+# its own takes them, and only its own (the chip's ID).
 u=/usrdata
 new=$u/settings.new
 
@@ -39,6 +39,12 @@ save() {
 	echo "unit $id"
 	if fresh; then echo "fresh yes"; else echo "fresh no"; fi
 	if [ -e $u/fpv/air/manual ]; then echo "autostart off"; else echo "autostart on"; fi
+	# as gtpro-app reads it: one that is no number is 11 (25 mW)
+	if [ -e $u/fpv/air/max_dbm ]; then
+		max=$(cat $u/fpv/air/max_dbm)
+		case $max in [1-9]|[1-9][0-9]) ;; *) max=11 ;; esac
+		echo "maxdbm $max"
+	fi
 	cd $u && for f in factory/*.json ssh/authorized_keys; do
 		[ -s $f ] && allowed $f && echo "file $f $(base64 $f | tr -d '\n')"
 	done
@@ -56,6 +62,8 @@ restore() {
 		case $what in
 		gtpro-settings|unit|fresh|end) ;;
 		autostart) case $name in on) ;; off) : > $new.part/manual ;; *) no "autostart $name" ;; esac ;;
+		maxdbm)
+			case $name in [1-9]|[1-9][0-9]) echo $name > $new.part/max_dbm ;; *) no "maxdbm $name" ;; esac ;;
 		file)
 			allowed "$name" && [ -n "$data" ] && [ -z "$rest" ] || no "not a setting: $name"
 			echo "$data" | base64 -d > $new.part/$name 2>/dev/null && [ -s $new.part/$name ] &&
@@ -80,6 +88,9 @@ apply() {
 		cp $f $to.new && chmod 600 $to.new && sync && mv $to.new $to || return 1
 	done
 	[ ! -e $new/manual ] || : > $u/fpv/air/manual
+	if [ -e $new/max_dbm ]; then
+		cp $new/max_dbm $u/fpv/air/max_dbm.new && sync && mv $u/fpv/air/max_dbm.new $u/fpv/air/max_dbm || return 1
+	fi
 	: > $u/settings.kept
 	sync && rm -rf $new && sync
 	echo "gtpro-settings: the settings from before the flash are back"

@@ -83,6 +83,7 @@ open8030_files() {
 		cp $air/open8030/open8030.img /tmp/o8030/ || return 1
 	init=$(sed -n 's/^.*"pwr_init": *\([0-9][0-9]*\).*$/\1/p' $fpv/boot_ar8030/$cfg)
 	case $init in ""|*[!0-9]*) return 1 ;; esac     # exactly one, a number
+	[ $init -le 11 ] || init=11     # 25 mW until kestrel-air sets the level
 	[ $init -le $max ] || init=$max
 	sed 's/\("pwr_init": *\)[0-9][0-9]*/\1'$init'/' $fpv/boot_ar8030/$cfg > /tmp/o8030/$cfg &&
 		[ -s /tmp/o8030/$cfg ]
@@ -178,10 +179,16 @@ start() {
 	preflight && cool && modules || return 1
 	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
 	gpio 63 1; gpio 8 1
-	# 11 dBm (25 mW) at most until the amplifier has been measured on a bench:
-	# a number in $air/max_dbm raises it, up to 34 (4 W).
-	max=$(cat $air/max_dbm 2>/dev/null)
-	case $max in ""|*[!0-9]*) max=11 ;; esac
+	# The TX Power chosen on the receiver, 25 mW until one is, up to stock's top
+	# for this unit: 33 (4 W). A number in $air/max_dbm holds it lower (11 is
+	# 25 mW, 20 200 mW, 24 500 mW, 27 1 W, 30 2.5 W); one that cannot be read, 11.
+	max=33
+	if [ -e $air/max_dbm ]; then
+		max=$(cat $air/max_dbm)
+		case $max in [1-9]|[1-9][0-9]) ;; *) max=11 ;; esac
+		[ $max -le 33 ] || max=33
+		[ $max -ge 9 ] || max=9         # the radio has no lower level
+	fi
 	# Without a radio kestrel-air still runs the camera.
 	if supply; then radio || return 1; fi
 	# Never a reboot from here, unlike the Lite's runner: the unit stays up,

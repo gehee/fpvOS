@@ -377,7 +377,10 @@ Caddx-Ascent-Firmware-Release. USB comes up from the root filesystem alone, with
 a root shell on its serial port, before the app volume and the apps. The radio
 starts at every power-up with a battery, so fit the antennas first; `gtpro-app
 disable` leaves it to `gtpro-app start`. After three starts in a row that lasted
-less than 45 s one boot leaves it off.
+less than 45 s one boot leaves it off. It sends at 25 mW until a receiver asks
+for more, and at most 4 W, stock's top for this unit; a number in
+`/usrdata/fpv/air/max_dbm` holds it lower (11 is 25 mW, 20 200 mW, 24 500 mW,
+27 1 W, 30 2.5 W) from the next start, and is carried over an install.
 
 An install erases the app volume, the pairing with it. The fpvOS Companion reads
 the settings before it switches the unit to stock and gives them back to the same
