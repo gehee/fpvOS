@@ -1,6 +1,5 @@
-# The Ascent GT Pro (fpvOS on bank 1, stock always on bank 0): the Lite's
-# answers and its switch back to stock, no install, and the USB serial port
-# shared with a root shell. One program, gtpro-serial.
+# The Ascent GT Pro: the Lite's updater (stock's bank is never written) and the
+# USB serial port shared with a root shell. One program, gtpro-serial.
 FPVOS_UPDATE_BOARD_SRCS = $(@D)/backends/ascent-gt-pro/gt.c
 FPVOS_UPDATE_EMBED_CMDS =
 FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS =

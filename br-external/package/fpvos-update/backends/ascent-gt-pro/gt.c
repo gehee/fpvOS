@@ -6,12 +6,14 @@
  * The port is shared. Requests of the flasher's protocol go to the updater (the
  * Lite's, ../ascent-lite/lite.c, which here only says what the unit is, switches
  * back to stock, turns the USB network on and carries the settings over a
- * flash), and anything else goes to a root shell. Each has a pseudo-terminal of its own; only the one last spoken to is
- * heard. The updater keeps the port until nothing has come for QUIET_MS, then a
- * key typed goes to the shell again.
+ * flash), and anything else goes to a root shell. Each has a pseudo-terminal of
+ * its own; only the one last spoken to is heard. The updater keeps the port
+ * until nothing has come for QUIET_MS, then a key typed goes to the shell again.
  *
- * It never installs: the bank it would write is stock's. It does not even have
- * a device node to write that bank with (flash-guard).
+ * It installs as the Lite's does, from the update system: a restart into RAM
+ * (usr/sbin/ram-root), where the bank fpvOS runs from can be written. Stock's
+ * bank never is; in normal mode there is not even a device node for it
+ * (flash-guard).
  */
 static int gt_temperature(void);
 static void gt_network(void);
@@ -159,10 +161,11 @@ static void start_side(struct side *s, const char *shell, const char *name)
 	 * masters, or nothing would notice when they go. */
 	for (int fd = 3; fd < 64; fd++)
 		close(fd);
-	char *args[] = {"ar_fpvhs_upgrade", "-t", "486", "-b", "16", "-e", "16", "-r", "16", NULL};
+	char *args[] = {"ar_fpvhs_upgrade", "-t", "486", "-b", "16", "-e", "16", "-r", "16",
+		"-c", exists("/run/update-mode") ? "0" : "1", NULL};
 	setenv("FPVOS_LITE_TTY", name, 1);
 	optind = 1;
-	_exit(lite_board_main(9, args));
+	_exit(lite_board_main(11, args));
 }
 
 /* Sends what BUF holds, as far as it goes now; -1 when FD is gone. */

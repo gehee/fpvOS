@@ -27,7 +27,7 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	  from, read it back, then switch to it.
 
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
-	bool "Caddx Ascent GT Pro (back to stock only)"
+	bool "Caddx Ascent GT Pro"
 	depends on BR2_arm
 	help
 	  The USB serial port's updater and root shell. It answers the

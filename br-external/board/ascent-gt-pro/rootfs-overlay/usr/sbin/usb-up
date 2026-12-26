@@ -10,6 +10,7 @@
 #                        again when no computer has sent a packet over it 40 s
 #                        after taking the unit, so there is always a way in
 #   usb-up serial        the serial port now, until the next boot
+#   usb-up serial-only   the serial port, at the start of the update system
 #   usb-up default net   the network at every boot; "default serial" undoes it
 #
 # The network is CDC-NCM, which macOS, Linux and Windows take without a driver,
@@ -21,7 +22,7 @@
 mark=/usrdata/fpv/air/usb_net
 want=$1
 case $want in
-"") ;;
+""|serial-only) ;;
 default)
 	[ -e /run/usrdata.mounted ] || { echo "usb: the app volume is not mounted"; exit 1; }
 	case $2 in
@@ -64,7 +65,7 @@ gadget() { # the function: ncm, rndis or acm (the serial port)
 	echo 0x0100 > bcdDevice
 	mkdir -p strings/0x409 configs/c.1/strings/0x409
 	echo Caddx > strings/0x409/manufacturer
-	echo "Ascent GT Pro Air Unit - fpvOS" > strings/0x409/product
+	echo "Ascent GT Pro Air Unit - fpvOS$([ ! -e /run/update-mode ] || echo ' [update]')" > strings/0x409/product
 	echo fpvos-gtpro > strings/0x409/serialnumber
 	echo 0xc0 > configs/c.1/bmAttributes
 	echo 1 > configs/c.1/MaxPower
@@ -115,6 +116,13 @@ serial() {
 }
 
 if [ "$want" != net ]; then
+	# At the start, not before app-volume has looked for an update: the port of a
+	# system about to go into RAM would be taken for the update system's. Never
+	# for long: USB does not depend on the app volume.
+	for i in 1 2 3 4 5; do
+		[ -z "$want" ] && [ ! -e /run/no-update ] && [ ! -e /run/app-volume.done ] || break
+		sleep 1
+	done
 	serial
 	[ -z "$want" ] || exit 0
 	# The app volume says whether the network is the default. Without it, no.

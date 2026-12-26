@@ -356,20 +356,21 @@ the stock one, and `ascent-kernel-check.py` are for that).
 
 ## The Ascent GT Pro 4W
 
-Bring-up, not a release. `./build.sh gt-pro`
-makes images for bank 1 of the unit's NAND, in `output/ascent-gt-pro/images/bank1/`.
-Bank 0 always keeps stock.
+Bring-up, not a release. `./build.sh gt-pro` makes `output/ascent-gt-pro/images/bank/`:
+`Ascent_G_Sky_17_5_16.img`, the update image for the Companion and Caddx's PC tool,
+and its parts in `raw/`.
 
-| Image | Partition | Flash offset | Contents |
-| --- | --- | --- | --- |
-| `raw/kernel1.bin` | `kernel1`, 4 MB | `0x600000` | the 18.21.10 kernel (5.10.221), byte for byte |
-| `raw/rootfs1.ubi` | `rootfs1`, 16 MB | `0x2000000` | fpvOS's own root filesystem |
-| `raw/usrdata1.ubi` | `usrdata1`, 32 MB | `0x5000000` | kestrel-air, the MPP modules, tuning and radio firmware |
+| Part | Partition | Contents |
+| --- | --- | --- |
+| `raw/kernel.bin` | `kernel0` or `kernel1`, 4 MB | the 18.21.10 kernel (5.10.221), byte for byte |
+| `raw/rootfs.ubi` | `rootfs0` or `rootfs1`, 16 MB | fpvOS's own root filesystem |
+| `raw/usrdata.ubi` | `usrdata0` or `usrdata1`, 32 MB | kestrel-air, the MPP modules, tuning and radio firmware |
 
-`1-keep-kernel/` and `2-with-kernel/` have the same parts as an update image for
-the Caddx PC tool, without and with the kernel. Stock's updater writes the bank it
-was not started from: run it from stock on bank 0 only. From fpvOS, `boot-stock
---yes` and a reboot go back there.
+One image for either bank. fpvOS goes on the bank stock is not on, as on the P1
+Air, and stock's bank is never written: stock's updater writes the bank it was not
+started from, and fpvOS's rewrites its own, from RAM (`usr/sbin/ram-root`), with
+stock selected meanwhile, so a power cut starts stock. From fpvOS, `boot-stock
+--yes` and a reboot go back to stock.
 
 The build needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
 `vendor/stock/gt/Ascent_G_Sky_17_5_15.img`, from Caddx's public
@@ -383,9 +384,9 @@ for more, and at most 4 W, stock's top for this unit; a number in
 27 1 W, 30 2.5 W) from the next start, and is carried over an install.
 
 An install erases the app volume, the pairing with it. The fpvOS Companion reads
-the settings before it switches the unit to stock and gives them back to the same
-unit afterwards (`gtpro-settings`); another tool has to do the same.
-`br-external/board/ascent-gt-pro/check-bank1.py` checks the images offline.
+the settings before an install and gives them back to the same unit
+afterwards (`gtpro-settings`); another tool has to do the same.
+`br-external/board/ascent-gt-pro/check-bank.py` checks the images offline.
 
 ## Troubleshooting
 

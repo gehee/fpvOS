@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The Ascent GT Pro's gtpro-serial against a simulated unit: the updater and the
-shell on one port, the switch back to stock, and no install whatever is sent."""
+shell on one port, the switch back to stock, and an update that keeps stock's bank
+whichever that is."""
 import os
 from pathlib import Path
 import pty
@@ -14,16 +15,17 @@ import time
 import tty
 import unittest
 
-from test_lite import BANK, FPVOS_NAMES, MiB, PKG, SRC, Unit, asw, bank_sections, bsel
+from test_lite import BANK, FPVOS_NAMES, PKG, SRC, Unit, asw, bank_sections, bsel
 
 BACKEND = PKG / 'backends/ascent-gt-pro'
 
 
 class GtUnit(Unit):
-    """fpvOS on bank 1, stock on bank 0 with read-only nodes alone."""
+    """fpvOS on BOOTED, stock on the other bank with read-only nodes alone."""
 
     def __init__(self, bin_dir, booted=1):
         super().__init__(bin_dir, booted=booted)
+        self.booted = booted
         self.exe = Path(bin_dir) / 'gtpro-serial'
         (self.root / 'etc/app.version').unlink()
         (self.root / 'factory/mp_cfg.json').unlink()
@@ -34,7 +36,7 @@ class GtUnit(Unit):
         self.shell = shell
 
     def guard(self):
-        for n in (0, 1, 5) + BANK[0]:
+        for n in (0, 1, 5) + BANK[not self.booted]:
             p = self.root / f'dev/mtd{n}'
             p.rename(f'{p}ro')
             os.chmod(f'{p}ro', 0o444)
@@ -82,7 +84,7 @@ class Tests(unittest.TestCase):
     def unit(self, names=None, **kw):
         u = GtUnit(self.build.name, **kw)
         self.addCleanup(u.close)
-        for data, n in zip(bank_sections(**({'names': names} if names else {})), BANK[0]):
+        for data, n in zip(bank_sections(**({'names': names} if names else {})), BANK[not u.booted]):
             u.put(n, data)
         u.guard()
         self.before = {n: u.mtd(n) for n in range(10)}
@@ -118,18 +120,54 @@ class Tests(unittest.TestCase):
             self.assert_only(u)
             self.assertFalse(u.rebooted(0.5))
 
-    def test_never_installs(self):
+    def test_back_to_stock_on_bank_1(self):
+        u = self.unit(booted=0)
+        self.assertEqual(u.reboot('stock'), (0, 'rebooting into stock firmware'))
+        self.assertEqual(u.block(2, 0)[:10], bsel(1))
+        self.assert_only(u, 2)
+
+    def test_update_mode_is_a_restart(self):
+        """Asked for on the app volume, for app-volume to find; not without one."""
         u = self.unit()
-        self.assertEqual(u.reboot('clean'), (-1, 'switch to stock first, then install from there'))
+        self.assertEqual(u.reboot('clean'), (-1, 'the app volume is not mounted'))
         self.assertEqual(u.ack(u.send(0x72)), (-1, 'enter clean mode first'))
-        img = u.root / 'tmp/image'
-        img.write_bytes(asw([os.urandom(MiB) for _ in range(5)], board=4))
-        for op in ('install', 'verify', 'clean', 'normal', 'bridge'):
-            r = subprocess.run([str(u.exe), op, str(img)], env=u.environ(FPVOS_LITE_HELPER='1'), capture_output=True, text=True)
-            self.assertEqual(r.returncode, 1, op)
-            self.assertIn('switch to stock first', r.stderr)
+        (u.root / 'run/usrdata.mounted').write_text('')
+        self.assertEqual(u.reboot('clean'), (0, 'rebooting into clean mode'))
+        self.assertTrue((u.root / 'usrdata/update-mode').exists())
+        self.assertTrue(u.rebooted())
         self.assert_only(u)
-        self.assertEqual(u.find()['detail'], 'normal mode')
+
+    def test_an_update_keeps_the_stock_bank(self):
+        """In the update system (in RAM: none of the bank in use), on either bank,
+        with a root filesystem of its own each time."""
+        for booted in (1, 0):
+            with self.subTest(booted=booted):
+                u = GtUnit(self.build.name, booted=booted)
+                self.addCleanup(u.close)
+                (u.root / 'run/update-mode').write_text('')
+                for bank, names in ((not booted, {}), (booted, {'names': FPVOS_NAMES})):
+                    for data, n in zip(bank_sections(**names), BANK[bank]):
+                        u.put(n, data)
+                u.guard()
+                before = {n: u.mtd(n) for n in range(10)}
+                u.start()
+                u.hear(b'gt# ')
+                self.assertEqual(u.find()['detail'], 'clean RAM mode')
+                new = bank_sections(FPVOS_NAMES)
+                image = asw([b'boot', b'env'] + new, board=4, version=(17, 5, 16), upgrade=(0, 0, 1, 1, 1))
+                self.assertEqual(u.upload(image, '/tmp/pc/Ascent_G_Sky_17_5_16.img'), (0, 'OK'))
+                self.assertEqual(u.wait_installed(), (4, f'installed in bank {booted}'))
+                for n in (0, 1, 5) + BANK[not booted]:
+                    self.assertEqual(u.mtd(n), before[n], f'mtd{n}')
+                for data, n in zip(new, BANK[booted]):
+                    self.assertEqual(u.mtd(n)[:len(data)], data, f'mtd{n}')
+                self.assertEqual(u.block(2, 0)[:10], bsel(booted))
+
+    def test_a_lite_s_image_is_refused(self):
+        u = GtUnit(self.build.name)
+        self.addCleanup(u.close)
+        rc, detail = u.install(asw([b'boot', b'env'] + bank_sections(FPVOS_NAMES), board=3))
+        self.assertEqual((rc, detail), (1, 'install failed: image for board 3, this unit 4'))
 
     def settings_tool(self, u, body):
         tool = u.root / 'usr/sbin/gtpro-settings'

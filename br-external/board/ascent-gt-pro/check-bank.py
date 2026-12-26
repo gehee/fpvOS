@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Offline check of the bank 1 images: check-bank1.py IMAGES --lite H_Sky_18_21_10.img --gt G_Sky_17_5_15.img [--busybox BIN]
+Offline check of the images: check-bank.py IMAGES --lite H_Sky_18_21_10.img --gt G_Sky_17_5_15.img [--busybox BIN]
 
 It reads the images again with its own small UBI/UBIFS reader (not the tools that
 made them), then checks the partition sizes, every file's hash against the list
@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import mkbank1  # noqa: E402
+import mkbank  # noqa: E402
 
 PEB, LEB, HDR = 0x20000, 126976, 0x1000
 SYSTEM_LIBS = {"ld-musl-arm.so.1"}
@@ -251,42 +251,41 @@ def main():
         want, name = line.split()
         check(hashlib.sha256((images / name).read_bytes()).hexdigest() == want, f"sha256 of {name}")
     img = {p: (images / "raw" / f).read_bytes() for p, f in
-           (("kernel1", "kernel1.bin"), ("rootfs1", "rootfs1.ubi"), ("usrdata1", "usrdata1.ubi"))}
+           (("kernel", "kernel.bin"), ("rootfs", "rootfs.ubi"), ("usrdata", "usrdata.ubi"))}
     for part, b in img.items():
-        check(len(b) <= mkbank1.SIZE[part], f"{part} fits",
-              f"{len(b)} of {mkbank1.SIZE[part]} bytes, flash offset {mkbank1.OFFSET[part]:#x}")
+        check(len(b) <= mkbank.SIZE[part + "0"] == mkbank.SIZE[part + "1"], f"{part} fits either bank",
+              f"{len(b)} of {mkbank.SIZE[part + '0']} bytes")
 
-    lite = mkbank1.stock(a.lite, mkbank1.LITE_SHA256)[1]
-    check(img["kernel1"] == mkbank1.asw.sec_by_id(lite, 2)["data"], "kernel1 is 18.21.10's, byte for byte")
-    # The PC tool's images: only bank 1's sections are switched on
-    head, base = mkbank1.stock(a.gt, mkbank1.GT_SHA256)
-    for d, on in (("1-keep-kernel", [0, 0, 0, 1, 1]), ("2-with-kernel", [0, 0, 1, 1, 1])):
-        h, secs = mkbank1.asw.read_asw(images / d / "Ascent_G_Sky_17_5_16.img")
-        check([s["flags"][0] for s in secs] == on and [s["id"] for s in secs] == [0, 1, 2, 4, 5],
-              f"{d}: sections written (boot env kernel rootfs app)", on)
-        check([s["data"] for s in secs] == [base[0]["data"], base[1]["data"], img["kernel1"], img["rootfs1"], img["usrdata1"]],
-              f"{d}: contents, and boot and env stock's own")
-        # Stock refuses another board, an older version, and a rollback unless
-        # bit 1 of 0x6f allows it (asked only when the kernel is switched off)
-        check(h[4] == head[4] == 4 and mkbank1.asw.version_of(h) == (17, 5, 16) and h[0x6C:0x70] == head[0x6C:0x70],
-              f"{d}: board 4, 17.5.16", f"flags {h[0x6C:0x70].hex()}, {sum(len(s['data']) for s in secs)} bytes")
-    linux = linux_image(img["kernel1"])
+    lite = mkbank.stock(a.lite, mkbank.LITE_SHA256)[1]
+    check(img["kernel"] == mkbank.asw.sec_by_id(lite, 2)["data"], "kernel is 18.21.10's, byte for byte")
+    # The update image: boot and env, which both banks share, are switched off
+    head, base = mkbank.stock(a.gt, mkbank.GT_SHA256)
+    h, secs = mkbank.asw.read_asw(images / "Ascent_G_Sky_17_5_16.img")
+    on = [0, 0, 1, 1, 1]
+    check([s["flags"][0] for s in secs] == on and [s["id"] for s in secs] == [0, 1, 2, 4, 5],
+          "update image: sections written (boot env kernel rootfs app)", on)
+    check([s["data"] for s in secs] == [base[0]["data"], base[1]["data"], img["kernel"], img["rootfs"], img["usrdata"]],
+          "update image: contents, and boot and env stock's own")
+    # Stock refuses another board and an older version
+    check(h[4] == head[4] == 4 and mkbank.asw.version_of(h) == (17, 5, 16) and h[0x6C:0x70] == head[0x6C:0x70],
+          "update image: board 4, 17.5.16", f"flags {h[0x6C:0x70].hex()}, {sum(len(s['data']) for s in secs)} bytes")
+    linux = linux_image(img["kernel"])
     m = re.search(rb"Linux version (\S+) ", linux)
     kernel = m[1].decode() if m else "?"
     magic = re.search(rb"5\.10\.\d+ SMP [ -~]*?(?=\0)", linux)
     magic = magic[0].decode().strip() if magic else "?"
-    check(kernel == "5.10.221" and magic != "?", "kernel1's version and vermagic", magic)
+    check(kernel == "5.10.221" and magic != "?", "kernel's version and vermagic", magic)
 
     trees = {}
-    for part in ("rootfs1", "usrdata1"):
+    for part in ("rootfs", "usrdata"):
         trees[part] = ubifs_tree(lebs_of(img[part]))
         want = sorted((images / "raw" / f"{part}.files.txt").read_text().splitlines())
         got = sorted(as_listed(trees[part]))
         check(got == want, f"{part} read back file by file", f"{len(got)} entries")
         for w, g in [(w, g) for w, g in zip(want, got) if w != g][:3]:
             print("     want", w, "\n     got ", g)
-    files = dict(trees["rootfs1"])
-    files.update({"usrdata/" + p: v for p, v in trees["usrdata1"].items()})
+    files = dict(trees["rootfs"])
+    files.update({"usrdata/" + p: v for p, v in trees["usrdata"].items()})
 
     mods = {p: v[2] for p, v in files.items() if p.endswith(".ko") and v[0] == "f"}
     wrong = {}
@@ -294,13 +293,13 @@ def main():
         v = re.search(rb"vermagic=([^\0]*)", b)
         if not v or v[1].decode().strip() != magic:
             wrong[p] = v and v[1].decode()
-    check(mods and not wrong, f"vermagic of {len(mods)} modules is kernel1's", wrong or "")
+    check(mods and not wrong, f"vermagic of {len(mods)} modules is kernel's", wrong or "")
 
-    # ot_pm freezes this unit (mkbank1.without_pm)
+    # ot_pm freezes this unit (mkbank.without_pm)
     ko = "usrdata/fpv/ko_cv610_20s/"
     pm = [p for p, v in files.items() if v[0] == "f" and (p.endswith("/ot_pm.ko") or re.search(rb"(ins|rm)mod\s+\S*ot_pm", v[2]))]
     check(not pm, "ot_pm is not in the image and nothing loads it", pm or "")
-    check(hashlib.md5(files[ko + "ot_base.ko"][2]).hexdigest() == mkbank1.OT_BASE[2], "ot_base.ko starts without ot_pm")
+    check(hashlib.md5(files[ko + "ot_base.ko"][2]).hexdigest() == mkbank.OT_BASE[2], "ot_base.ko starts without ot_pm")
     loader = files[ko + "load3516cv610/fpv_load3516cv610_20s_debug"][2].decode()
     named = [n for n in re.findall(r"^\s*insmod\s+(\S+\.ko)", loader, re.M) if ko + n not in files]
     check(not named, "every module the loader names is there", named or "")
@@ -325,7 +324,7 @@ def main():
     # What could write flash: the tools, and the partition names
     writers = r"flash_erase|flashcp|nandwrite|flash_eraseall|ubiformat|ubimkvol|ubiupdatevol|ubirmvol|mtd_debug|mkfs|fw_setenv|dd "
     present = sorted(p for p in files if re.search(r"(^|/)(flash|nand|ubi|mtd|fw_)[a-z_]*$", p) and p.startswith(("usr/", "sbin/", "bin/")))
-    print("     flash tools in rootfs1:", " ".join(present) or "none")
+    print("     flash tools in rootfs:", " ".join(present) or "none")
     for p, text in ours.items():
         for i, line in enumerate(text.splitlines(), 1):
             code = line.split(" #")[0].strip()

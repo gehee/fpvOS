@@ -1,20 +1,33 @@
 #!/bin/sh
-# Mounts bank 1's app volume, usrdata1, on /usrdata, then starts the apps. It
+# Mounts the app volume of the bank that started on /usrdata, then starts the
+# apps, or the update system when the updater asked for it. It
 # never formats anything, and never attaches another partition: stock's factory
 # partition stays closed (attaching UBI read-write can write to it on its own).
 # /factory is a directory of the app volume instead, since
 # kestrel-air keeps its settings under that path.
 fail() { echo "app-volume: $*"; touch /run/app-volume.done; exit 1; }
 
-n=$(sed -n 's/^mtd\([0-9]*\): .* "usrdata1"$/\1/p' /proc/mtd)
-[ -n "$n" ] || fail "no usrdata1 in /proc/mtd"
+if [ -e /run/bootsel0 ]; then part=usrdata0
+elif [ -e /run/bootsel1 ]; then part=usrdata1
+else fail "U-Boot did not say which bank started"
+fi
+n=$(sed -n "s/^mtd\([0-9]*\): .* \"$part\"\$/\1/p" /proc/mtd)
+[ -n "$n" ] || fail "no $part in /proc/mtd"
 timeout 60 ubiattach -m $n -d 8 /dev/ubi_ctrl || fail "ubiattach of mtd$n failed"
 timeout 60 mount -t ubifs /dev/ubi8_0 /usrdata || fail "mount of ubi8_0 failed"
+# An update (gtpro-serial): once, whatever becomes of it. Nothing has been
+# started from the app volume yet; init ends everything and runs ram-root.
+if [ -e /usrdata/update-mode ]; then
+	rm -f /usrdata/update-mode && sync
+	umount /usrdata && ubidetach -d 8 /dev/ubi_ctrl && echo "app-volume: into the update system" && kill -QUIT 1 && exit 0
+	fail "could not let go of the app volume for the update"
+fi
+touch /run/no-update
 touch /run/usrdata.mounted
 mkdir -p /usrdata/factory && mount --bind /usrdata/factory /factory || fail "no /factory"
 gtpro-settings apply
 touch /run/app-volume.done
-echo "app-volume: usrdata1 (mtd$n) on /usrdata"
+echo "app-volume: $part (mtd$n) on /usrdata"
 
 # The apps, unless `gtpro-app disable` said not to. A start that takes the unit
 # down (the vendor's modules run in the kernel) leaves its count behind: after

@@ -4,4 +4,7 @@
 ttyAMA0::respawn:/sbin/getty -L -n -l /usr/sbin/root-shell 115200 ttyAMA0 vt100
 ::respawn:/usr/sbin/usb-shell
 ::ctrlaltdel:/sbin/reboot
+# app-volume restarts init with this for an update: everything is ended and
+# unmounted, and the system goes on in RAM
+::restart:/usr/sbin/ram-root
 ::shutdown:/bin/umount -a -r

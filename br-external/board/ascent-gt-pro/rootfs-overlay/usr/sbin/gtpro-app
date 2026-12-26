@@ -37,7 +37,7 @@ gpio() { # number, "in" or the value to drive
 preflight() {
 	[ -e /run/usrdata.mounted ] || { say "the app volume is not mounted"; return 1; }
 	[ "$(uname -r)" = $kernel ] ||
-		{ say "Linux $(uname -r) is running; the modules are for $kernel: bank 1 needs the image with the kernel"; return 1; }
+		{ say "Linux $(uname -r) is running; the modules are for $kernel: this bank needs the image's own kernel"; return 1; }
 }
 
 cool() { # stock's check: the sensor's raw reading under 1050

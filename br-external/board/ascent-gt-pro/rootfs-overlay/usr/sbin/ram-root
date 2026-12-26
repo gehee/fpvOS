@@ -1,0 +1,32 @@
+#!/bin/sh
+# Init's restart action (inittab), as process 1: the root filesystem copied into
+# RAM and the system started again from there, so that the updater can write the
+# bank the unit runs from. Everything has been ended and unmounted by now. The
+# copy has no app volume; rcS sees /etc/ram-root and starts USB alone.
+#
+# Should any of it fail, the unit restarts: nothing has been written.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+fail() { echo "ram-root: $*"; sync; reboot -f; exec sleep 60; }
+[ -e /proc/mounts ] || mount -t proc proc /proc
+grep -q ' /sys ' /proc/mounts || mount -t sysfs sysfs /sys
+grep -q ' /dev ' /proc/mounts || mount -t devtmpfs devtmpfs /dev
+# What init's "umount -a -r" could not unmount it left read-only, for the kernel
+# too: without a writable /dev no serial port appears in it.
+for m in proc sys dev; do mount -o remount,rw /$m; done
+# The computer sees the old serial port go now, not in the middle of its start
+G=/sys/kernel/config/usb_gadget/fpvos
+grep -q ' /sys/kernel/config ' /proc/mounts || mount -t configfs none /sys/kernel/config
+[ ! -e $G/UDC ] || [ -z "$(cat $G/UDC)" ] || echo > $G/UDC
+R=/tmp
+mount -t tmpfs -o mode=0755,size=32m tmpfs $R || fail "no RAM"
+for d in bin sbin lib etc root usr; do cp -a /$d $R/ || fail "/$d does not fit"; done
+[ ! -e /linuxrc ] || cp -a /linuxrc $R/
+mkdir -p $R/proc $R/sys $R/dev $R/run $R/tmp $R/usrdata $R/factory $R/old || fail "no directories"
+: > $R/etc/ram-root
+# the usual link targets of Buildroot's skeleton
+for l in lib32 var mnt opt media; do [ ! -e /$l ] || cp -a /$l $R/; done
+for m in proc sys dev; do
+	mount --move /$m $R/$m || { umount -l /$m; }
+done
+cd $R && pivot_root . old || fail "pivot_root"
+exec chroot . /sbin/init < /dev/console > /dev/console 2>&1

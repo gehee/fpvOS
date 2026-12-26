@@ -1,6 +1,6 @@
 # fpvOS for the Caddx Ascent GT Pro 4W air unit (Hi3516CV610, 128 MB DDR3,
-# W25N01KV NAND, AR8030 on SDIO; the CX486-S board, stock's type 4861). Bank 1
-# only: bank 0 always keeps stock. Built by `./build.sh gt-pro`, into its own output.
+# W25N01KV NAND, AR8030 on SDIO; the CX486-S board, stock's type 4861), for
+# the bank stock is not on, whichever that is. Built by `./build.sh gt-pro`, into its own output.
 #
 # Unlike the Lite's image, the root filesystem is ours: stock's mounts the
 # factory partition read-write and formats it when the mount fails, and waits for
@@ -29,7 +29,7 @@ BR2_TARGET_GENERIC_ROOT_PASSWD="root"
 # BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
 # BR2_PACKAGE_IFUPDOWN_SCRIPTS is not set
 # Nothing boots this kernel: it is the tree the modules are built against. The
-# unit runs stock's 17.5.16 kernel (5.10.0) until kernel1 is written, and
+# unit runs stock's 17.5.16 kernel (5.10.0) until ours is written, and
 # Caddx's 18.21.10 one (5.10.221, the Lite's) after that.
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
@@ -41,7 +41,7 @@ BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-lite/linux-patch
 BR2_LINUX_KERNEL_ZIMAGE=y
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-gt-pro/rootfs-overlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-gt-pro/post-build.sh"
-# post-image.sh splits rootfs.tar into the rootfs1 and usrdata1 images
+# post-image.sh splits rootfs.tar into the root filesystem and app volume images
 BR2_TARGET_ROOTFS_TAR=y
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-gt-pro/post-image.sh"
 BR2_PACKAGE_HOST_MTD=y
@@ -54,7 +54,7 @@ BR2_PACKAGE_ASCENT_LITE_FFS=y
 BR2_PACKAGE_AR_LIBRE=y
 # In the app volume, started by hand until it has run on the unit (gtpro-app)
 BR2_PACKAGE_KESTREL_AIR=y
-# The updater answers the Companion and switches back to stock; it never installs
+# The updater: never writes the bank stock is on
 BR2_PACKAGE_FPVOS_UPDATE=y
 BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO=y
 # The radio's firmware, as on the Lite: gtpro-app loads it while
