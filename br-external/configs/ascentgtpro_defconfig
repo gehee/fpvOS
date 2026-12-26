@@ -57,6 +57,12 @@ BR2_PACKAGE_KESTREL_AIR=y
 # The updater answers the Companion and switches back to stock; it never installs
 BR2_PACKAGE_FPVOS_UPDATE=y
 BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO=y
-# No Open8030: no profile has been checked on this radio board.
+# The radio's firmware, as on the Lite: gtpro-app loads it while
+# /usrdata/fpv/air/open8030/always exists, stock's otherwise. Two antennas.
+BR2_PACKAGE_OPEN8030=y
+BR2_PACKAGE_OPEN8030_PROFILE="ascent-gt-pro.c"
+BR2_PACKAGE_OPEN8030_ROLE_AP=y
+BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL=y
+BR2_PACKAGE_OPEN8030_AIR_DEFAULT=y
 BR2_CCACHE=y
 BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

@@ -165,8 +165,8 @@ index b2a5e4b..bfa627b 100644
  	assert((address >= 0x0a110000 && address < 0x0a111000) ||
  	       (address >= 0x0a104000 && address < 0x0a104204) ||
  	       address == 0x0a1060c8 ||
--	       (address >= 0x0a10a02c && address < 0x0a10a034) || address == 0x0a090140 ||
-+	       (address >= 0x0a10a02c && address < 0x0a10a034) || address == 0x0a090140 || address == 0x0a10a000 ||
+-	       (address >= 0x0a10a02c && address < 0x0a10a038) || (address >= 0x0a10a040 && address < 0x0a10a060) || address == 0x0a090140 ||
++	       (address >= 0x0a10a02c && address < 0x0a10a038) || (address >= 0x0a10a040 && address < 0x0a10a060) || address == 0x0a090140 || address == 0x0a10a000 ||
  	       (address >= 0x00140000 && address < 0x00140300) ||
  	       address == 0xe0800008 || (address >= 0xe0801120 && address < 0xe0801180));
  	*reg(address) = value; writes++;

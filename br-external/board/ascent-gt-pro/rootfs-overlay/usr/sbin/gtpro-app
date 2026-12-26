@@ -75,6 +75,19 @@ supply() { # stock cuts the radio off at 6 V; ours does not start it there
 	return 1
 }
 
+# Open8030 (package open8030) with stock's configuration of this radio board, as
+# on the Lite, but starting at no more than the power limit: stock's own starts
+# at 15 dBm. Remove $air/open8030/always for stock's radio firmware.
+open8030_files() {
+	[ -s $air/open8030/open8030.img ] && mkdir -p /tmp/o8030 &&
+		cp $air/open8030/open8030.img /tmp/o8030/ || return 1
+	init=$(sed -n 's/^.*"pwr_init": *\([0-9][0-9]*\).*$/\1/p' $fpv/boot_ar8030/$cfg)
+	case $init in ""|*[!0-9]*) return 1 ;; esac     # exactly one, a number
+	[ $init -le $max ] || init=$max
+	sed 's/\("pwr_init": *\)[0-9][0-9]*/\1'$init'/' $fpv/boot_ar8030/$cfg > /tmp/o8030/$cfg &&
+		[ -s /tmp/o8030/$cfg ]
+}
+
 radio() {
 	gpio 62 1                       # the radio board's 3.3 V
 	gpio 59 1; usleep 500000        # AR8030 reset
@@ -90,10 +103,16 @@ radio() {
 	say "radio board $rf (gpio61=$id0 gpio60=$id1) $fw $cfg"
 	[ -n "$fw" ] && [ -s $fpv/boot_ar8030/$fw ] && [ -s $fpv/boot_ar8030/$cfg ] ||
 		{ say "no radio firmware for this board: radio not started"; return 1; }
+	from=$fpv/boot_ar8030
+	if [ $rf = 16 ] && [ -e $air/open8030/always ]; then
+		if open8030_files; then from=/tmp/o8030 fw=open8030.img
+			say "Open8030 radio firmware $(cat $air/open8030/version)"
+		else say "Open8030 not usable, stock's radio firmware instead"; fi
+	fi
 	sleep 2
 	echo 2 > /proc/irq/49/smp_affinity
 	echo 2 > /proc/irq/35/smp_affinity
-	echo -n $fpv/boot_ar8030 > /sys/module/firmware_class/parameters/path
+	echo -n $from > /sys/module/firmware_class/parameters/path
 	insmod $air/arlink.ko fw_name=$fw cfg_name=$cfg || return 1
 	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 		[ -e /dev/arlink0 ] && { say "/dev/arlink0 after $i s"; return 0; }
@@ -159,16 +178,16 @@ start() {
 	preflight && cool && modules || return 1
 	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
 	gpio 63 1; gpio 8 1
+	# 11 dBm (25 mW) at most until the amplifier has been measured on a bench:
+	# a number in $air/max_dbm raises it, up to 34 (4 W).
+	max=$(cat $air/max_dbm 2>/dev/null)
+	case $max in ""|*[!0-9]*) max=11 ;; esac
 	# Without a radio kestrel-air still runs the camera.
 	if supply; then radio || return 1; fi
 	# Never a reboot from here, unlike the Lite's runner: the unit stays up,
 	# with its shell, however kestrel-air ends.
 	say "kestrel-air $(cat $air/kestrel-air.version)"
 	cd $air
-	# 11 dBm (25 mW) at most until the amplifier has been measured on a bench:
-	# a number in $air/max_dbm raises it, up to 34 (4 W).
-	max=$(cat $air/max_dbm 2>/dev/null)
-	case $max in ""|*[!0-9]*) max=11 ;; esac
 	KA_BOARD_TYPE=$board_type KA_MAX_DBM=$max LD_LIBRARY_PATH=$air/lib ./kestrel-air
 	say "kestrel-air exited, status $?"
 }
