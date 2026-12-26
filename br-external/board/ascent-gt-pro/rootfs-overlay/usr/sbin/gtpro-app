@@ -63,6 +63,14 @@ modules() {
 	say "MPP modules loaded"
 }
 
+supply() { # stock cuts the radio off at 6 V; ours does not start it there
+	mv=$(cd $air && KA_BOARD_TYPE=$board_type LD_LIBRARY_PATH=$air/lib ./kestrel-air --supply-mv | sed -n 's/^supply_mv=//p')
+	say "supply ${mv:-?} mV"
+	[ "${mv:-0}" -gt 6000 ] && return 0
+	say "no battery (11.1 V or more): radio not started, the camera alone"
+	return 1
+}
+
 radio() {
 	gpio 62 1                       # the radio board's 3.3 V
 	gpio 59 1; usleep 500000        # AR8030 reset
@@ -92,12 +100,20 @@ radio() {
 }
 
 start() {
-	preflight && cool && modules && radio || return 1
+	preflight && cool && modules || return 1
+	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
+	gpio 63 1; gpio 8 1
+	# Without a radio kestrel-air still runs the camera.
+	if supply; then radio || return 1; fi
 	# Never a reboot from here, unlike the Lite's runner: the unit stays up,
 	# with its shell, however kestrel-air ends.
 	say "kestrel-air $(cat $air/kestrel-air.version)"
 	cd $air
-	KA_BOARD_TYPE=$board_type LD_LIBRARY_PATH=$air/lib ./kestrel-air
+	# 11 dBm (25 mW) at most until the amplifier has been measured on a bench:
+	# a number in $air/max_dbm raises it, up to 34 (4 W).
+	max=$(cat $air/max_dbm 2>/dev/null)
+	case $max in ""|*[!0-9]*) max=11 ;; esac
+	KA_BOARD_TYPE=$board_type KA_MAX_DBM=$max LD_LIBRARY_PATH=$air/lib ./kestrel-air
 	say "kestrel-air exited, status $?"
 }
 

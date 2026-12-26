@@ -1,15 +1,36 @@
 #!/bin/sh
-# The unit on USB: one gadget with a serial port (a root shell, usb-shell) and a
-# network interface, 192.168.2.1 with a DHCP server and SSH. Nothing here needs
-# the app volume, the radio or the camera.
+# The unit on USB: a network interface, 192.168.2.1 with a DHCP server and SSH,
+# or a serial port with a root shell (usb-shell). One or the other, never both:
+# the controller has three IN endpoints besides endpoint 0, and the network
+# takes two of them and the serial port two. Nothing here needs the app volume,
+# the radio or the camera.
+#
+#   usb-up          the network; the serial port instead when no computer has
+#                   sent a packet over it 40 s after taking the unit, so that a
+#                   computer that cannot use the network still gets a shell
+#   usb-up serial   the serial port now, until the next boot
+#   usb-up net      the network now, and it stays
 #
 # The network is CDC-NCM, which macOS, Linux and Windows take without a driver,
 # when usb_f_ncm.ko loads: it is built for the 18.21.10 kernel. On stock's own
 # 17.5.16 kernel it is RNDIS, which that kernel has built in and macOS does not
-# take: there, use the serial port. If neither binds, the serial port goes alone.
+# take.
 #
 # The USB ids are not stock's (1d76:0101): the PC tool and the flasher would talk
 # their update protocol to a shell.
+want=$1
+case $want in
+"") ;;
+serial|net)
+	# The shell this was typed in goes away with the gadget.
+	trap '' HUP
+	echo "usb: $want in a moment; this connection ends"
+	exec < /dev/null >> /run/usb-up.log 2>&1
+	sleep 1
+	[ ! -s /run/usb-up.pid ] || kill "$(cat /run/usb-up.pid)" 2>/dev/null ;;
+*) echo "usage: usb-up [serial|net]"; exit 2 ;;
+esac
+echo $$ > /run/usb-up.pid
 G=/sys/kernel/config/usb_gadget/fpvos
 kernel=5.10.221     # what usb_f_ncm.ko is built for
 
@@ -21,7 +42,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 [ -n "$udc" ] || { echo "usb: no controller in /sys/class/udc"; exit 1; }
 
-gadget() { # the network function, or nothing
+gadget() { # the function: ncm, rndis or acm (the serial port)
 	mkdir -p $G && cd $G || return 1
 	echo 0x0200 > bcdUSB
 	echo 0xef > bDeviceClass
@@ -36,8 +57,10 @@ gadget() { # the network function, or nothing
 	echo fpvos-gtpro > strings/0x409/serialnumber
 	echo 0xc0 > configs/c.1/bmAttributes
 	echo 1 > configs/c.1/MaxPower
-	echo "serial $1" > configs/c.1/strings/0x409/configuration
-	if [ -n "$1" ]; then
+	echo "$1" > configs/c.1/strings/0x409/configuration
+	if [ "$1" = acm ]; then
+		mkdir functions/acm.gs0 && ln -s functions/acm.gs0 configs/c.1/ || return 1
+	else
 		mkdir functions/$1.usb0 || return 1
 		echo 1 > os_desc/use
 		echo 0xcd > os_desc/b_vendor_code
@@ -53,7 +76,6 @@ gadget() { # the network function, or nothing
 		ln -s functions/$1.usb0 configs/c.1/ || return 1
 		ln -s configs/c.1 os_desc/ || return 1
 	fi
-	mkdir functions/acm.gs0 && ln -s functions/acm.gs0 configs/c.1/ || return 1
 	# One write: a newline on its own would unbind the gadget again.
 	echo "$udc" > UDC && [ -n "$(cat UDC)" ]
 }
@@ -61,31 +83,41 @@ gadget() { # the network function, or nothing
 ungadget() {
 	cd /
 	[ -d $G ] || return 0
+	# The kernel does not remove a serial port that is open: rmdir would wait for
+	# ever. The mark keeps usb-shell from opening it again meanwhile.
+	touch /run/usb-up.busy
+	for p in /proc/[0-9]*; do
+		case $(ls -l $p/fd 2>/dev/null) in *"/dev/ttyGS0"*) kill -9 ${p#/proc/} ;; esac
+	done
 	[ -z "$(cat $G/UDC)" ] || echo > $G/UDC
 	rm -f $G/os_desc/c.1 $G/configs/c.1/*.*
 	for d in $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/*.* $G/strings/0x409 $G; do
 		[ ! -d "$d" ] || rmdir "$d"
 	done
+	rm -f /run/usb-up.busy
 }
 
-net=
+serial() {
+	ungadget
+	gadget acm || { echo "usb: no gadget binds to $udc"; exit 1; }
+	echo "usb: serial port on $udc${1:+ ($1)}"
+	exit 0
+}
+
+ungadget
+[ "$want" != serial ] || serial "asked for"
 if [ "$(uname -r)" = $kernel ] && modprobe usb_f_ncm && gadget ncm; then
 	net=ncm
 else
 	ungadget
-	if gadget rndis; then
-		net=rndis
-	else
-		ungadget
-		gadget || { echo "usb: no gadget binds to $udc"; exit 1; }
-	fi
+	gadget rndis || serial "no network function binds"
+	net=rndis
 fi
-echo "usb: serial port${net:+ and $net network} on $udc"
+echo "usb: $net network on $udc"
 cd /
-[ -n "$net" ] || exit 0
 
 ifconfig lo up
-ifconfig usb0 192.168.2.1 netmask 255.255.255.0 up || exit 1
+ifconfig usb0 192.168.2.1 netmask 255.255.255.0 up || serial "no usb0"
 cat > /run/udhcpd.conf <<CONF
 interface usb0
 start 192.168.2.200
@@ -97,18 +129,37 @@ option subnet 255.255.255.0
 option lease 86400
 CONF
 touch /run/udhcpd.leases
+[ ! -s /run/udhcpd.pid ] || kill "$(cat /run/udhcpd.pid)" 2>/dev/null
 udhcpd /run/udhcpd.conf
 
-# The host key stays the same between boots when the app volume can keep it, but
-# SSH never waits long for that.
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-	[ ! -e /run/app-volume.done ] || break
-	sleep 1
+ssh_up() {
+	[ ! -s /run/dropbear.pid ] || kill -0 "$(cat /run/dropbear.pid)" 2>/dev/null || rm -f /run/dropbear.pid
+	[ ! -s /run/dropbear.pid ] || return 0
+	# The host key stays the same between boots when the app volume can keep it,
+	# but SSH never waits long for that.
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		[ ! -e /run/app-volume.done ] || break
+		sleep 1
+	done
+	key=/run/dropbear_ed25519_host_key
+	if [ -e /run/usrdata.mounted ]; then
+		mkdir -p /usrdata/ssh && chmod 0700 /usrdata/ssh && key=/usrdata/ssh/dropbear_ed25519_host_key
+	fi
+	[ -s $key ] || { rm -f $key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
+	[ -s $key ] || { key=/run/dropbear_ed25519_host_key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
+	dropbear -r $key -P /run/dropbear.pid && echo "usb: ssh on 192.168.2.1 (root)"
+}
+ssh_up
+[ "$want" != net ] || exit 0
+
+# A computer that uses the network sends something at once (DHCP, IPv6). One
+# that took the unit (state: configured) and stays silent has no use for it. On
+# a charger, or with no cable, the state never gets there: nothing changes.
+silent=0
+while [ $silent -lt 20 ]; do
+	sleep 2
+	[ "$(cat /sys/class/net/usb0/statistics/rx_packets 2>/dev/null || echo 0)" = 0 ] ||
+		{ echo "usb: a computer is using the network"; exit 0; }
+	if [ "$(cat /sys/class/udc/$udc/state)" = configured ]; then silent=$((silent + 1)); else silent=0; fi
 done
-key=/run/dropbear_ed25519_host_key
-if [ -e /run/usrdata.mounted ]; then
-	mkdir -p /usrdata/ssh && chmod 0700 /usrdata/ssh && key=/usrdata/ssh/dropbear_ed25519_host_key
-fi
-[ -s $key ] || { rm -f $key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
-[ -s $key ] || { key=/run/dropbear_ed25519_host_key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
-dropbear -r $key -P /run/dropbear.pid && echo "usb: ssh on 192.168.2.1 (root)"
+serial "no computer used the network"
