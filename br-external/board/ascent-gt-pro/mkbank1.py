@@ -1,21 +1,30 @@
 #!/usr/bin/env python3
 """
-The three bank 0 images of the Ascent GT Pro: kernel0, rootfs0 and usrdata0.
+The bank 1 images of the Ascent GT Pro. Bank 0 always keeps stock.
 
-    mkbank0.py --rootfs-tar rootfs.tar --lite H_Sky_18_21_10.img --gt G_Sky_17_5_15.img
+    mkbank1.py --rootfs-tar rootfs.tar --lite H_Sky_18_21_10.img --gt G_Sky_17_5_15.img
                [--unit DIR] -o IMAGES
 
-  kernel0   the 18.21.10 kernel section, byte for byte (Linux 5.10.221)
-  rootfs0   Buildroot's root filesystem, without /usrdata, plus stock's ar_bsel
-  usrdata0  Buildroot's /usrdata, plus from 18.21.10 the MPP modules, the tuning
+  kernel1   the 18.21.10 kernel section, byte for byte (Linux 5.10.221)
+  rootfs1   Buildroot's root filesystem, without /usrdata, plus stock's ar_bsel
+  usrdata1  Buildroot's /usrdata, plus from 18.21.10 the MPP modules, the tuning
             and the stock app (kestrel-air reads tables out of it; it is never
             run), and from the GT's 17.5.15 the radio firmware and configs
   --unit    the unit's own files for /factory (fpv_config.json, user_cfg.json,
-            mp_cfg.json), copied into usrdata0. Personal: such an image is for
+            mp_cfg.json), copied into usrdata1. Personal: such an image is for
             that unit only.
 
-Every image is a partition's content from its first byte; nothing is made for
-boot, env, sel, factory or bank 1. Each UBI image is read back and compared with
+raw/ has each as a partition's content, from its first byte. For the Caddx PC tool
+the same parts are packed as stock's update image, twice:
+
+  1-keep-kernel/Ascent_G_Sky_17_5_16.img   rootfs1 and usrdata1; the kernel in
+                                           bank 1 stays
+  2-with-kernel/Ascent_G_Sky_17_5_16.img   kernel1 as well
+
+Stock's updater (ar_fpvhs_upgrade, read in the unit's 17.5.16) writes the bank it
+was NOT started from, then selects it: start it from stock on bank 0, always. It
+skips a section whose upgrade byte is 0, which boot and env have here; they hold
+stock 17.5.15's own bytes all the same. Each UBI image is read back and compared with
 the tree it was made from. Not under fakeroot: reading stock's images starts one.
 """
 
@@ -49,14 +58,25 @@ UNIT_FILES = {"fpv_config.json", "user_cfg.json", "mp_cfg.json"}
 
 
 def die(msg):
-    sys.exit(f"mkbank0: {msg}")
+    sys.exit(f"mkbank1: {msg}")
 
 
 def stock(path, sha256):
     got = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     if got != sha256:
         die(f"{path} has SHA-256 {got}, not {sha256}")
-    return asw.read_asw(path)[1]
+    return asw.read_asw(path)
+
+
+def pc_image(path, gt, header, parts, with_kernel):
+    """Stock's update image with our three sections, boot and env switched off."""
+    header, secs = bytearray(header), [dict(s) for s in gt]
+    for i, s in enumerate(secs):
+        s["data"] = {2: parts["kernel1"], 4: parts["rootfs1"], 5: parts["usrdata1"]}.get(s["id"], s["data"])
+        header[0x14 + 12 * i + 1] = s["id"] in (4, 5) or (s["id"] == 2 and with_kernel)
+    path.parent.mkdir()
+    # Not older than the unit's version, or the updater refuses it
+    asw.write_asw(path, bytes(header), secs, (17, 5, 16))
 
 
 def copy(src, dst, mode=None):
@@ -73,9 +93,11 @@ def main():
     ap.add_argument("--unit")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args()
-    lite, gt = stock(a.lite, LITE_SHA256), stock(a.gt, GT_SHA256)
+    lite = stock(a.lite, LITE_SHA256)[1]
+    gt_header, gt = stock(a.gt, GT_SHA256)
     out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
+    raw = out / "raw"
+    raw.mkdir(parents=True)
 
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
@@ -89,14 +111,14 @@ def main():
         asw.extract_ubi(asw.sec_by_id(gt, 5)["data"], gt_fpv)
         asw.extract_ubi(asw.sec_by_id(gt, 4)["data"], gt_root)
 
-        # rootfs0
+        # rootfs1
         copy(gt_root / "bin/ar_bsel", root / "usr/sbin/ar_bsel", 0o755)
         data = t / "data"
         shutil.move(str(root / "usrdata"), str(data))
         for d in ("usrdata", "factory"):
             (root / d).mkdir(exist_ok=True)
 
-        # usrdata0
+        # usrdata1
         fpv = data / "fpv"
         shutil.copytree(lite_fpv / "fpv/ko_cv610_20s", fpv / "ko_cv610_20s", symlinks=True)
         shutil.copytree(lite_fpv / "fpv/tunning", fpv / "tunning")
@@ -117,8 +139,8 @@ def main():
             if not any(factory.iterdir()):
                 die(f"--unit {a.unit}: none of {sorted(UNIT_FILES)}")
 
-        images = {"kernel0": asw.sec_by_id(lite, 2)["data"]}
-        for name, sid, tree in (("rootfs0", 4, root), ("usrdata0", 5, data)):
+        images = {"kernel1": asw.sec_by_id(lite, 2)["data"]}
+        for name, sid, tree in (("rootfs1", 4, root), ("usrdata1", 5, data)):
             params = asw.ubi_params(asw.sec_by_id(gt, sid)["data"])
             work = t / ("img-" + name)  # mkfs.ubifs refuses an output path that starts like the tree's
             work.mkdir()
@@ -127,20 +149,22 @@ def main():
             asw.extract_ubi(images[name], back)
             if asw.tree_manifest(back) != asw.tree_manifest(tree):
                 die(f"{name} did not read back as the tree it was made from")
-            with open(out / f"{name}.files.txt", "w") as f:
+            with open(raw / f"{name}.files.txt", "w") as f:
                 for path, e in asw.tree_manifest(tree).items():
                     print(path, *e, file=f)
 
-    sums = []
     for name, img in images.items():
-        spare = 0 if name == "kernel0" else UBI_SPARE * PEB
+        spare = 0 if name == "kernel1" else UBI_SPARE * PEB
         if len(img) + spare > SIZE[name]:
             die(f"{name} is {len(img):#x} bytes (+{spare:#x} for UBI), over {SIZE[name]:#x}")
-        f = f"{name}.{'bin' if name == 'kernel0' else 'ubi'}"
-        (out / f).write_bytes(img)
-        sums.append(f"{hashlib.sha256(img).hexdigest()}  {f}")
-        print(f"{f}: {len(img)} bytes of {SIZE[name]}, for flash offset {OFFSET[name]:#x}")
-    (out / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        f = f"{name}.{'bin' if name == 'kernel1' else 'ubi'}"
+        (raw / f).write_bytes(img)
+        print(f"raw/{f}: {len(img)} bytes of {SIZE[name]}, for flash offset {OFFSET[name]:#x}")
+    for d, with_kernel in (("1-keep-kernel", False), ("2-with-kernel", True)):
+        pc_image(out / d / "Ascent_G_Sky_17_5_16.img", gt, gt_header, images, with_kernel)
+    files = sorted(p for p in out.rglob("*") if p.suffix in (".bin", ".ubi", ".img"))
+    (out / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(out)}\n" for p in files))
 
 
 if __name__ == "__main__":

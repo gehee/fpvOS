@@ -1,5 +1,5 @@
 #!/bin/sh
-# The bank 0 images of the Ascent GT Pro, in images/bank0/ (see mkbank0.py). The
+# The bank 1 images of the Ascent GT Pro, in images/bank1/ (see mkbank1.py). The
 # stock images they take parts from:
 #   vendor/stock/air/Ascent_H_Sky_18_21_10.img  the Lite's, as for ./build.sh air
 #   vendor/stock/gt/Ascent_G_Sky_17_5_15.img    the GT's, from Caddx's public
@@ -13,6 +13,6 @@ GT=$ROOT/vendor/stock/gt/Ascent_G_Sky_17_5_15.img
 for f in "$LITE" "$GT"; do
 	[ -f "$f" ] || { echo "post-image (gt-pro): no $f" >&2; exit 1; }
 done
-rm -rf "$BINARIES_DIR/bank0"
-python3 "$BOARD/mkbank0.py" --rootfs-tar "$BINARIES_DIR/rootfs.tar" \
-	--lite "$LITE" --gt "$GT" ${FPVOS_GT_UNIT:+--unit "$FPVOS_GT_UNIT"} -o "$BINARIES_DIR/bank0"
+rm -rf "$BINARIES_DIR/bank1"
+python3 "$BOARD/mkbank1.py" --rootfs-tar "$BINARIES_DIR/rootfs.tar" \
+	--lite "$LITE" --gt "$GT" ${FPVOS_GT_UNIT:+--unit "$FPVOS_GT_UNIT"} -o "$BINARIES_DIR/bank1"

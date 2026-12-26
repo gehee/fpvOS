@@ -1,5 +1,5 @@
 #!/bin/sh
-# Back to stock: selects bank 1 for the next boot, with stock's own ar_bsel. It
+# Back to stock: selects bank 0 for the next boot, with stock's own ar_bsel. It
 # writes the sel partition and nothing else. Never run by fpvOS itself.
-[ "$1" = --yes ] || { echo "usage: boot-stock --yes   (selects bank 1, stock; then: reboot)"; exit 2; }
-ar_bsel set 1 && sync && echo "bank 1 (stock) from the next boot: check with ar_bsel check_flash, then reboot"
+[ "$1" = --yes ] || { echo "usage: boot-stock --yes   (selects bank 0, stock; then: reboot)"; exit 2; }
+ar_bsel set 0 && sync && echo "bank 0 (stock) from the next boot: check with ar_bsel check_flash, then reboot"

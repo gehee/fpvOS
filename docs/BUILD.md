@@ -357,21 +357,26 @@ the stock one, and `ascent-kernel-check.py` are for that).
 ## The Ascent GT Pro 4W
 
 Bring-up, not a release: it has not run on hardware yet. `./build.sh gt-pro`
-makes three images for bank 0 of the unit's NAND, in
-`output/ascent-gt-pro/images/bank0/`, and leaves stock on bank 1:
+makes images for bank 1 of the unit's NAND, in `output/ascent-gt-pro/images/bank1/`.
+Bank 0 always keeps stock.
 
 | Image | Partition | Flash offset | Contents |
 | --- | --- | --- | --- |
-| `kernel0.bin` | `kernel0`, 4 MB | `0x200000` | the 18.21.10 kernel (5.10.221), byte for byte |
-| `rootfs0.ubi` | `rootfs0`, 16 MB | `0x1000000` | fpvOS's own root filesystem |
-| `usrdata0.ubi` | `usrdata0`, 32 MB | `0x3000000` | kestrel-air, the MPP modules, tuning and radio firmware |
+| `raw/kernel1.bin` | `kernel1`, 4 MB | `0x600000` | the 18.21.10 kernel (5.10.221), byte for byte |
+| `raw/rootfs1.ubi` | `rootfs1`, 16 MB | `0x2000000` | fpvOS's own root filesystem |
+| `raw/usrdata1.ubi` | `usrdata1`, 32 MB | `0x5000000` | kestrel-air, the MPP modules, tuning and radio firmware |
 
-It needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
+`1-keep-kernel/` and `2-with-kernel/` have the same parts as an update image for
+the Caddx PC tool, without and with the kernel. Stock's updater writes the bank it
+was not started from: run it from stock on bank 0 only. From fpvOS, `boot-stock
+--yes` and a reboot go back there.
+
+The build needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
 `vendor/stock/gt/Ascent_G_Sky_17_5_15.img`, from Caddx's public
 Caddx-Ascent-Firmware-Release. USB comes up from the root filesystem alone, with
 a root shell on its serial port, before the app volume and the apps, which are
 off until `gtpro-app enable`. kestrel-air does not know the board yet.
-`br-external/board/ascent-gt-pro/check-bank0.py` checks the images offline.
+`br-external/board/ascent-gt-pro/check-bank1.py` checks the images offline.
 
 ## Troubleshooting
 

@@ -1,8 +1,9 @@
 #!/bin/sh
-# fpvOS on the Ascent GT Pro, bank 0. USB and the shells first, from this
-# read-only root filesystem alone; the app volume and the apps after them. An
-# empty or broken app volume must never hide the unit: that is how stock's bank 0
-# was lost (its scripts waited for one that was 0 bytes long, before USB).
+# fpvOS on the Ascent GT Pro, bank 1 (bank 0 always keeps stock). USB and the
+# shells first, from this read-only root filesystem alone; the app volume and the
+# apps after them. An empty or broken app volume must never hide the unit: that is
+# how a stock bank was lost once (its scripts waited for one that was 0 bytes
+# long, before USB).
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 mount -t proc proc /proc

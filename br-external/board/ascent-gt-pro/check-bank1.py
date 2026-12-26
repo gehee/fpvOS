@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Offline check of the bank 0 images: check-bank0.py IMAGES --lite H_Sky_18_21_10.img [--busybox BIN]
+Offline check of the bank 1 images: check-bank1.py IMAGES --lite H_Sky_18_21_10.img --gt G_Sky_17_5_15.img [--busybox BIN]
 
 It reads the images again with its own small UBI/UBIFS reader (not the tools that
 made them), then checks the partition sizes, every file's hash against the list
@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import mkbank0  # noqa: E402
+import mkbank1  # noqa: E402
 
 PEB, LEB, HDR = 0x20000, 126976, 0x1000
 SYSTEM_LIBS = {"ld-musl-arm.so.1"}
@@ -242,6 +242,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("images")
     ap.add_argument("--lite", required=True)
+    ap.add_argument("--gt", required=True)
     ap.add_argument("--busybox", help="a busybox for this computer, from the target's own source and config")
     a = ap.parse_args()
     images = Path(a.images)
@@ -249,31 +250,43 @@ def main():
     for line in (images / "SHA256SUMS").read_text().splitlines():
         want, name = line.split()
         check(hashlib.sha256((images / name).read_bytes()).hexdigest() == want, f"sha256 of {name}")
-    img = {p: (images / f).read_bytes() for p, f in
-           (("kernel0", "kernel0.bin"), ("rootfs0", "rootfs0.ubi"), ("usrdata0", "usrdata0.ubi"))}
+    img = {p: (images / "raw" / f).read_bytes() for p, f in
+           (("kernel1", "kernel1.bin"), ("rootfs1", "rootfs1.ubi"), ("usrdata1", "usrdata1.ubi"))}
     for part, b in img.items():
-        check(len(b) <= mkbank0.SIZE[part], f"{part} fits",
-              f"{len(b)} of {mkbank0.SIZE[part]} bytes, flash offset {mkbank0.OFFSET[part]:#x}")
+        check(len(b) <= mkbank1.SIZE[part], f"{part} fits",
+              f"{len(b)} of {mkbank1.SIZE[part]} bytes, flash offset {mkbank1.OFFSET[part]:#x}")
 
-    lite = mkbank0.stock(a.lite, mkbank0.LITE_SHA256)
-    check(img["kernel0"] == mkbank0.asw.sec_by_id(lite, 2)["data"], "kernel0 is 18.21.10's, byte for byte")
-    linux = linux_image(img["kernel0"])
+    lite = mkbank1.stock(a.lite, mkbank1.LITE_SHA256)[1]
+    check(img["kernel1"] == mkbank1.asw.sec_by_id(lite, 2)["data"], "kernel1 is 18.21.10's, byte for byte")
+    # The PC tool's images: only bank 1's sections are switched on
+    head, base = mkbank1.stock(a.gt, mkbank1.GT_SHA256)
+    for d, on in (("1-keep-kernel", [0, 0, 0, 1, 1]), ("2-with-kernel", [0, 0, 1, 1, 1])):
+        h, secs = mkbank1.asw.read_asw(images / d / "Ascent_G_Sky_17_5_16.img")
+        check([s["flags"][0] for s in secs] == on and [s["id"] for s in secs] == [0, 1, 2, 4, 5],
+              f"{d}: sections written (boot env kernel rootfs app)", on)
+        check([s["data"] for s in secs] == [base[0]["data"], base[1]["data"], img["kernel1"], img["rootfs1"], img["usrdata1"]],
+              f"{d}: contents, and boot and env stock's own")
+        # Stock refuses another board, an older version, and a rollback unless
+        # bit 1 of 0x6f allows it (asked only when the kernel is switched off)
+        check(h[4] == head[4] == 4 and mkbank1.asw.version_of(h) == (17, 5, 16) and h[0x6C:0x70] == head[0x6C:0x70],
+              f"{d}: board 4, 17.5.16", f"flags {h[0x6C:0x70].hex()}, {sum(len(s['data']) for s in secs)} bytes")
+    linux = linux_image(img["kernel1"])
     m = re.search(rb"Linux version (\S+) ", linux)
     kernel = m[1].decode() if m else "?"
     magic = re.search(rb"5\.10\.\d+ SMP [ -~]*?(?=\0)", linux)
     magic = magic[0].decode().strip() if magic else "?"
-    check(kernel == "5.10.221" and magic != "?", "kernel0's version and vermagic", magic)
+    check(kernel == "5.10.221" and magic != "?", "kernel1's version and vermagic", magic)
 
     trees = {}
-    for part in ("rootfs0", "usrdata0"):
+    for part in ("rootfs1", "usrdata1"):
         trees[part] = ubifs_tree(lebs_of(img[part]))
-        want = sorted((images / f"{part}.files.txt").read_text().splitlines())
+        want = sorted((images / "raw" / f"{part}.files.txt").read_text().splitlines())
         got = sorted(as_listed(trees[part]))
         check(got == want, f"{part} read back file by file", f"{len(got)} entries")
         for w, g in [(w, g) for w, g in zip(want, got) if w != g][:3]:
             print("     want", w, "\n     got ", g)
-    files = dict(trees["rootfs0"])
-    files.update({"usrdata/" + p: v for p, v in trees["usrdata0"].items()})
+    files = dict(trees["rootfs1"])
+    files.update({"usrdata/" + p: v for p, v in trees["usrdata1"].items()})
 
     mods = {p: v[2] for p, v in files.items() if p.endswith(".ko") and v[0] == "f"}
     wrong = {}
@@ -281,7 +294,7 @@ def main():
         v = re.search(rb"vermagic=([^\0]*)", b)
         if not v or v[1].decode().strip() != magic:
             wrong[p] = v and v[1].decode()
-    check(mods and not wrong, f"vermagic of {len(mods)} modules is kernel0's", wrong or "")
+    check(mods and not wrong, f"vermagic of {len(mods)} modules is kernel1's", wrong or "")
 
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
@@ -303,7 +316,7 @@ def main():
     # What could write flash: the tools, and the partition names
     writers = r"flash_erase|flashcp|nandwrite|flash_eraseall|ubiformat|ubimkvol|ubiupdatevol|ubirmvol|mtd_debug|mkfs|fw_setenv|dd "
     present = sorted(p for p in files if re.search(r"(^|/)(flash|nand|ubi|mtd|fw_)[a-z_]*$", p) and p.startswith(("usr/", "sbin/", "bin/")))
-    print("     flash tools in rootfs0:", " ".join(present) or "none")
+    print("     flash tools in rootfs1:", " ".join(present) or "none")
     for p, text in ours.items():
         for i, line in enumerate(text.splitlines(), 1):
             code = line.split(" #")[0].strip()

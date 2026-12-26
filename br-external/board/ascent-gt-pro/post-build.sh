@@ -10,4 +10,10 @@ rm -f "$TARGET"/etc/init.d/S[0-9][0-9]* "$TARGET/etc/init.d/rcK"
 # kestrel-air reads these two; the version is that of the stock set its MPP
 # libraries, modules and tuning come from.
 printf 'APP_VERSION=18.21.10\nBOARD_TYPE=Sky486\n' > "$TARGET/etc/app.version"
+# The kernel config builds every TV tuner driver; they are half of the root
+# filesystem's modules, and stock's updater holds the whole image in memory.
+for m in "$TARGET"/lib/modules/*/; do
+	rm -rf "$m/kernel/drivers/media"
+	sed -i '/^kernel\/drivers\/media\//d' "$m/modules.dep"
+done
 mkdir -p "$TARGET/usrdata" "$TARGET/factory"
