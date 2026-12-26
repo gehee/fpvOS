@@ -17,6 +17,9 @@ for m in "$TARGET"/lib/modules/*/; do
 	sed -i '/^kernel\/drivers\/media\//d' "$m/modules.dep"
 done
 mkdir -p "$TARGET/usrdata" "$TARGET/factory"
+# authorized_keys on the app volume, beside the host key (usb-up): / is read-only
+mkdir -p "$TARGET/root" && chmod 0700 "$TARGET/root"
+rm -rf "$TARGET/root/.ssh" && ln -s /usrdata/ssh "$TARGET/root/.ssh"
 # The camera's driver (gehee/sensor_drivers, hi3516cv610/ps5280), built by hand
 # until a release of the library archive has it.
 PS5280=$ROOT/vendor/gt-pro/libsns_ps5280.so

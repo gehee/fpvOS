@@ -47,6 +47,8 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-gt-pro/pos
 BR2_PACKAGE_HOST_MTD=y
 BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_FPVOS_PATH)/board/ascent-gt-pro/busybox.fragment"
 BR2_PACKAGE_DROPBEAR=y
+# On a cable between two machines the lookup only times out: 5 s before each login
+BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS=y
 # usb_f_ncm.ko: neither stock kernel has CDC-NCM, and macOS has no RNDIS
 BR2_PACKAGE_ASCENT_LITE_FFS=y
 BR2_PACKAGE_AR_LIBRE=y

@@ -6,6 +6,9 @@
 #                       board's reset and firmware, kestrel-air. Log: /tmp/air.log
 #   gtpro-app modules   only the MPP modules (for the camera's I2C and MIPI)
 #   gtpro-app camera-test   5 s of video to /tmp/camera.h265, the radio left off
+#   gtpro-app update FILE   put a new kestrel-air, arlink.ko or library in place of
+#                       the one of that name; the old one stays as NAME.old
+#   gtpro-app revert NAME   back to NAME.old
 #   gtpro-app enable    also at every boot    gtpro-app disable   not at boot
 #
 # The radio transmits once it is started: fit the antennas and give the unit
@@ -118,6 +121,40 @@ camera_test() { # runs on USB power: nothing here touches the radio board
 	return 1
 }
 
+installed() { # where the app volume has a file of this name
+	case $1 in ""|.*|*/*|*.old|*.new) return 1 ;; esac
+	for d in $air $air/lib $air/usb; do
+		[ ! -f $d/$1 ] || { echo $d/$1; return 0; }
+	done
+	return 1
+}
+
+# The new file is written beside the old one and checked before the names change:
+# a full volume or a pulled cable leaves the old one working. A program that runs
+# keeps its old file until it is started again.
+update() {
+	[ -e /run/usrdata.mounted ] || { say "the app volume is not mounted"; return 1; }
+	[ -s "$1" ] || { say "no file $1"; return 1; }
+	to=$(installed "$(basename "$1")") ||
+		{ say "nothing named $(basename "$1") in $air: only files already there are updated"; return 1; }
+	# ELF, 32 bit, little endian, ARM: not a Mac's or a PC's build
+	if [ "$(head -c 4 $to | hexdump -e '4/1 "%02x"')" = 7f454c46 ]; then
+		id=$(head -c 20 "$1" | hexdump -e '20/1 "%02x"')
+		case $id in 7f454c460101*2800) ;; *) say "$1 is not a program for this unit"; return 1 ;; esac
+	fi
+	mode=0644; [ ! -x $to ] || mode=0755
+	cp "$1" $to.new && chmod $mode $to.new && sync && cmp -s "$1" $to.new ||
+		{ rm -f $to.new; say "could not write $to.new: nothing changed"; return 1; }
+	rm -f $to.old
+	ln $to $to.old && mv $to.new $to && sync || { say "could not replace $to"; return 1; }
+	say "$to updated, the old one is $to.old. In use from the next start (reboot)"
+}
+
+revert() {
+	to=$(installed "$1") && [ -s $to.old ] || { say "no old version of $1"; return 1; }
+	mv $to.old $to && sync && say "$to is the old one again, from the next start (reboot)"
+}
+
 start() {
 	preflight && cool && modules || return 1
 	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
@@ -144,8 +181,10 @@ start)
 	( start ) < /dev/null >> /tmp/air.log 2>&1 &
 	say "started, log in /tmp/air.log" ;;
 camera-test) camera_test ;;
+update)  update "$2" ;;
+revert)  revert "$2" ;;
 modules) preflight && cool && modules ;;
 enable)  touch $air/autostart && rm -f $air/starting && sync && say "starts at boot" ;;
 disable) rm -f $air/autostart $air/starting && sync && say "does not start at boot" ;;
-*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 12; exit 2 ;;
+*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 15; exit 2 ;;
 esac
