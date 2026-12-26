@@ -356,7 +356,7 @@ the stock one, and `ascent-kernel-check.py` are for that).
 
 ## The Ascent GT Pro 4W
 
-Bring-up, not a release: it has not run on hardware yet. `./build.sh gt-pro`
+Bring-up, not a release. `./build.sh gt-pro`
 makes images for bank 1 of the unit's NAND, in `output/ascent-gt-pro/images/bank1/`.
 Bank 0 always keeps stock.
 
@@ -374,8 +374,14 @@ was not started from: run it from stock on bank 0 only. From fpvOS, `boot-stock
 The build needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
 `vendor/stock/gt/Ascent_G_Sky_17_5_15.img`, from Caddx's public
 Caddx-Ascent-Firmware-Release. USB comes up from the root filesystem alone, with
-a root shell on its serial port, before the app volume and the apps, which are
-off until `gtpro-app enable`. kestrel-air does not know the board yet.
+a root shell on its serial port, before the app volume and the apps. The radio
+starts at every power-up with a battery, so fit the antennas first; `gtpro-app
+disable` leaves it to `gtpro-app start`. After three starts in a row that lasted
+less than 45 s one boot leaves it off.
+
+An install erases the app volume, the pairing with it. The fpvOS Companion reads
+the settings before it switches the unit to stock and gives them back to the same
+unit afterwards (`gtpro-settings`); another tool has to do the same.
 `br-external/board/ascent-gt-pro/check-bank1.py` checks the images offline.
 
 ## Troubleshooting

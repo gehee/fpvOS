@@ -131,6 +131,43 @@ class Tests(unittest.TestCase):
         self.assert_only(u)
         self.assertEqual(u.find()['detail'], 'normal mode')
 
+    def settings_tool(self, u, body):
+        tool = u.root / 'usr/sbin/gtpro-settings'
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        (u.root / 'run').mkdir(exist_ok=True)
+        tool.write_text('#!/bin/sh\n' + body)
+        tool.chmod(0o755)
+
+    def test_settings_saved(self):
+        u = self.unit()
+        self.settings_tool(u, 'echo "gtpro-settings 1"; echo end\n')
+        p = u.send(209)
+        self.assertEqual((struct.unpack('<i', p[:4])[0], p[4:]), (0, b'gtpro-settings 1\nend\n'))
+        for body, why in (('echo no chip ID; exit 1\n', 'no chip ID'), ('exit 1\n', 'settings not readable'),
+                          ('head -c 40000 /dev/zero | tr "\\0" x\n', 'settings not readable'), ('exit 0\n', 'settings not readable')):
+            self.settings_tool(u, body)
+            self.assertEqual(u.ack(u.send(209)), (-1, why))
+        self.assertFalse(u.rebooted(0.3))
+        self.assert_only(u)
+
+    def test_settings_restored(self):
+        u = self.unit()
+        self.settings_tool(u, f'[ "$1" = restore ] && cp "$2" {u.root}/got && echo OK\n')
+        text = b'gtpro-settings 1\n' + b'x' * 9000 + b'\nend\n'
+        self.assertEqual(u.ack(u.send(210, text)), (0, 'OK'))
+        self.assertEqual((u.root / 'got').read_bytes(), text)
+        self.assertFalse((u.root / 'run/gtpro-settings.in').exists())
+        self.assertTrue(u.rebooted())
+        self.assert_only(u)
+
+    def test_settings_refused(self):
+        u = self.unit()
+        self.settings_tool(u, "echo \"these are another unit's settings\"; exit 1\n")
+        self.assertEqual(u.ack(u.send(210, b'x')), (-1, "these are another unit's settings"))
+        self.assertEqual(u.ack(u.send(210)), (-1, 'invalid settings'))
+        self.assertEqual(u.ack(u.send(210, b'x' * 32769)), (-1, 'invalid settings'))
+        self.assertFalse(u.rebooted(0.5))
+
     def test_shell_and_updater_share_the_port(self):
         u = self.unit()
         os.write(u.master, b'echo $((40 + 2))\n')

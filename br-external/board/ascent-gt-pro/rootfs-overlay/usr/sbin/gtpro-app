@@ -2,17 +2,17 @@
 # The radio and camera side of the Ascent GT Pro, apart from everything that
 # makes the unit reachable.
 #
-#   gtpro-app start     now, in this order: the vendor's MPP modules, the radio
+#   gtpro-app start     what every boot does (app-volume): the MPP modules, the radio
 #                       board's reset and firmware, kestrel-air. Log: /tmp/air.log
 #   gtpro-app modules   only the MPP modules (for the camera's I2C and MIPI)
 #   gtpro-app camera-test   5 s of video to /tmp/camera.h265, the radio left off
 #   gtpro-app update FILE   put a new kestrel-air, arlink.ko or library in place of
 #                       the one of that name; the old one stays as NAME.old
 #   gtpro-app revert NAME   back to NAME.old
-#   gtpro-app enable    also at every boot    gtpro-app disable   not at boot
+#   gtpro-app disable   not at boot any more  gtpro-app enable    at boot again
 #
-# The radio transmits once it is started: fit the antennas and give the unit
-# air first.
+# The radio transmits once it is started, so at every power-up with a battery:
+# fit the antennas and give the unit air first.
 #
 # The hardware steps and their order are stock's fpv_run_cx4861.sh. Left out:
 # the PC tool's updater, everything that writes to factory, and its endless wait
@@ -203,7 +203,7 @@ camera-test) camera_test ;;
 update)  update "$2" ;;
 revert)  revert "$2" ;;
 modules) preflight && cool && modules ;;
-enable)  touch $air/autostart && rm -f $air/starting && sync && say "starts at boot" ;;
-disable) rm -f $air/autostart $air/starting && sync && say "does not start at boot" ;;
+enable)  rm -f $air/manual $air/starting && sync && say "starts at boot" ;;
+disable) touch $air/manual && rm -f $air/starting && sync && say "does not start at boot" ;;
 *) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 15; exit 2 ;;
 esac

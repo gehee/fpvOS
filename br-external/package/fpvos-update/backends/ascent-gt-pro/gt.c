@@ -5,8 +5,8 @@
  *
  * The port is shared. Requests of the flasher's protocol go to the updater (the
  * Lite's, ../ascent-lite/lite.c, which here only says what the unit is, switches
- * back to stock and turns the USB network on), and anything else goes to a root
- * shell. Each has a pseudo-terminal of its own; only the one last spoken to is
+ * back to stock, turns the USB network on and carries the settings over a
+ * flash), and anything else goes to a root shell. Each has a pseudo-terminal of its own; only the one last spoken to is
  * heard. The updater keeps the port until nothing has come for QUIET_MS, then a
  * key typed goes to the shell again.
  *
@@ -52,6 +52,49 @@ static void gt_network(void)
 	if (!simulated())
 		execl("/usr/sbin/usb-up", "usb-up", "net", (char *)NULL);
 	_exit(0);
+}
+
+/* The settings, over a flash that erases them (gtpro-settings does the work).
+ * Its first line is the reason when it fails. */
+static int run_settings(const char *args, char *out, size_t size, char why[64])
+{
+	char tool[PATH_MAX], line[PATH_MAX * 2 + 64];
+	at(tool, sizeof(tool), "/usr/sbin/gtpro-settings");
+	snprintf(line, sizeof(line), "%s %s 2>/dev/null", tool, args);
+	FILE *f = popen(line, "r");
+	if (!f)
+		return -1;
+	size_t n = fread(out, 1, size - 1, f);
+	int more = fgetc(f) != EOF, status = pclose(f);
+	out[n] = 0;
+	if (!status && !more)
+		return (int)n;
+	if (n && !more)
+		snprintf(why, 64, "%.*s", (int)strcspn(out, "\n"), out);
+	return -1;
+}
+
+int fpvos_board_settings_save(char *out, size_t size, char why[64])
+{
+	return run_settings("save", out, size, why);
+}
+
+int fpvos_board_settings_restore(const unsigned char *in, size_t n, char why[64])
+{
+	char file[PATH_MAX], args[PATH_MAX + 16], out[256];
+	at(file, sizeof(file), "/run/gtpro-settings.in");
+	FILE *f = fopen(file, "we");
+	if (!f)
+		return -1;
+	int bad = fwrite(in, 1, n, f) != n;
+	if (fclose(f) || bad) {
+		unlink(file);
+		return -1;
+	}
+	snprintf(args, sizeof(args), "restore %s", file);
+	int r = run_settings(args, out, sizeof(out), why);
+	unlink(file);
+	return r < 0 ? -1 : 0;
 }
 
 #define QUIET_MS 3000

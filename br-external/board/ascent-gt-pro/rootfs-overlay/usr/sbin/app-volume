@@ -1,8 +1,8 @@
 #!/bin/sh
-# Mounts bank 1's app volume, usrdata1, on /usrdata, then starts the apps if they
-# are enabled. It never formats anything, and never attaches another partition:
-# stock's factory partition stays closed (attaching UBI read-write can write to
-# it on its own). /factory is a directory of the app volume instead, since
+# Mounts bank 1's app volume, usrdata1, on /usrdata, then starts the apps. It
+# never formats anything, and never attaches another partition: stock's factory
+# partition stays closed (attaching UBI read-write can write to it on its own).
+# /factory is a directory of the app volume instead, since
 # kestrel-air keeps its settings under that path.
 fail() { echo "app-volume: $*"; touch /run/app-volume.done; exit 1; }
 
@@ -12,19 +12,25 @@ timeout 60 ubiattach -m $n -d 8 /dev/ubi_ctrl || fail "ubiattach of mtd$n failed
 timeout 60 mount -t ubifs /dev/ubi8_0 /usrdata || fail "mount of ubi8_0 failed"
 touch /run/usrdata.mounted
 mkdir -p /usrdata/factory && mount --bind /usrdata/factory /factory || fail "no /factory"
+gtpro-settings apply
 touch /run/app-volume.done
 echo "app-volume: usrdata1 (mtd$n) on /usrdata"
 
-# The apps, when they are enabled (`gtpro-app enable`). A start that takes the
-# unit down (the vendor's modules run in the kernel) leaves the mark behind, and
-# the next boot then leaves them alone.
+# The apps, unless `gtpro-app disable` said not to. A start that takes the unit
+# down (the vendor's modules run in the kernel) leaves its count behind: after
+# three in a row one boot leaves the apps alone, so the unit can be reached, and
+# the one after tries again. A pilot who unplugs early is counted too, which is
+# why it takes three.
 air=/usrdata/fpv/air
-[ -e $air/autostart ] || { echo "app-volume: apps not enabled"; exit 0; }
-if [ -e $air/starting ]; then
-	echo "app-volume: the last start did not last a minute: apps not started (gtpro-app enable to try again)"
+[ ! -e $air/manual ] || { echo "app-volume: apps are started by hand (gtpro-app enable to start them at boot)"; exit 0; }
+n=$(cat $air/starting 2>/dev/null)
+case $n in ""|*[!0-9]*) n=0 ;; esac
+if [ $n -ge 3 ]; then
+	rm -f $air/starting; sync
+	echo "app-volume: the last $n starts did not last: apps not started this once"
 	exit 0
 fi
-touch $air/starting; sync
+echo $((n + 1)) > $air/starting; sync
 gtpro-app start
-sleep 60
+sleep 45
 rm -f $air/starting; sync

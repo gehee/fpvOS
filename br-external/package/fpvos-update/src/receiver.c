@@ -130,6 +130,12 @@ int fpvos_board_destination(const unsigned char path[128], int *install, int *se
 /* Commands 58 and 59, the vendor's USB network switch, after their reply:
  * REBOOT 0 live, 1 with a reboot. */
 void fpvos_board_network(int reboot, int clean) __attribute__((weak));
+/* KEEP_SAVE (209) and KEEP_RESTORE (210), on a board whose install erases its
+ * settings: them as text for the host to keep, and back again after it. The
+ * first gives the length or -1, the second 0; WHY gets the reason otherwise. */
+int fpvos_board_settings_save(char *out, size_t size, char why[64]) __attribute__((weak));
+int fpvos_board_settings_restore(const unsigned char *in, size_t n, char why[64]) __attribute__((weak));
+#define KEEP_MAX (32U * 1024)
 /* Set by a board's entry point when the unit runs its update system already. */
 int fpvos_receiver_clean_at_start;
 
@@ -1325,6 +1331,27 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		if (file >= 0)
 			return ack(h, -1, "transfer active");
 		return set_time(h, n);
+	}
+	if (cmd == 0xd1 && !n && fpvos_board_settings_save) {
+		static unsigned char body[4 + KEEP_MAX];
+		char why[64] = "settings not readable";
+		int k = fpvos_board_settings_save((char *)body + 4, KEEP_MAX, why);
+		if (k <= 0)
+			return ack(h, -1, why);
+		fpvos_put_le32(body, 0);
+		return reply(h, body, 4 + (uint32_t)k);
+	}
+	if (cmd == 0xd2 && fpvos_board_settings_restore) {
+		char why[64] = "settings not taken";
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		if (!n || n > KEEP_MAX || fpvos_board_settings_restore(payload, n, why))
+			return ack(h, -1, !n || n > KEEP_MAX ? "invalid settings" : why);
+		/* they are put in place by the next boot */
+		int result = ack(h, 0, "OK");
+		if (!result)
+			reboot_after_ack();
+		return result;
 	}
 	if (cmd == 0xcb && !n)
 		return get_config(h);
