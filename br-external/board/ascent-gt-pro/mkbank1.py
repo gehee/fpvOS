@@ -7,7 +7,8 @@ The bank 1 images of the Ascent GT Pro. Bank 0 always keeps stock.
 
   kernel1   the 18.21.10 kernel section, byte for byte (Linux 5.10.221)
   rootfs1   Buildroot's root filesystem, without /usrdata, plus stock's ar_bsel
-  usrdata1  Buildroot's /usrdata, plus from 18.21.10 the MPP modules, the tuning
+  usrdata1  Buildroot's /usrdata, plus from 18.21.10 the MPP modules (without
+            ot_pm: see without_pm), the tuning
             and the stock app (kestrel-air reads tables out of it; it is never
             run), and from the GT's 17.5.15 the radio firmware and configs
   --unit    the unit's own files for /factory (fpv_config.json, user_cfg.json,
@@ -79,6 +80,41 @@ def pc_image(path, gt, header, parts, with_kernel):
     asw.write_asw(path, bytes(header), secs, (17, 5, 16))
 
 
+# ot_base.ko as patched below
+OT_BASE = ("eb3a332372815a0d8eaa858b8f13b8b2", 2790, "bb692312503e87e20806efe928f7a76e")
+
+
+def without_pm(ko):
+    """Take ot_pm (core voltage scaling) out of the 18.21.10 modules.
+
+    It looks up the boot loader's voltage table version and switches the PLL off on
+    one it does not know. The GT Pro's older loader is such a one: loading ot_pm froze
+    the unit (2026-12-23), and the GT's own stock never loads it. But 18.21.10's
+    ot_base will not start the MPP without it ("please load ot_pm.ko!"):
+    cmpi_init_modules starts with r5 = 0 and sets it on meeting module 0x3a. It now
+    starts with r5 = 1 (movs r5, #0 -> #1). The voltage stays as the loader set it.
+    """
+    before, at, after = OT_BASE
+    f = ko / "ot_base.ko"
+    b = bytearray(f.read_bytes())
+    if hashlib.md5(b).hexdigest() != before or b[at:at + 2] != b"\x00\x25":
+        die("ot_base.ko is not the one the patch was made for")
+    b[at] = 1
+    if hashlib.md5(b).hexdigest() != after:
+        die("ot_base.ko patched wrong")
+    f.write_bytes(b)
+    (ko / "ot_pm.ko").unlink()
+    n = 0
+    for f in (ko / "load3516cv610").iterdir():
+        lines = f.read_text().splitlines(keepends=True)
+        kept = [x for x in lines if x.split()[:2] not in (["insmod", "ot_pm.ko"], ["rmmod", "ot_pm"])]
+        if kept != lines:
+            f.write_text("".join(kept))
+            n += 1
+    if not n:
+        die("no loader script loads ot_pm")
+
+
 def copy(src, dst, mode=None):
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
@@ -121,6 +157,7 @@ def main():
         # usrdata1
         fpv = data / "fpv"
         shutil.copytree(lite_fpv / "fpv/ko_cv610_20s", fpv / "ko_cv610_20s", symlinks=True)
+        without_pm(fpv / "ko_cv610_20s")
         shutil.copytree(lite_fpv / "fpv/tunning", fpv / "tunning")
         copy(lite_fpv / "fpv/ar_ldyhs_sky", fpv / "ar_ldyhs_sky", 0o644)
         for f in sorted((gt_fpv / "fpv/boot_ar8030").iterdir()):

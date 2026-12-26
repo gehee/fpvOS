@@ -296,6 +296,15 @@ def main():
             wrong[p] = v and v[1].decode()
     check(mods and not wrong, f"vermagic of {len(mods)} modules is kernel1's", wrong or "")
 
+    # ot_pm freezes this unit (mkbank1.without_pm)
+    ko = "usrdata/fpv/ko_cv610_20s/"
+    pm = [p for p, v in files.items() if v[0] == "f" and (p.endswith("/ot_pm.ko") or re.search(rb"(ins|rm)mod\s+\S*ot_pm", v[2]))]
+    check(not pm, "ot_pm is not in the image and nothing loads it", pm or "")
+    check(hashlib.md5(files[ko + "ot_base.ko"][2]).hexdigest() == mkbank1.OT_BASE[2], "ot_base.ko starts without ot_pm")
+    loader = files[ko + "load3516cv610/fpv_load3516cv610_20s_debug"][2].decode()
+    named = [n for n in re.findall(r"^\s*insmod\s+(\S+\.ko)", loader, re.M) if ko + n not in files]
+    check(not named, "every module the loader names is there", named or "")
+
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         module_symbols(mods, linux, t)

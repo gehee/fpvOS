@@ -5,6 +5,7 @@
 #   gtpro-app start     now, in this order: the vendor's MPP modules, the radio
 #                       board's reset and firmware, kestrel-air. Log: /tmp/air.log
 #   gtpro-app modules   only the MPP modules (for the camera's I2C and MIPI)
+#   gtpro-app camera-test   5 s of video to /tmp/camera.h265, the radio left off
 #   gtpro-app enable    also at every boot    gtpro-app disable   not at boot
 #
 # The radio transmits once it is started: fit the antennas and give the unit
@@ -99,6 +100,24 @@ radio() {
 	return 1
 }
 
+camera_test() { # runs on USB power: nothing here touches the radio board
+	[ ! -e /run/gtpro-app.started ] ||
+		{ say "already started since this boot: restart the unit, then test"; return 1; }
+	mkdir /run/gtpro-app.test 2>/dev/null || { say "a camera test is running"; return 1; }
+	trap 'rmdir /run/gtpro-app.test' EXIT
+	trap 'exit 1' INT TERM HUP
+	preflight && cool && modules > /tmp/camera-test.log 2>&1 ||
+		{ say "failed, see /tmp/camera-test.log"; return 1; }
+	say "recording, about 10 s"
+	( cd $air && KA_BOARD_TYPE=$board_type KA_CAMTEST=/tmp/camera.h265 LD_LIBRARY_PATH=$air/lib \
+		./kestrel-air < /dev/null >> /tmp/camera-test.log 2>&1 )
+	r=$?
+	grep '^camera test:' /tmp/camera-test.log
+	[ $r = 0 ] && return 0
+	say "failed ($r), see /tmp/camera-test.log"
+	return 1
+}
+
 start() {
 	preflight && cool && modules || return 1
 	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
@@ -120,11 +139,13 @@ start() {
 case $1 in
 start)
 	[ ! -e /run/gtpro-app.started ] || { say "already started since this boot"; exit 1; }
+	[ ! -e /run/gtpro-app.test ] || { say "a camera test is running"; exit 1; }
 	touch /run/gtpro-app.started
 	( start ) < /dev/null >> /tmp/air.log 2>&1 &
 	say "started, log in /tmp/air.log" ;;
+camera-test) camera_test ;;
 modules) preflight && cool && modules ;;
 enable)  touch $air/autostart && rm -f $air/starting && sync && say "starts at boot" ;;
 disable) rm -f $air/autostart $air/starting && sync && say "does not start at boot" ;;
-*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 11; exit 2 ;;
+*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 12; exit 2 ;;
 esac
