@@ -289,7 +289,7 @@ boot/ascent-kernel-check.py    # compare our kernel with the stock one
 
 **The image** is the stock one with a new app volume (`/usrdata`): U-Boot, env,
 kernel and rootfs stay byte-identical to stock. The app volume is the stock
-one plus `fpv/air/`, holding kestrel-air, the CV2004 and OS02K10 sensor drivers (they read their
+one plus `fpv/air/`, holding kestrel-air, the CV2004, OS02K10 and PS5280 sensor drivers (they read their
 tuning from the stock air app, which stays, and kestrel-air picks the one that
 matches the camera),
 ar_libre's driver and library, and the HiSilicon MPI libraries kestrel-air
@@ -337,7 +337,7 @@ is not exactly on a tag, so the image's `air/VERSION` is the release's name.
 
 The MPI libraries are proprietary and only exist prebuilt (the stock firmware
 links them statically into its own app); `hi3516cv610-sdk` fetches them and
-the two sensor drivers as one archive, pinned by commit and checked by hash.
+the three sensor drivers as one archive, pinned by commit and checked by hash.
 They are the same SDK build as the stock kernel modules the image keeps.
 
 **The kernel** in the image is the stock one, byte for byte. The build still

@@ -8,11 +8,12 @@
 # same build as the stock firmware's ot_*.ko modules, which stay on the unit)
 # and the camera's sensor drivers, prebuilt, in one archive with their
 # SHA256SUMS. Only what kestrel-air loads: its NEEDED libraries, whose own
-# NEEDED add nothing but libc, and libsns_cv2004.so / libsns_os02k10.so, one of
-# which it dlopen()s for the camera it finds.
-HI3516CV610_SDK_VERSION = ce1dbf0
+# NEEDED add nothing but libc, and libsns_cv2004.so / libsns_os02k10.so /
+# libsns_ps5280.so (the GT Pro 4W's), one of which it dlopen()s for the camera
+# it finds.
+HI3516CV610_SDK_VERSION = 642db81
 HI3516CV610_SDK_SOURCE = ascent-lite-libs-$(HI3516CV610_SDK_VERSION).tar.gz
-HI3516CV610_SDK_SITE = https://gist.githubusercontent.com/gehee/faf2c7f263052e51ad992b4048576f8c/raw/3016e1e34ce08e375f4afb1ba757bb9ded91cc56
+HI3516CV610_SDK_SITE = https://gist.githubusercontent.com/gehee/faf2c7f263052e51ad992b4048576f8c/raw/53029f93fe9ace6d73268fdfcd1b801a50db7b4e
 HI3516CV610_SDK_LICENSE = PROPRIETARY (MPI libraries), MIT (sensor drivers)
 HI3516CV610_SDK_LICENSE_FILES = README.md BUILD-INFO
 HI3516CV610_SDK_REDISTRIBUTE = NO
@@ -22,7 +23,7 @@ HI3516CV610_SDK_LIBS = \
 	libot_mpi_isp.so libss_mpi_sysmem.so libss_mpi_sysbind.so \
 	libacs.so libbnr.so libcalcflicker.so libdehaze.so libdrc.so \
 	libextend_stats.so libir_auto.so libldci.so libsecurec.so libot_osal.so libbin.so \
-	libsns_cv2004.so libsns_os02k10.so
+	libsns_cv2004.so libsns_os02k10.so libsns_ps5280.so
 
 # Each library checked against the archive's own SHA256SUMS (the archive itself
 # is checked by the .hash file).
