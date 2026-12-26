@@ -32,7 +32,7 @@ picture has too many artifacts to fly.
 | Bridge mode: the radio over USB for another device | ✅ | ✅ | ✅ kept across reboots |
 | USB network (CDC-NCM, `192.168.2.1`) and SSH | ✅ | ✅ | ✅ |
 | Install and update from the Companion | ✅ | ✅ | ✅ (its desktop app on macOS and Windows from stock) |
-| Back to stock | ✅ stock kept on the other bank until an fpvOS update; the original firmware from the Companion at any time | ✅ as the Lite | ✅ stock kept on its other bank |
+| Back to stock | ✅ stock kept on its other bank; the original firmware from the Companion at any time | ✅ as the Lite | ✅ stock kept on its other bank |
 
 **Receivers and goggles**
 

@@ -156,10 +156,11 @@ internal firmware exactly as it did before: fpvOS never writes to its memory.
 **The air unit:** if fpvOS went on over the stock firmware, the unit still keeps
 stock on its other bank. Connect it to the Companion's Flasher and press
 **Tools › Switch to stock** (from fpvOS 2026.10.beta4-100 on): it restarts into
-stock, and installing fpvOS from the Companion brings fpvOS back. An fpvOS update
-writes over that bank, and the unit then says it holds no stock firmware: then
-flash Caddx's own Ascent air unit update, the same way you flashed ours. The
-Companion takes Caddx's `.zip` download as it is. A unit with the
+stock, and installing fpvOS from the Companion brings fpvOS back. fpvOS updates
+keep stock on its bank. Those of fpvOS 2026.12.beta1 and older wrote over it, and
+the unit then says it holds no stock firmware: then flash Caddx's own Ascent air
+unit update, the same way you flashed ours. The Companion takes Caddx's `.zip`
+download as it is. A unit with the
 fpvOS air image that you've connected to over SSH can also be switched to the
 stock app without flashing, with `touch /usrdata/fpv/air/disable`, from the
 next boot.
