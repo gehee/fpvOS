@@ -22,6 +22,9 @@
  * dead after N block writes (a power cut). mtdN.weak lists blocks that do not
  * take the data ("B" always, "B N" the first N writes), mtdN.nomark blocks
  * that cannot be marked bad.
+ *
+ * FPVOS_ASCENT_GT_PRO: built into the GT Pro's (backends/ascent-gt-pro/gt.c),
+ * which answers and switches back to stock but never installs.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -97,6 +100,9 @@ static int opt_clean, opt_t, opt_b, opt_e, opt_r;
 static const char *device_name(void)
 {
 	switch (opt_t) {
+#ifdef FPVOS_ASCENT_GT_PRO
+	case 486: return "Ascent_GT_pro";
+#endif
 	case 472: return "Ascent_lite_plus";
 	case 482: return "Ascent_lite";
 	case 492: return "Ascent_RC";
@@ -111,6 +117,15 @@ static char firmware_prefix[24] = "Ascent";
 
 static void read_app_version(void)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	/* its root filesystem is fpvOS's, with no app.version: the version the
+	 * image was installed under */
+	app_version[0] = 17;
+	app_version[1] = 5;
+	app_version[2] = 16;
+	snprintf(firmware_prefix, sizeof(firmware_prefix), "Ascent_G_Sky");
+	return;
+#endif
 	char text[1024], *p;
 	if (read_text("/etc/app.version", text, sizeof(text)))
 		return;
@@ -182,6 +197,9 @@ static int cpu_temperature(void)
 {
 	if (simulated())
 		return 0;
+#ifdef FPVOS_ASCENT_GT_PRO
+	return gt_temperature();
+#endif
 	FILE *f = popen("sh /usrdata/fpv/temp_measure.sh 1 2>/dev/null", "r");
 	char line[64] = {0};
 	if (!f)
@@ -197,7 +215,11 @@ static char serial_number[64], hardware[64];
 /* The firmware field keeps stock's name and version for the vendor's PC tool;
  * fpvOS's own version (scripts/fpvos-version) goes in the SDK field, which
  * the PC tool does not check. */
+#ifdef FPVOS_ASCENT_GT_PRO
+#define VERSION_FILE "/etc/fpvos-version"
+#else
 #define VERSION_FILE "/usrdata/fpv/air/VERSION"
+#endif
 
 void fpvos_board_find_device(unsigned char b[300], const char *detail)
 {
@@ -257,6 +279,12 @@ static void leave_bridge(void)
  * file does at the next boot. */
 void fpvos_board_network(int reboot, int clean)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	(void)reboot;
+	(void)clean;
+	gt_network();
+	return;
+#endif
 	pid_t child = fork();
 	if (child)
 		return;
@@ -315,6 +343,14 @@ static int mtd_open(struct mtd *m, int number)
 	snprintf(dev, sizeof(dev), "/dev/mtd%d", number);
 	at(p, sizeof(p), dev);
 	m->fd = open(p, O_RDWR | O_CLOEXEC);
+#ifdef FPVOS_ASCENT_GT_PRO
+	/* Stock's bank has read-only nodes alone there (flash-guard). */
+	if (m->fd < 0) {
+		snprintf(dev, sizeof(dev), "/dev/mtd%dro", number);
+		at(p, sizeof(p), dev);
+		m->fd = open(p, O_RDONLY | O_CLOEXEC);
+	}
+#endif
 	if (m->fd < 0)
 		return -1;
 	if (simulated()) {
@@ -1074,6 +1110,13 @@ static int helper(int argc, char **argv)
 	const char *op = argc > 1 ? argv[1] : "", *file = argc > 2 ? argv[2] : "";
 	cut_after = getenv("FPVOS_LITE_CUT_AFTER") ? atol(getenv("FPVOS_LITE_CUT_AFTER")) : -1;
 	read_app_version();
+#ifdef FPVOS_ASCENT_GT_PRO
+	/* The bank that is not running is stock's, and stays stock's. */
+	if (strcmp(op, "stock") && strcmp(op, "reboot")) {
+		fprintf(stderr, "switch to stock first, then install from there\n");
+		return 1;
+	}
+#endif
 	if (!strcmp(op, "clean")) {
 		/* Stock's way into its clean system: a flag file and a reboot. */
 		char p[PATH_MAX];
@@ -1111,6 +1154,9 @@ static int helper(int argc, char **argv)
 #define BOARD_FILE "/usrdata/fpv/air/updater.board"
 static void remember_board(void)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	return;
+#endif
 	char text[64], line[64];
 	int t, b, e, r = 0;
 	if (!opt_clean) {

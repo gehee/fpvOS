@@ -1,26 +1,37 @@
 #!/bin/sh
-# The unit on USB: a network interface, 192.168.2.1 with a DHCP server and SSH,
-# or a serial port with a root shell (usb-shell). One or the other, never both:
-# the controller has three IN endpoints besides endpoint 0, and the network
-# takes two of them and the serial port two. Nothing here needs the app volume,
-# the radio or the camera.
+# The unit on USB: a serial port (gtpro-serial: the updater the Companion talks
+# to, and a root shell), or a network interface, 192.168.2.1 with a DHCP server
+# and SSH. One or the other, never both: the controller has three IN endpoints
+# besides endpoint 0, and the network takes two of them and the serial port two.
+# Neither needs the app volume, the radio or the camera.
 #
-#   usb-up          the network; the serial port instead when no computer has
-#                   sent a packet over it 40 s after taking the unit, so that a
-#                   computer that cannot use the network still gets a shell
-#   usb-up serial   the serial port now, until the next boot
-#   usb-up net      the network now, and it stays
+#   usb-up               the serial port; then the network, when it is the default
+#   usb-up net           the network now, until the next boot. The serial port
+#                        again when no computer has sent a packet over it 40 s
+#                        after taking the unit, so there is always a way in
+#   usb-up serial        the serial port now, until the next boot
+#   usb-up default net   the network at every boot; "default serial" undoes it
 #
 # The network is CDC-NCM, which macOS, Linux and Windows take without a driver,
 # when usb_f_ncm.ko loads: it is built for the 18.21.10 kernel. On stock's own
 # 17.5.16 kernel it is RNDIS, which that kernel has built in and macOS does not
 # take.
 #
-# The USB ids are not stock's (1d76:0101): the PC tool and the flasher would talk
-# their update protocol to a shell.
+# The USB ids are not stock's (1d76:0101): the PC tool would try to update it.
+mark=/usrdata/fpv/air/usb_net
 want=$1
 case $want in
 "") ;;
+default)
+	[ -e /run/usrdata.mounted ] || { echo "usb: the app volume is not mounted"; exit 1; }
+	case $2 in
+	net) touch $mark ;;
+	serial) rm -f $mark ;;
+	*) echo "usage: usb-up default net|serial"; exit 2 ;;
+	esac
+	sync
+	echo "usb: $2 from the next boot"
+	exit 0 ;;
 serial|net)
 	# The shell this was typed in goes away with the gadget.
 	trap '' HUP
@@ -28,7 +39,7 @@ serial|net)
 	exec < /dev/null >> /run/usb-up.log 2>&1
 	sleep 1
 	[ ! -s /run/usb-up.pid ] || kill "$(cat /run/usb-up.pid)" 2>/dev/null ;;
-*) echo "usage: usb-up [serial|net]"; exit 2 ;;
+*) echo "usage: usb-up [serial|net|default net|default serial]"; exit 2 ;;
 esac
 echo $$ > /run/usb-up.pid
 G=/sys/kernel/config/usb_gadget/fpvos
@@ -101,23 +112,34 @@ serial() {
 	ungadget
 	gadget acm || { echo "usb: no gadget binds to $udc"; exit 1; }
 	echo "usb: serial port on $udc${1:+ ($1)}"
-	exit 0
 }
 
+if [ "$want" != net ]; then
+	serial
+	[ -z "$want" ] || exit 0
+	# The app volume says whether the network is the default. Without it, no.
+	i=0
+	while [ ! -e /run/app-volume.done ]; do
+		[ $i -lt 90 ] || exit 0
+		i=$((i + 1))
+		sleep 1
+	done
+	[ -e /run/usrdata.mounted ] && [ -e $mark ] || exit 0
+fi
+
 ungadget
-[ "$want" != serial ] || serial "asked for"
 if [ "$(uname -r)" = $kernel ] && modprobe usb_f_ncm && gadget ncm; then
 	net=ncm
 else
 	ungadget
-	gadget rndis || serial "no network function binds"
+	gadget rndis || { serial "no network function binds"; exit 0; }
 	net=rndis
 fi
 echo "usb: $net network on $udc"
 cd /
 
 ifconfig lo up
-ifconfig usb0 192.168.2.1 netmask 255.255.255.0 up || serial "no usb0"
+ifconfig usb0 192.168.2.1 netmask 255.255.255.0 up || { serial "no usb0"; exit 0; }
 cat > /run/udhcpd.conf <<CONF
 interface usb0
 start 192.168.2.200
@@ -150,7 +172,6 @@ ssh_up() {
 	dropbear -r $key -P /run/dropbear.pid && echo "usb: ssh on 192.168.2.1 (root)"
 }
 ssh_up
-[ "$want" != net ] || exit 0
 
 # A computer that uses the network sends something at once (DHCP, IPv6). One
 # that took the unit (state: configured) and stays silent has no use for it. On

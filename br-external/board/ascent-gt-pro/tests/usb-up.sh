@@ -28,21 +28,32 @@ run() { PATH=$S:$PATH $B timeout 20 $B sh /usb-up "$@" > /log 2>&1; }
 has() { $B ls $G/configs/c.1 | $B grep -E 'ncm|rndis|acm' | $B tr '\n' ' '; }
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; $B sed 's/^/     /' /log /calls; F=1; fi; }
 
-fresh; echo 5 > /fake/class/net/usb0/statistics/rx_packets; run
-ok "a computer uses the network: NCM alone, SSH and DHCP up" '[ "$(has)" = "ncm.usb0 " ] && [ -n "$(cat $G/UDC)" ] && grep -q dropbear /calls && grep -q udhcpd /calls'
-ok "nothing asked for more endpoints than there are" '! grep -q ENODEV /calls'
+talk() { echo 5 > /fake/class/net/usb0/statistics/rx_packets; }
+hush() { echo 0 > /fake/class/net/usb0/statistics/rx_packets; }
+bound() { [ -n "$(cat $G/UDC)" ]; }
+
 fresh; run
-ok "a silent computer: the serial port instead" '[ "$(has)" = "acm.gs0 " ] && [ -n "$(cat $G/UDC)" ] && grep -q "no computer used" /log'
+ok "at boot: the serial port alone" '[ "$(has)" = "acm.gs0 " ] && bound && ! grep -q dropbear /calls'
+talk; run net
+ok "usb-up net, in use: NCM alone, SSH and DHCP up" '[ "$(has)" = "ncm.usb0 " ] && bound && grep -q dropbear /calls && grep -q udhcpd /calls'
+hush; run net
+ok "usb-up net, nobody using it: the serial port again" '[ "$(has)" = "acm.gs0 " ] && bound && grep -q "no computer used" /run/usb-up.log'
 ok "nothing was busy when taken down" '! grep -q EBUSY /calls'
-fresh; echo "not attached" > /fake/class/udc/u0/state; PATH=$S:$PATH $B timeout 3 $B sh /usb-up > /log 2>&1
-ok "no computer at all: the network waits" '[ "$(has)" = "ncm.usb0 " ]'
-fresh; rm /ncm; echo 5 > /fake/class/net/usb0/statistics/rx_packets; run
+ok "nothing asked for more endpoints than there are" '! grep -q ENODEV /calls'
+echo "not attached" > /fake/class/udc/u0/state; PATH=$S:$PATH $B timeout 3 $B sh /usb-up net > /log 2>&1
+ok "usb-up net, no computer: the network waits" '[ "$(has)" = "ncm.usb0 " ]'
+fresh; rm /ncm; talk; run net
 ok "no NCM module: RNDIS" '[ "$(has)" = "rndis.usb0 " ]'
-fresh; echo 5 > /fake/class/net/usb0/statistics/rx_packets; run; run serial
-ok "usb-up serial" '[ "$(has)" = "acm.gs0 " ] && [ -n "$(cat $G/UDC)" ]'
+run serial
+ok "usb-up serial" '[ "$(has)" = "acm.gs0 " ] && bound'
+fresh; run default net; ok "default net needs the app volume" 'grep -q "not mounted" /log'
+touch /run/usrdata.mounted; $B mkdir -p /usrdata/fpv/air; run default net; talk; run
+ok "default net: the network at boot" '[ "$(has)" = "ncm.usb0 " ] && ! grep -q EBUSY /calls'
+hush; run; ok "default net, nobody using it: the serial port" '[ "$(has)" = "acm.gs0 " ]'
+run default serial; talk; run; ok "default serial: undone" '[ "$(has)" = "acm.gs0 " ] && [ ! -e /usrdata/fpv/air/usb_net ]'
+fresh; rm /run/app-volume.done; run; ok "no app volume: the serial port stays" '[ "$(has)" = "acm.gs0 " ]'
 touch /dev/ttyGS0; $B sleep 60 < /dev/ttyGS0 & holder=$!
-echo 0 > /fake/class/net/usb0/statistics/rx_packets; run net
-ok "usb-up net, and it stays though silent" '[ "$(has)" = "ncm.usb0 " ] && ! grep -q EBUSY /calls'
+talk; run net
 ok "whatever had the serial port open was stopped first" '! kill -0 $holder 2>/dev/null && [ ! -e /run/usb-up.busy ]'
 fresh; run nonsense; ok "anything else: usage, nothing touched" 'grep -q usage /log && [ ! -d $G ]'
 fresh; rm -r /fake/class/udc/u0; run; ok "no controller: gives up" 'grep -q "no controller" /log'

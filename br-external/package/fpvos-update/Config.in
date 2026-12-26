@@ -26,6 +26,14 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	  Flasher and fpvOS's client flash the bank the unit did not boot
 	  from, read it back, then switch to it.
 
+config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
+	bool "Caddx Ascent GT Pro (back to stock only)"
+	depends on BR2_arm
+	help
+	  The USB serial port's updater and root shell. It answers the
+	  fpvOS Companion and switches back to stock, which bank 0 always
+	  keeps; it never installs: fpvOS is installed from stock.
+
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
 	bool "Caddx VRX Pro (serial port only)"
 	depends on BR2_aarch64

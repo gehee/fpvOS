@@ -42,6 +42,9 @@ endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE),y)
 FPVOS_UPDATE_BOARD = ascent-lite
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
+FPVOS_UPDATE_BOARD = ascent-gt-pro
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
 FPVOS_UPDATE_BOARD = ascent-vrx-pro
 FPVOS_UPDATE_SERIAL = y
@@ -131,6 +134,10 @@ endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-lite/backend.mk
+endif
+
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-gt-pro/backend.mk
 endif
 
 ifeq ($(FPVOS_UPDATE_SERIAL),y)

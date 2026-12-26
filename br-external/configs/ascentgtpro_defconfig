@@ -50,9 +50,11 @@ BR2_PACKAGE_DROPBEAR=y
 # usb_f_ncm.ko: neither stock kernel has CDC-NCM, and macOS has no RNDIS
 BR2_PACKAGE_ASCENT_LITE_FFS=y
 BR2_PACKAGE_AR_LIBRE=y
-# In the app volume but not started: it does not know board type 4861 yet
+# In the app volume, started by hand until it has run on the unit (gtpro-app)
 BR2_PACKAGE_KESTREL_AIR=y
-# No fpvos-update: its Lite backend writes the bank that is not running, which
-# here is stock's. No Open8030: no profile has been checked on this radio board.
+# The updater answers the Companion and switches back to stock; it never installs
+BR2_PACKAGE_FPVOS_UPDATE=y
+BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO=y
+# No Open8030: no profile has been checked on this radio board.
 BR2_CCACHE=y
 BR2_CCACHE_INITIAL_SETUP="--max-size=40G"

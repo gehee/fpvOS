@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The Ascent GT Pro's gtpro-serial against a simulated unit: the updater and the
+shell on one port, the switch back to stock, and no install whatever is sent."""
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import tty
+import unittest
+
+from test_lite import BANK, FPVOS_NAMES, MiB, PKG, SRC, Unit, asw, bank_sections, bsel
+
+BACKEND = PKG / 'backends/ascent-gt-pro'
+
+
+class GtUnit(Unit):
+    """fpvOS on bank 1, stock on bank 0 with read-only nodes alone."""
+
+    def __init__(self, bin_dir, booted=1):
+        super().__init__(bin_dir, booted=booted)
+        self.exe = Path(bin_dir) / 'gtpro-serial'
+        (self.root / 'etc/app.version').unlink()
+        (self.root / 'factory/mp_cfg.json').unlink()
+        (self.root / 'etc/fpvos-version').write_text('2026.12.alpha11+gabcdef12\n')
+        shell = self.root / 'shell'
+        shell.write_text('#!/bin/sh\necho "shell $(tty)"\nPS1="gt# " exec /bin/sh -i 2>&1\n')
+        shell.chmod(0o755)
+        self.shell = shell
+
+    def guard(self):
+        for n in (0, 1, 5) + BANK[0]:
+            p = self.root / f'dev/mtd{n}'
+            p.rename(f'{p}ro')
+            os.chmod(f'{p}ro', 0o444)
+
+    def mtd(self, n):
+        p = self.root / f'dev/mtd{n}'
+        return (p if p.exists() else Path(f'{p}ro')).read_bytes()
+
+    def start(self):
+        self.master, self.slave = pty.openpty()
+        tty.setraw(self.master)
+        self.process = subprocess.Popen([str(self.exe), os.ttyname(self.slave), str(self.shell)],
+                                        env=self.environ(), start_new_session=True)
+        self.seq = 0
+
+    def hear(self, what, timeout=5):
+        out, deadline = b'', time.time() + timeout
+        while what not in out:
+            r, _, _ = select.select([self.master], [], [], max(0, deadline - time.time()))
+            assert r, out
+            out += os.read(self.master, 4096)
+        return out
+
+    def quiet(self):
+        while select.select([self.master], [], [], 0.3)[0]:
+            os.read(self.master, 4096)
+
+
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory()
+        b = Path(cls.build.name)
+        subprocess.run([sys.executable, str(PKG / 'generate-profile.py'), str(BACKEND / 'profile.json'), str(b / 'profile.c')], check=True)
+        flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(SRC)]
+        for name in ('receiver', 'verify'):
+            subprocess.run(['cc', *flags, f'-Dmain=fpvos_{name}_main', '-c', str(SRC / f'{name}.c'), '-o', str(b / f'{name}.o')], check=True)
+        subprocess.run(['cc', *flags, str(SRC / 'main.c'), str(b / 'receiver.o'), str(b / 'verify.o'), str(b / 'profile.c'),
+                        str(BACKEND / 'gt.c'), '-o', str(b / 'gtpro-serial')], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.build.cleanup()
+
+    def unit(self, names=None, **kw):
+        u = GtUnit(self.build.name, **kw)
+        self.addCleanup(u.close)
+        for data, n in zip(bank_sections(**({'names': names} if names else {})), BANK[0]):
+            u.put(n, data)
+        u.guard()
+        self.before = {n: u.mtd(n) for n in range(10)}
+        u.start()
+        u.hear(b'gt# ')
+        return u
+
+    def assert_only(self, u, *changed):
+        for n in range(10):
+            if n not in changed:
+                self.assertEqual(u.mtd(n), self.before[n], f'mtd{n}')
+
+    def test_identity(self):
+        f = self.unit().find()
+        self.assertEqual((f['name'], f['firmware'], f['hardware'], f['detail'], f['sdk'], f['status']),
+                         ('Ascent_GT_pro', 'Ascent_G_Sky_17_5_16', 'FPV-Ascent-Sky-486-V1.0-1.0', 'normal mode',
+                          '2026.12.alpha11+gabcdef12', 0))
+
+    def test_back_to_stock(self):
+        u = self.unit()
+        self.assertEqual(u.reboot('stock'), (0, 'rebooting into stock firmware'))
+        self.assertTrue(u.rebooted())
+        for b in range(8):
+            self.assertEqual(u.block(2, b)[:10], bsel(0))
+        self.assert_only(u, 2)
+
+    def test_no_stock_there(self):
+        for names, why in ((FPVOS_NAMES, 'holds fpvOS'), (['fpv'], 'no intact stock')):
+            u = self.unit(names)
+            status, detail = u.reboot('stock')
+            self.assertEqual(status, -1)
+            self.assertIn(why, detail)
+            self.assert_only(u)
+            self.assertFalse(u.rebooted(0.5))
+
+    def test_never_installs(self):
+        u = self.unit()
+        self.assertEqual(u.reboot('clean'), (-1, 'switch to stock first, then install from there'))
+        self.assertEqual(u.ack(u.send(0x72)), (-1, 'enter clean mode first'))
+        img = u.root / 'tmp/image'
+        img.write_bytes(asw([os.urandom(MiB) for _ in range(5)], board=4))
+        for op in ('install', 'verify', 'clean', 'normal', 'bridge'):
+            r = subprocess.run([str(u.exe), op, str(img)], env=u.environ(FPVOS_LITE_HELPER='1'), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, op)
+            self.assertIn('switch to stock first', r.stderr)
+        self.assert_only(u)
+        self.assertEqual(u.find()['detail'], 'normal mode')
+
+    def test_shell_and_updater_share_the_port(self):
+        u = self.unit()
+        os.write(u.master, b'echo $((40 + 2))\n')
+        u.hear(b'42')
+        u.quiet()
+        for _ in range(5):
+            u.find()
+        time.sleep(3.2)
+        os.write(u.master, b'echo $((50 + 3))\n')
+        self.assertNotIn(b'OTRA', u.hear(b'53'))
+        # a job the terminal stops, as on any other
+        os.write(u.master, b'sleep 60\n')
+        time.sleep(0.5)
+        os.write(u.master, b'\x03')
+        u.hear(b'gt# ')
+        os.write(u.master, b'exit\n')
+        u.hear(b'gt# ')
+
+    def test_a_noisy_shell_does_not_reach_the_updater_s_replies(self):
+        u = self.unit()
+        os.write(u.master, b'while :; do echo noise; done\n')
+        u.hear(b'noise')
+        os.write(u.master, struct.pack('<4sH', b'OTRA', 3292)[:6])      # the shell unheard from here
+        u.quiet()
+        time.sleep(3.2)
+        os.write(u.master, b'\x03')
+
+    def test_goes_with_its_port(self):
+        u = self.unit()
+        u.find()
+        os.close(u.slave)
+        os.close(u.master)
+        u.process.wait(timeout=5)
+        time.sleep(1.5)
+        r = subprocess.run(['pgrep', '-f', str(u.root)], capture_output=True, text=True)
+        self.assertEqual(r.stdout, '')
+        u.process = None
+
+
+if __name__ == '__main__':
+    unittest.main()
