@@ -7,6 +7,7 @@
 #   ./build.sh kestrel      # rebuild only kestrel into the buildroot sysroot
 #   ./build.sh image        # just assemble the SD image (rootfs already built)
 #   ./build.sh air [config|kernel]   # the Ascent Lite and Lite+ air units, into ./output/ascent-lite
+#   ./build.sh gt-pro [config|all]  # Ascent GT Pro 4W air unit, bank 0 only (bring-up), into ./output/ascent-gt-pro
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
 #   ./build.sh p1-gnd [config|kernel|all|recovery]  # BETAFPV P1 goggles, goggles Pro + VRX, one image (.fwu each, experimental); recovery = slim HID-upload kernel
@@ -70,6 +71,7 @@ board_defconfig() {  # OUTPUT DEFCONFIG
 # Each board has an independent Buildroot configuration, toolchain and images.
 ASCENT_VRX_PRO_OUT="$ROOT/output/ascent-vrx-pro"
 AIR_OUT="$ROOT/output/ascent-lite"
+GT_PRO_OUT="$ROOT/output/ascent-gt-pro"
 ASCENT_VRX_OUT="$ROOT/output/ascent-vrx"
 P1_GOGGLE_OUT="$ROOT/output/p1-goggle"
 P1_GND_OUT="$ROOT/output/p1-gnd"
@@ -204,6 +206,15 @@ case "${1:-all}" in
               make -C "$AIR_OUT" ;;
       *) echo "usage: $0 air [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
+  gt-pro)
+    # The Ascent GT Pro 4W air unit: bank 0's kernel, root filesystem and app
+    # volume, in output/ascent-gt-pro/images/bank0
+    case "${2:-all}" in
+      config) board_defconfig "$GT_PRO_OUT" ascentgtpro_defconfig ;;
+      all)    board_defconfig "$GT_PRO_OUT" ascentgtpro_defconfig
+              make -C "$GT_PRO_OUT" ;;
+      *) echo "usage: $0 gt-pro [config|all]" >&2; exit 1 ;;
+    esac ;;
   config)
     board_defconfig "$ASCENT_VRX_PRO_OUT" ascentvrxpro_defconfig ;;
   kestrel)
@@ -221,5 +232,5 @@ case "${1:-all}" in
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT"
     make -C "$ASCENT_VRX_PRO_OUT" fpvos-bootchain-rebuild
     "$ROOT/boot/mk-sd-image.sh" ;;
-  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|ascent-vrx [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
+  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
 esac

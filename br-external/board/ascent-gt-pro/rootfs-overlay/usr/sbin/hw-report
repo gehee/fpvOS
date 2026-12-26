@@ -1,0 +1,16 @@
+#!/bin/sh
+# What this unit is, read only: for a bug report or a first boot.
+echo "fpvOS    $(cat /etc/fpvos-version)"
+echo "kernel   $(uname -r) $(uname -v)"
+echo "cmdline  $(cat /proc/cmdline)"
+echo "uptime   $(cut -d' ' -f1 /proc/uptime) s"
+echo "chip     $(devmem 0x11020EE0)"
+echo "temp raw $(( $(devmem 0x1102a008) & 0x3ff ))"
+grep -E 'MemTotal|MemAvailable' /proc/meminfo
+cat /proc/mtd
+grep -E 'ubi|/usrdata|/factory' /proc/mounts
+for d in /sys/class/ubi/ubi[0-9]; do
+	[ -d $d ] && echo "$(basename $d) mtd$(cat $d/mtd_num) bad blocks $(cat $d/bad_peb_count)"
+done
+cat /run/usb-up.log /run/app-volume.log
+for f in /sys/bus/sdio/devices/*/device; do [ -r $f ] && echo "sdio     $f $(cat $f)"; done

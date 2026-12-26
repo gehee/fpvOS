@@ -1,0 +1,21 @@
+#!/bin/sh
+# fpvOS on the Ascent GT Pro, bank 0. USB and the shells first, from this
+# read-only root filesystem alone; the app volume and the apps after them. An
+# empty or broken app volume must never hide the unit: that is how stock's bank 0
+# was lost (its scripts waited for one that was 0 bytes long, before USB).
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+[ -c /dev/console ] && [ -c /dev/null ] || mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=0755,nosuid,nodev,size=4m tmpfs /run
+mount -t tmpfs -o mode=1777,nosuid,nodev,size=16m tmpfs /tmp
+exec > /dev/console 2>&1
+hostname -F /etc/hostname
+
+echo "fpvOS $(cat /etc/fpvos-version) on Linux $(uname -r)"
+flash-guard
+usb-up < /dev/null > /run/usb-up.log 2>&1 &
+app-volume < /dev/null > /run/app-volume.log 2>&1 &

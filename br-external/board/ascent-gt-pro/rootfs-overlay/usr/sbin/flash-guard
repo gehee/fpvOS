@@ -1,0 +1,8 @@
+#!/bin/sh
+# Takes away the writable device nodes of the partitions fpvOS must never write
+# here: the ones both banks share and stock's bank 1. The read-only nodes
+# (/dev/mtdNro) stay, for backups. By name, never by number.
+for part in boot env factory kernel1 rootfs1 usrdata1; do
+	n=$(sed -n "s/^mtd\([0-9]*\): .* \"$part\"\$/\1/p" /proc/mtd)
+	[ -n "$n" ] && rm -f /dev/mtd$n /dev/mtdblock$n
+done

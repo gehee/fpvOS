@@ -239,6 +239,7 @@ Each board uses a separate output directory:
 | --- | --- |
 | `./build.sh` (or `./build.sh ascent-vrx-pro`) | `output/ascent-vrx-pro/` |
 | `./build.sh air` | `output/ascent-lite/` |
+| `./build.sh gt-pro` | `output/ascent-gt-pro/` |
 | `./build.sh ascent-vrx` | `output/ascent-vrx/` |
 
 Each contains its own `.config`, `build/`, `host/`, `target/` and `images/`.
@@ -352,6 +353,25 @@ limits: HiSilicon adds fields to `struct mmc_host` after `detect_change`, so a
 driver that reads past them needs HiSilicon's tree, and so does a kernel of our
 own to boot (its NAND, MMC and USB drivers; the device tree, decompiled from
 the stock one, and `ascent-kernel-check.py` are for that).
+
+## The Ascent GT Pro 4W
+
+Bring-up, not a release: it has not run on hardware yet. `./build.sh gt-pro`
+makes three images for bank 0 of the unit's NAND, in
+`output/ascent-gt-pro/images/bank0/`, and leaves stock on bank 1:
+
+| Image | Partition | Flash offset | Contents |
+| --- | --- | --- | --- |
+| `kernel0.bin` | `kernel0`, 4 MB | `0x200000` | the 18.21.10 kernel (5.10.221), byte for byte |
+| `rootfs0.ubi` | `rootfs0`, 16 MB | `0x1000000` | fpvOS's own root filesystem |
+| `usrdata0.ubi` | `usrdata0`, 32 MB | `0x3000000` | kestrel-air, the MPP modules, tuning and radio firmware |
+
+It needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
+`vendor/stock/gt/Ascent_G_Sky_17_5_15.img`, from Caddx's public
+Caddx-Ascent-Firmware-Release. USB comes up from the root filesystem alone, with
+a root shell on its serial port, before the app volume and the apps, which are
+off until `gtpro-app enable`. kestrel-air does not know the board yet.
+`br-external/board/ascent-gt-pro/check-bank0.py` checks the images offline.
 
 ## Troubleshooting
 

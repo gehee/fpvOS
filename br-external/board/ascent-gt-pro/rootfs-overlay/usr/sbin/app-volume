@@ -1,0 +1,30 @@
+#!/bin/sh
+# Mounts bank 0's app volume, usrdata0, on /usrdata, then starts the apps if they
+# are enabled. It never formats anything, and never attaches another partition:
+# stock's factory partition stays closed (attaching UBI read-write can write to
+# it on its own). /factory is a directory of the app volume instead, since
+# kestrel-air keeps its settings under that path.
+fail() { echo "app-volume: $*"; touch /run/app-volume.done; exit 1; }
+
+n=$(sed -n 's/^mtd\([0-9]*\): .* "usrdata0"$/\1/p' /proc/mtd)
+[ -n "$n" ] || fail "no usrdata0 in /proc/mtd"
+timeout 60 ubiattach -m $n -d 8 /dev/ubi_ctrl || fail "ubiattach of mtd$n failed"
+timeout 60 mount -t ubifs /dev/ubi8_0 /usrdata || fail "mount of ubi8_0 failed"
+touch /run/usrdata.mounted
+mkdir -p /usrdata/factory && mount --bind /usrdata/factory /factory || fail "no /factory"
+touch /run/app-volume.done
+echo "app-volume: usrdata0 (mtd$n) on /usrdata"
+
+# The apps, when they are enabled (`gtpro-app enable`). A start that takes the
+# unit down (the vendor's modules run in the kernel) leaves the mark behind, and
+# the next boot then leaves them alone.
+air=/usrdata/fpv/air
+[ -e $air/autostart ] || { echo "app-volume: apps not enabled"; exit 0; }
+if [ -e $air/starting ]; then
+	echo "app-volume: the last start did not last a minute: apps not started (gtpro-app enable to try again)"
+	exit 0
+fi
+touch $air/starting; sync
+gtpro-app start
+sleep 60
+rm -f $air/starting; sync

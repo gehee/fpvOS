@@ -1,0 +1,5 @@
+#!/bin/sh
+# A root shell on the USB serial port (inittab respawns it). It waits for
+# usb-up to make the port.
+while [ ! -c /dev/ttyGS0 ]; do sleep 1; done
+exec /sbin/getty -L -n -l /usr/sbin/root-shell 115200 ttyGS0 vt100

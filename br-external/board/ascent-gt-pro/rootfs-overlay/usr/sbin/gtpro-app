@@ -1,0 +1,114 @@
+#!/bin/sh
+# The radio and camera side of the Ascent GT Pro, apart from everything that
+# makes the unit reachable.
+#
+#   gtpro-app start     now, in this order: the vendor's MPP modules, the radio
+#                       board's reset and firmware, kestrel-air. Log: /tmp/air.log
+#   gtpro-app modules   only the MPP modules (for the camera's I2C and MIPI)
+#   gtpro-app enable    also at every boot    gtpro-app disable   not at boot
+#
+# The radio transmits once it is started: fit the antennas and give the unit
+# air first.
+#
+# The hardware steps and their order are stock's fpv_run_cx4861.sh. Left out:
+# the PC tool's updater, everything that writes to factory, and its endless wait
+# for a cooler chip (here it gives up).
+air=/usrdata/fpv/air
+fpv=/usrdata/fpv
+kernel=5.10.221     # what the MPP modules and arlink.ko are built for
+board_type=4861     # stock forces it on this unit (flag_force_run_cx4861)
+say() { echo "gtpro-app: $*"; }
+
+gpio() { # number, "in" or the value to drive
+	[ -d /sys/class/gpio/gpio$1 ] || echo $1 > /sys/class/gpio/export
+	if [ "$2" = in ]; then
+		echo in > /sys/class/gpio/gpio$1/direction
+		cat /sys/class/gpio/gpio$1/value
+	else
+		echo out > /sys/class/gpio/gpio$1/direction
+		echo $2 > /sys/class/gpio/gpio$1/value
+	fi
+}
+
+preflight() {
+	[ -e /run/usrdata.mounted ] || { say "the app volume is not mounted"; return 1; }
+	[ "$(uname -r)" = $kernel ] ||
+		{ say "Linux $(uname -r) is running; the modules are for $kernel: write kernel0 first"; return 1; }
+}
+
+cool() { # stock's check: the sensor's raw reading under 1050
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+		raw=$(( $(devmem 0x1102a008) & 0x3ff ))
+		[ $raw -lt 1050 ] && { say "temperature reading $raw"; return 0; }
+		sleep 2
+	done
+	say "still over temperature after a minute (reading $raw)"
+	return 1
+}
+
+modules() {
+	grep -q '^ot_venc ' /proc/modules && return 0
+	echo 4096 > /proc/sys/vm/min_free_kbytes
+	# Pin functions stock sets here; sys_config.ko sets the rest.
+	devmem 0x10260028 32 0x1130     # SD0 detect
+	devmem 0x11130050 32 0x1105     # SPI0
+	devmem 0x11130054 32 0x1105
+	devmem 0x11130048 32 0x1106
+	devmem 0x11130044 32 0x1202
+	devmem 0x11130030 32 0x1205     # UART1
+	devmem 0x11130034 32 0x1205
+	devmem 0x11130000 32 0x1004     # LSADC channel 1
+	( cd $fpv/ko_cv610_20s/load3516cv610 && ./fpv_load3516cv610_20s_debug -i )
+	grep -q '^ot_venc ' /proc/modules || { say "the MPP modules did not load"; return 1; }
+	say "MPP modules loaded"
+}
+
+radio() {
+	gpio 62 1                       # the radio board's 3.3 V
+	gpio 59 1; usleep 500000        # AR8030 reset
+	gpio 59 0; usleep 500000
+	gpio 59 1
+	id0=$(gpio 61 in) id1=$(gpio 60 in)
+	case $id0$id1 in
+	01) rf=32 fw=bb_demo_sky_cx420_5500.img cfg=bb_config_sky_cx420_5500.json ;;
+	10) rf=48 fw=bb_demo_sky_cx420_6500.img cfg=bb_config_sky_cx420_6500.json ;;
+	11) rf=64 fw= cfg= ;;           # CX420-RF-6000: no stock image carries its files
+	*)  rf=16 fw=bb_demo_sky_3v3.img cfg=bb_config_sky.json ;;
+	esac
+	say "radio board $rf (gpio61=$id0 gpio60=$id1) $fw $cfg"
+	[ -n "$fw" ] && [ -s $fpv/boot_ar8030/$fw ] && [ -s $fpv/boot_ar8030/$cfg ] ||
+		{ say "no radio firmware for this board: radio not started"; return 1; }
+	sleep 2
+	echo 2 > /proc/irq/49/smp_affinity
+	echo 2 > /proc/irq/35/smp_affinity
+	echo -n $fpv/boot_ar8030 > /sys/module/firmware_class/parameters/path
+	insmod $air/arlink.ko fw_name=$fw cfg_name=$cfg || return 1
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		[ -e /dev/arlink0 ] && { say "/dev/arlink0 after $i s"; return 0; }
+		sleep 1
+	done
+	say "no /dev/arlink0 after 15 s"
+	return 1
+}
+
+start() {
+	preflight && cool && modules && radio || return 1
+	# Never a reboot from here, unlike the Lite's runner: the unit stays up,
+	# with its shell, however kestrel-air ends.
+	say "kestrel-air $(cat $air/kestrel-air.version)"
+	cd $air
+	KA_BOARD_TYPE=$board_type LD_LIBRARY_PATH=$air/lib ./kestrel-air
+	say "kestrel-air exited, status $?"
+}
+
+case $1 in
+start)
+	[ ! -e /run/gtpro-app.started ] || { say "already started since this boot"; exit 1; }
+	touch /run/gtpro-app.started
+	( start ) < /dev/null >> /tmp/air.log 2>&1 &
+	say "started, log in /tmp/air.log" ;;
+modules) preflight && cool && modules ;;
+enable)  touch $air/autostart && rm -f $air/starting && sync && say "starts at boot" ;;
+disable) rm -f $air/autostart $air/starting && sync && say "does not start at boot" ;;
+*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 11; exit 2 ;;
+esac
