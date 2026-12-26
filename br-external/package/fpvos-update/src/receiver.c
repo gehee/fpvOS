@@ -136,6 +136,10 @@ void fpvos_board_network(int reboot, int clean) __attribute__((weak));
 int fpvos_board_settings_save(char *out, size_t size, char why[64]) __attribute__((weak));
 int fpvos_board_settings_restore(const unsigned char *in, size_t n, char why[64]) __attribute__((weak));
 #define KEEP_MAX (32U * 1024)
+/* BANKS (211), on a two-bank board: lines of text, "keeps-stock 1" when an
+ * fpvOS update leaves the stock on the other bank alone, "bank N" the one it
+ * runs from, "other stock|fpvos|none". The length, or -1. */
+int fpvos_board_banks(char *out, size_t size) __attribute__((weak));
 /* Set by a board's entry point when the unit runs its update system already. */
 int fpvos_receiver_clean_at_start;
 
@@ -1352,6 +1356,16 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		if (!result)
 			reboot_after_ack();
 		return result;
+	}
+	if (cmd == 0xd3 && !n && fpvos_board_banks) {
+		unsigned char body[4 + 128];
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		int k = fpvos_board_banks((char *)body + 4, sizeof(body) - 4);
+		if (k <= 0)
+			return ack(h, -1, "the booted bank is unknown");
+		fpvos_put_le32(body, 0);
+		return reply(h, body, 4 + (uint32_t)k);
 	}
 	if (cmd == 0xcb && !n)
 		return get_config(h);

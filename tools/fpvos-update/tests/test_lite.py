@@ -52,12 +52,19 @@ def asw(sections, board=3, version=(18, 21, 10), upgrade=(1, 1, 1, 1, 1), types=
     return bytes(h) + payload
 
 
-def ubi_peb(data=b'', seq=1234):
+def ubi_peb(data=b'', seq=1234, lnum=None):
     """A UBI block: its erase-counter header (CRC'd as UBI does), DATA at the
-    data offset (4096), erased to the end."""
+    data offset (4096), erased to the end; with LNUM, volume 0's block LNUM."""
     ec = b'UBI#' + bytes([1, 0, 0, 0]) + struct.pack('>QIII', 0, 2048, 4096, seq) + bytes(32)
     ec += struct.pack('>I', ~zlib.crc32(ec) & 0xffffffff)
-    return (ec.ljust(4096, b'\xff') + data).ljust(BLOCK, b'\xff')
+    vid = b'' if lnum is None else (b'UBI!' + bytes([1, 1, 0, 0]) + struct.pack('>II', 0, lnum)).ljust(64, b'\0')
+    return ((ec.ljust(2048, b'\xff') + vid).ljust(4096, b'\xff') + data).ljust(BLOCK, b'\xff')
+
+
+def ubi_volume(image):
+    """What /dev/ubi0_0 reads as, for an image of ubi_peb(lnum=)."""
+    pebs = [image[i:i + BLOCK] for i in range(0, len(image), BLOCK)]
+    return b''.join(p[4096:] for p in sorted(pebs, key=lambda p: struct.unpack_from('>I', p, 2048 + 12)[0]))
 
 
 def dent(name, inum=7, crc_ok=True):
@@ -529,11 +536,133 @@ class Tests(unittest.TestCase):
         self.assertTrue(u.rebooted())
         self.assert_selected(u, 1)
 
-    def test_stock_refused_after_an_fpvos_update(self):
-        """An fpvOS update writes over the stock bank: the other bank then holds
-        the previous fpvOS, and 'stock' is refused with nothing written."""
+    def running(self, unit, bank, rootfs):
+        """BANK is the one UNIT runs from, as the clean system has it: the root
+        filesystem mounted from UBI 0, the app volume attached."""
+        ubi = unit.root / 'sys/class/ubi'
+        for n, number in ((0, BANK[bank][1]), (BANK[bank][2], BANK[bank][2])):
+            (ubi / f'ubi{n}').mkdir(exist_ok=True)
+            (ubi / f'ubi{n}/mtd_num').write_text(f'{number}\n')
+        (unit.root / 'dev/ubi0_0').write_bytes(ubi_volume(rootfs))
+
+    def fpvos_over_stock(self, booted):
+        """A unit running fpvOS from BOOTED with stock on the other bank, and an
+        update with the same root filesystem (every fpvOS image has stock's)."""
+        u = self.unit(booted=booted)
+        rootfs = b''.join(ubi_peb(os.urandom(BLOCK - 4096), lnum=n) for n in range(5))
+        kernel, _, app = bank_sections(FPVOS_NAMES)
+        old, new = [kernel, rootfs, app], [kernel, rootfs, bank_sections(FPVOS_NAMES)[2]]
+        self.put_bank(u, not booted, bank_sections())
+        self.put_bank(u, booted, old)
+        self.running(u, booted, rootfs)
+        # UBI has moved a block since: the partition is not the image any more
+        n = BANK[booted][1]
+        u.put(n, u.block(n, 0), at=BLOCK * 20)
+        u.put(n, ubi_peb(), at=0)
+        return u, new, [u.boot, u.env] + new
+
+    def assert_kept(self, u, before, *written):
+        for n in range(10):
+            if n not in written:
+                self.assertEqual(u.mtd(n), before[n], f'mtd{n} changed')
+
+    def test_an_update_keeps_the_stock_bank(self):
+        """Whichever bank stock is on: only the app volume fpvOS runs from is
+        written, that bank selected again, and 'stock' still goes back."""
+        for booted in (1, 0):
+            with self.subTest(booted=booted):
+                u, new, sections = self.fpvos_over_stock(booted)
+                before = {n: u.mtd(n) for n in range(10)}
+                u.start(clean=True)
+                self.assertEqual(u.upload(asw(sections)), (0, 'OK'))
+                self.assertEqual(u.wait_installed(), (4, f'installed in bank {booted}'))
+                self.assertTrue(u.rebooted())
+                self.assert_kept(u, before, 2, BANK[booted][2])
+                self.assertEqual(u.mtd(BANK[booted][2]).rstrip(b'\xff')[:len(new[2])], new[2].rstrip(b'\xff'))
+                self.assert_selected(u, booted)
+                u.stop()
+                self.assertEqual(self.stock_helper(u)[0], 0)
+                self.assert_selected(u, not booted)
+
+    def test_an_update_with_another_kernel_writes_it(self):
+        u, new, sections = self.fpvos_over_stock(1)
+        before = {n: u.mtd(n) for n in range(10)}
+        sections[2] = bank_sections()[0]
+        self.assertEqual(u.install(asw(sections)), (0, 'installed in bank 1'))
+        self.assert_kept(u, before, 2, 4, 9)
+        self.assertEqual(u.mtd(4)[:len(sections[2])], sections[2])
+
+    def test_another_rootfs_is_refused_while_it_is_in_use(self):
+        u, new, sections = self.fpvos_over_stock(1)
+        sections[3] = b''.join(ubi_peb(os.urandom(BLOCK - 4096), lnum=n) for n in range(5))
+        self.assert_refused(u, asw(sections), 'another rootfs: go back to stock')
+
+    def test_a_volume_that_stays_in_use_is_refused(self):
+        u, new, sections = self.fpvos_over_stock(1)
+        (u.root / 'usrdata.busy').write_text('')
+        self.assert_refused(u, asw(sections), 'the app volume is in use')
+
+    def test_stock_s_own_image_goes_over_the_stock_bank(self):
+        """Caddx's firmware flashed from fpvOS: over the stock there, not over
+        fpvOS, and it is what starts."""
+        u, new, sections = self.fpvos_over_stock(1)
+        before = {n: u.mtd(n) for n in range(10)}
+        sections[2:] = bank_sections()
+        self.assertEqual(u.install(asw(sections)), (0, 'installed in bank 0'))
+        self.assert_kept(u, before, 2, 3, 6, 8)
+        self.assert_selected(u, 0)
+
+    def test_power_cut_in_an_update_starts_stock(self):
+        """Cut off after any number of block writes: the stock bank untouched,
+        and selected unless fpvOS's own is whole. Tried again, it installs."""
+        u, new, sections = self.fpvos_over_stock(1)
+        image, img = asw(sections), u.root / 'tmp/image'
+        state = {n: u.mtd(n) for n in range(10)}
+        attached = u.root / 'sys/class/ubi/ubi9/mtd_num'
+        cuts = 0
+        for cut in range(0, 2000):
+            for n, data in state.items():
+                u.put(n, data)
+            attached.write_text('9\n')
+            img.write_bytes(image)
+            r = subprocess.run([str(u.exe), 'install', str(img)], env=u.environ(FPVOS_LITE_HELPER='1', FPVOS_LITE_CUT_AFTER=str(cut)),
+                               capture_output=True)
+            if r.returncode == 0:
+                cuts = cut
+                break
+            self.assertEqual(r.returncode, 99)
+            self.assert_kept(u, state, 2, 9)
+            sel = u.mtd(2)
+            records = [sel[b * BLOCK:b * BLOCK + 10] for b in range(8)]
+            named = [r[4] for r in records if r != b'\xff' * 10]
+            self.assertTrue(named, f'cut {cut}: no record')
+            whole = u.mtd(9)[:len(new[2])] == new[2]
+            if u.mtd(9) != state[9] and not whole:
+                self.assertEqual(set(named), {0}, f'cut {cut}: fpvOS selected, half written')
+        self.assertGreater(cuts, 40)
+        print(f'power cut: {cuts} cut points, stock started from every half-written one', file=sys.stderr)
+        for n, data in state.items():
+            u.put(n, data)
+        attached.write_text('9\n')
+        img.write_bytes(image)
+        subprocess.run([str(u.exe), 'install', str(img)], env=u.environ(FPVOS_LITE_HELPER='1', FPVOS_LITE_CUT_AFTER='40'), capture_output=True)
+        self.assertEqual(u.install(image), (0, 'installed in bank 1'))
+        self.assert_selected(u, 1)
+
+    def test_banks_answered(self):
+        """Command 211: what the Companion asks before an install."""
+        for names, other in ((STOCK_NAMES, 'stock'), (FPVOS_NAMES, 'fpvos'), (['fpv'], 'none')):
+            u = self.unit()
+            self.put_bank(u, 0, bank_sections(names))
+            u.start(clean=False)
+            p = u.send(211)
+            self.assertEqual((struct.unpack('<i', p[:4])[0], p[4:].decode()), (0, f'keeps-stock 1\nbank 1\nother {other}\n'))
+
+    def test_stock_refused_where_the_other_bank_holds_fpvos(self):
+        """No stock left (an update from before fpvOS kept it): the other bank is
+        written, as ever, and 'stock' is refused with nothing written."""
         u = self.unit()
-        self.put_bank(u, 0, bank_sections())
+        self.put_bank(u, 0, bank_sections(FPVOS_NAMES))
         self.put_bank(u, 1, bank_sections(FPVOS_NAMES))
         sections, image = self.image_for(u)
         sections[2:] = bank_sections(FPVOS_NAMES)
