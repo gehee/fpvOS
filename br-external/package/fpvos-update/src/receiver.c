@@ -474,6 +474,34 @@ static int bridge_mode(void)
 	fclose(f);
 	return bridge;
 }
+/* Why fpvos-usb did not start bridge mode (too hot for it, no temperature
+ * reading, no radio to hand over): one line it leaves next to its mode file,
+ * for the reply. NULL when it left none. */
+static const char *bridge_refusal(int forget)
+{
+	static char why[64];
+	char path[sizeof(USB_MODE_FILE) + sizeof("refused")];
+	snprintf(path, sizeof(path), "%s", USB_MODE_FILE);
+	char *slash = strrchr(path, '/');
+	if (!slash)
+		return NULL;
+	strcpy(slash + 1, "refused");
+	if (forget) {
+		unlink(path);
+		return NULL;
+	}
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return NULL;
+	if (!fgets(why, sizeof(why), f))
+		why[0] = 0;
+	fclose(f);
+	why[strcspn(why, "\n")] = 0;
+	for (char *p = why; *p; p++)
+		if (*p < 0x20 || *p > 0x7e)
+			*p = '?';
+	return why[0] ? why : NULL;
+}
 /* normal and bridge: fpvos-usb's USB modes, through the helper. Update mode
  * is clean mode, under its protocol name. */
 static int usb_mode(const unsigned char *h, const char *name)
@@ -491,6 +519,8 @@ static int usb_mode(const unsigned char *h, const char *name)
 	}
 	/* Both start 1 s after the helper returns, so this reply gets out
 	 * first; normal: 10 when only a reboot gets there. */
+	if (bridge)
+		bridge_refusal(1);      /* not an earlier try's reason */
 	int r = run_helper(name);
 	if (!bridge && r == 10) {
 		snprintf(detail, sizeof(detail), "rebooting into normal mode");
@@ -499,9 +529,11 @@ static int usb_mode(const unsigned char *h, const char *name)
 			reboot_after_ack();
 		return result;
 	}
-	if (r)
-		return ack(h, -1, bridge ? "bridge mode unsupported or failed to start"
-					 : "mode change failed");
+	if (r) {
+		const char *why = bridge ? bridge_refusal(0) : NULL;
+		return ack(h, -1, why ? why : bridge ? "bridge mode unsupported or failed to start"
+						     : "mode change failed");
+	}
 	if (bridge)
 		snprintf(detail, sizeof(detail), "bridge mode");
 	return ack(h, 0, "OK");

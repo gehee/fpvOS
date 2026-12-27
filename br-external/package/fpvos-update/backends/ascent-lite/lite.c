@@ -258,8 +258,14 @@ int fpvos_board_destination(const unsigned char path[128], int *install, int *se
 	return 1;
 }
 
-/* fpvOS_usb, which the receiver asks for the normal and bridge modes. */
+/* fpvOS_usb, which the receiver asks for the normal and bridge modes: in the
+ * app volume on the Lite (a script that picks the board's settings), in the
+ * GT Pro's own root filesystem. */
+#ifdef FPVOS_ASCENT_GT_PRO
+#define FPVOS_USB "/usr/sbin/fpvos-usb"
+#else
 #define FPVOS_USB "/usrdata/fpv/air/fpvos-usb"
+#endif
 
 /* Out of bridge mode before the serial gadget changes or goes (a reboot, the
  * switch to RNDIS): stock's shutdown knows nothing of it, and the gadget

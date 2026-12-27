@@ -294,6 +294,21 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
             self.mode('bridge')
         self.assertEqual(self.client.info()['detail'], 'normal mode')
 
+    def test_bridge_mode_refusal_gives_fpvos_usb_reason(self):
+        # fpvos-usb leaves why next to its mode file: the heat guard, say.
+        why = self.bin / 'refused'
+        self.addCleanup(why.unlink, missing_ok=True)
+        (self.dir / 'helper').write_text(
+            f'#!/bin/sh\necho "too hot for bridge mode: 91 C, it starts under 90 C" > "{why}"\nexit 1\n')
+        with self.assertRaisesRegex(ValueError, 'too hot for bridge mode: 91 C, it starts under 90 C'):
+            self.mode('bridge')
+        self.assertEqual(self.client.info()['detail'], 'normal mode')
+        # A reason from an earlier try is not this try's.
+        (self.dir / 'helper').write_text('#!/bin/sh\nexit 2\n')
+        with self.assertRaisesRegex(ValueError, 'bridge mode unsupported'):
+            self.mode('bridge')
+        self.assertFalse(why.exists())
+
     def test_normal_from_bridge_reboots_after_reply(self):
         helper = self.dir / 'helper'
         helper.write_text(f'#!/bin/sh\necho "$1" >> "{self.dir / "calls"}"\n[ "$1" != normal ] || exit 10\n')

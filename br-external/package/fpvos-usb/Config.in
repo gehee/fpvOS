@@ -12,9 +12,11 @@ config BR2_PACKAGE_FPVOS_USB_BOARD
 	string "board"
 	default "ascent-vrx-pro" if BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
 	default "ascent-lite" if BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
+	default "ascent-gt-pro" if BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
 	default "p1-air"
 	help
 	  The board directory in fpvOS_usb's boards/: its settings and
-	  hooks (radio-stop, chip-load). ascent-lite installs the Lite's
+	  hooks (radio-stop, chip-load, radio-start, temperature).
+	  ascent-lite installs the Lite's
 	  and the Lite+'s in the app volume (/usrdata/fpv/air/usb).
 endif
