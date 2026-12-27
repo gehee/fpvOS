@@ -11,15 +11,19 @@ That is Caddx's call, not ours. The goggle itself is never modified: with the
 card out it is exactly as it shipped.
 
 **Do I need the fpvOS air image?**
-No. A stock Ascent air unit links to fpvOS right away. The air image adds the
+Yes, to fly. A stock air unit links to fpvOS, but its picture has too many
+artifacts to fly. Install fpvOS on both ends. The air image also adds the
 steady latency (intra refresh instead of keyframe bursts), the end-to-end
 measurements, the HUD that moves with the aircraft and flight controller
 telemetry. See [what it adds](#what-the-fpvos-air-image-adds).
 
 **Does it work with my goggles, or my DJI, Walksnail or HDZero gear?**
-Today fpvOS runs on the Caddx Ascent VRX Pro, with the Ascent Lite and Lite+ air
-units. Other vendors' AR8030 air units use their own link setup and don't pair
-with this stack. If you have other AR8030-class hardware,
+fpvOS runs on AR8030 gear from Caddx, BETAFPV, Skyzone and HGLRC: the
+[supported devices](../README.md#hardware-support) are in the README. Any of
+these air units flies with any of these receivers and goggles, whatever the
+brand, with fpvOS on both ends. It does not run on DJI, Walksnail or HDZero
+air units, and does not link with them. The receivers have an HDMI output, for
+goggles or a screen with an HDMI input. If you have other AR8030-class hardware,
 [come talk to us](https://discord.gg/CXhNKYFF2v).
 
 **Does it work with my flight controller and OSD?**
