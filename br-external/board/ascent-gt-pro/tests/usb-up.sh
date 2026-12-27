@@ -55,6 +55,17 @@ fresh; rm /run/app-volume.done; run; ok "no app volume: the serial port stays" '
 touch /dev/ttyGS0; $B sleep 60 < /dev/ttyGS0 & holder=$!
 talk; run net
 ok "whatever had the serial port open was stopped first" '! kill -0 $holder 2>/dev/null && [ ! -e /run/usb-up.busy ]'
+# Bridge mode has the serial port's gadget, with the radio added to it: never
+# taken apart under the bridge.
+fresh; run; echo bridge > /mode
+stub fpvos-usb 'case "$*" in mode) cat /mode;; "mode normal") echo "fpvos-usb $*" >> /calls; echo normal > /mode;; esac'
+talk; run net
+ok "usb-up net in bridge mode: normal mode first, then the network" 'grep -q "fpvos-usb mode normal" /calls && [ "$(has)" = "ncm.usb0 " ] && grep -q "back to normal mode first" /run/usb-up.log'
+fresh; run; echo bridge > /mode; : > $G/configs/c.1/ffs.arlink
+stub fpvos-usb 'case "$*" in mode) cat /mode;; *) echo "fpvos-usb $*" >> /calls;; esac'
+run serial
+ok "bridge mode that does not end: the gadget left as it is" 'grep -q "fpvos-usb mode normal" /calls && [ -e $G/configs/c.1/ffs.arlink ] && bound && grep -q "still in bridge mode" /run/usb-up.log'
+$B rm -f /mode
 fresh; run nonsense; ok "anything else: usage, nothing touched" 'grep -q usage /log && [ ! -d $G ]'
 fresh; rm -r /fake/class/udc/u0; run; ok "no controller: gives up" 'grep -q "no controller" /log'
 exit $F

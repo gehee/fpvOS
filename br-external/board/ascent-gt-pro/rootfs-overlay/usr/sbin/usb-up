@@ -18,6 +18,10 @@
 # 17.5.16 kernel it is RNDIS, which that kernel has built in and macOS does not
 # take.
 #
+# Bridge mode (fpvos-usb) borrows the serial port's gadget and adds the radio
+# to it. This script must not take that gadget apart under the bridge, so
+# "serial" and "net" first take the unit back to normal mode.
+#
 # The USB ids are not stock's (1d76:0101): the PC tool would try to update it.
 mark=/usrdata/fpv/air/usb_net
 want=$1
@@ -39,6 +43,18 @@ serial|net)
 	echo "usb: $want in a moment; this connection ends"
 	exec < /dev/null >> /run/usb-up.log 2>&1
 	sleep 1
+	if [ "$(fpvos-usb mode 2>/dev/null)" = bridge ]; then
+		# its own way back: the bridge off the bus, the unit's radio firmware
+		# and kestrel-air again; a reboot when that fails
+		echo "usb: bridge mode: back to normal mode first"
+		fpvos-usb mode normal
+		i=0
+		while [ "$(fpvos-usb mode 2>/dev/null)" = bridge ]; do
+			[ $i -lt 60 ] || { echo "usb: still in bridge mode after a minute: nothing changed"; exit 1; }
+			i=$((i + 1))
+			sleep 1
+		done
+	fi
 	[ ! -s /run/usb-up.pid ] || kill "$(cat /run/usb-up.pid)" 2>/dev/null ;;
 *) echo "usage: usb-up [serial|net|default net|default serial]"; exit 2 ;;
 esac

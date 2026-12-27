@@ -383,6 +383,18 @@ for more, and at most 4 W, stock's top for this unit; a number in
 `/usrdata/fpv/air/max_dbm` holds it lower (11 is 25 mW, 20 200 mW, 24 500 mW,
 27 1 W, 30 2.5 W) from the next start, and is carried over an install.
 
+Bridge mode (fpvOS_usb, board `ascent-gt-pro`; the Companion's Device mode, or
+`fpvos-usb mode bridge`) puts the unit's AR8030 on USB next to the serial port,
+for another device to use as its radio. It starts only from a radio that started
+at this boot, so with a battery, and is kept across power cycles until `fpvos-usb
+mode normal`. kestrel-air is stopped meanwhile, and with it its heat protection
+and the `max_dbm` limit: the other device sets the power, up to 4 W. fpvos-usb's
+heat guard takes over: it reads the SoC's sensor every 2 s, does not start
+bridge mode at 90 C or more, and at 100 C goes back to normal mode by itself.
+`fpvos-usb temperature` prints the reading; the other device can read it over
+USB (fpvOS_usb `docs/protocol.md`). `usb-up serial` and `usb-up net` leave
+bridge mode first. Not run on a unit yet.
+
 An install erases the app volume, the pairing with it. The fpvOS Companion reads
 the settings before an install and gives them back to the same unit
 afterwards (`gtpro-settings`); another tool has to do the same.
