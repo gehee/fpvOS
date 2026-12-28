@@ -204,7 +204,9 @@ power_limit() {
 air() {
 	say "kestrel-air $(cat $air/kestrel-air.version)"
 	cd $air
-	KA_BOARD_TYPE=$board_type KA_MAX_DBM=$max LD_LIBRARY_PATH=$air/lib ./kestrel-air
+	# --imu: no IMU on this camera, so the flight controller's, polled over MSP
+	# for the goggle's Dynamic HUD and Trick Score.
+	KA_BOARD_TYPE=$board_type KA_MAX_DBM=$max LD_LIBRARY_PATH=$air/lib ./kestrel-air --imu
 	say "kestrel-air exited, status $?"
 }
 
