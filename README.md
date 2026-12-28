@@ -9,7 +9,7 @@
 [![Download](https://img.shields.io/badge/Download-latest%20release-8be36f)](https://github.com/gehee/fpvOS/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/CXhNKYFF2v)
 
-[Why fly it](#why-fly-it) · [New in 2026.12](#new-in-202612) · [Install](#install) · [FAQ](docs/FAQ.md) · [Hardware support](#hardware-support) · [Help and docs](#help-and-docs)
+[AR games](#ar-games) · [Why fly it](#why-fly-it) · [New in 2026.12](#new-in-202612) · [Install](#install) · [FAQ](docs/FAQ.md) · [Hardware support](#hardware-support) · [Help and docs](#help-and-docs)
 
 `GPLv3` · `status: beta, flies today`
 
@@ -27,6 +27,33 @@ air units, receivers and goggles from Caddx, BETAFPV, Skyzone and HGLRC. The rec
 and goggles run the same Kestrel interface, and the radio runs an open firmware
 on both ends, [Open8030](https://github.com/gehee/Open8030) by
 [mh1412](https://github.com/mh1412).
+
+## AR games
+
+<div align="center">
+
+<a href="https://youtu.be/_TAbjSvyNkA"><img src="https://i.ytimg.com/vi/_TAbjSvyNkA/maxresdefault.jpg" alt="Watch the fpvOS AR games video: a floating island drawn over the live picture" width="720"></a>
+<br><sub>▶ <a href="https://youtu.be/_TAbjSvyNkA">Watch the AR games on YouTube</a></sub>
+
+</div>
+
+Race gates, tunnels, a floating island and a building made of light, drawn live
+in your goggles while you fly a real quad. New in 2026.12.beta2:
+
+- **Race:** place your own **AR Gates** from the air and chase your best lap's
+  **Ghost Quad**, or bank to the angle each gate shows in **Air Race**.
+- **Explore:** thread the **Floating Island**'s tunnels, fly through the
+  **Bando**, or loop and dive in the **Freestyle Playground**.
+- **Play:** **Snake**, **Sky Runner**, **Pop-up Gates** and **Coin Run**.
+- **Signal Map** shows where your video link is strong or weak.
+
+**You need** an Ascent VRX Pro, an fpvOS air unit on the same beta, and
+a quad running Betaflight with a barometer and a GPS (M10 recommended, M8
+compatible). With the quad disarmed, press **Up** on the live picture to turn AR
+on, and **Up** again to choose a game.
+
+The games can't see trees, wires or people: fly somewhere open, and follow your
+local rules.
 
 ## Why fly it
 
@@ -58,7 +85,10 @@ tour is in the [user guide](docs/GUIDE.md); questions in the [FAQ](docs/FAQ.md).
 
 ## New in 2026.12
 
-- **More hardware:** the BETAFPV P1 AIO, and the HGLRC Draco VRX (experimental).
+- **[AR games](#ar-games)** on the VRX Pro: race gates, a floating island, a
+  bando and more, drawn over your live picture.
+- **More hardware:** the BETAFPV P1 AIO, and, experimental, the Ascent GT Pro 4W,
+  the Ascent Nexus X5 / X5S and the HGLRC Draco VRX.
 - **More camera modes:** 4:3 the full height of the screen, 50 fps modes for
   100 Hz screens, 720p100 on the P1 Air, and 1080p120 from an Ascent Lite+ on a
   VRX Pro. **Video Mode** lists every size and rate your air unit has.
@@ -108,8 +138,9 @@ the device and picks its firmware.
 
 **Caddx Ascent VRX Pro:** it boots fpvOS from a microSD card instead.
 
-1. **Write** [`fpvos-ascent-vrxpro-<version>.img.xz`](https://github.com/gehee/fpvOS/releases/latest)
-   from the latest release to a microSD card (2 GB or more) with
+1. **Write** `fpvos-ascent-vrxpro-<version>.img.xz`, linked under the device list
+   on the [Companion's Flasher page](https://gehee.github.io/fpvOS_companion/#flasher),
+   to a microSD card (2 GB or more) with
    [balenaEtcher](https://etcher.balena.io/), as it is: no unpacking.
 2. **Put the card in the VRX Pro and power it on.** The fpvOS idle screen means
    you're on fpvOS.
@@ -125,13 +156,15 @@ as before.** Step by step: **[docs/INSTALL.md](docs/INSTALL.md)**.
 |---|---|
 | **Ascent VRX Pro** | Take the card out: it boots stock, which fpvOS never touched. |
 | **Ascent Lite and Lite+** | Connect it to the [Companion](https://gehee.github.io/fpvOS_companion/#flasher) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. You can also flash the original firmware from the Companion at any time. |
+| **Ascent GT Pro 4W, Nexus X5 / X5S** | Connect it to the [Companion](https://gehee.github.io/fpvOS_companion/#flasher) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. |
 | **Ascent VRX** | Download Caddx's VRX update for the stock version the VRX had, and install it from the [Companion](https://gehee.github.io/fpvOS_companion/#flasher) with **Choose a local file**: the Companion checks it matches the stock system still on the VRX, and puts back its kernel. |
-| **P1 Air, P1 AIO, P1 HD VRX, VR04 HD and HD Pro, SteadyDigital, Draco VRX** | Connect it to the [Companion](https://gehee.github.io/fpvOS_companion/#flasher) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. fpvOS stays installed on its own bank, and starts again once you install it from the Companion. |
+| **P1 Air, P1 AIO, P1 HD VRX, VR04 HD and HD Pro, SteadyDigital, Draco A2 Pro Air, Draco VRX** | Connect it to the [Companion](https://gehee.github.io/fpvOS_companion/#flasher) and press **Tools › Switch to stock**: it restarts into the stock firmware kept on its other bank. fpvOS stays installed on its own bank, and starts again once you install it from the Companion. |
 
 ## Hardware support
 
-Every device below has its firmware on the
-[releases page](https://github.com/gehee/fpvOS/releases/latest).
+The [Companion](https://gehee.github.io/fpvOS_companion/#flasher) has the latest
+firmware for every device below, except the Draco A2 Pro Air, which no release
+has an image for yet.
 
 **Everything on fpvOS links with everything else on fpvOS:** any of these air
 units flies with any of these receivers and goggles, whatever the brand.
@@ -140,6 +173,8 @@ units flies with any of these receivers and goggles, whatever the brand.
 |---|---|---|---|---|
 | Caddx | **Ascent Lite+** | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60/100, 864p120/144, 1080p50/60/100/120 (120: 97% of the width) |
 | | **Ascent Lite** | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60/100, 864p120, 1080p50/60/100 |
+| | **Ascent GT Pro 4W** (experimental) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60, 1080p50/60 |
+| | **Ascent Nexus X5 / X5S** (experimental) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p60/100, 864p120/144, 1080p60/100 |
 | | **Ascent VRX Pro** | receiver | microSD card | HDMI, up to 1080p120 |
 | | **Ascent VRX** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 or 720p120 |
 | BETAFPV | **P1 Air** | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60/90/100, 1080p50/60 |
@@ -147,9 +182,10 @@ units flies with any of these receivers and goggles, whatever the brand.
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | screen, up to 1080p60 or 720p60 |
 | Skyzone | **SteadyDigital** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
-| HGLRC | **Draco VRX** (experimental) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
+| HGLRC | **Draco A2 Pro Air** (experimental, A2 camera only) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
+| | **Draco VRX** (experimental) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 
-The Ascent VRX, the P1 units, the SteadyDigital and the Draco are built on Artosyn's
+The Ascent VRX, the P1 units, the SteadyDigital and the Dracos are built on Artosyn's
 AR9311: fpvOS runs its own Linux 6.18 on them, with Wave5 hardware decoding and
 the AR8030 radio on Open8030. They install to internal flash, into the bank
 stock isn't running from, and keep stock in the other one.
@@ -158,13 +194,12 @@ The features fpvOS has on each device, and each device's specs (SoC, RAM,
 kernel, decoder and decode time, sensor, video modes), are in
 **[docs/HARDWARE.md](docs/HARDWARE.md)**.
 
-**Known issues in 2026.12.beta1:**
+**Known issues in 2026.12:**
 
-- **4:3, the 50 fps modes and 1080p120 are new:** they ran on the bench, not yet
-  in the air. Try them close by first.
+- **4:3, the 50 fps modes and 1080p120 are new:** try them close by first.
 - **Two fpvOS links close to each other, both on AUTO HOP,** can land on the
   same channel. Give each pilot a fixed channel, far apart.
-- **Draco VRX:** checked on one unit, by the port's author.
+- **Ascent Nexus X5 / X5S:** needs 2026.12.beta2 or newer.
 
 More in [Troubleshooting](docs/TROUBLESHOOTING.md#known-issues).
 
