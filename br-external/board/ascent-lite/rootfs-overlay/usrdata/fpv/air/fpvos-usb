@@ -2,12 +2,14 @@
 # fpvOS_usb on the Lite and Lite+ (the updater runs it for normal and bridge):
 # its program, settings and hooks are in the app volume, in usb/, since the
 # stock rootfs is read-only. The board id is the Lite's or the Lite+'s, as
-# air/start.sh found the board.
+# air/start.sh found the board. The Nexus X5 (4722) is the Lite+ here until
+# fpvOS_usb has a board id of its own for it: the same gadget, and in bridge
+# mode the host loads the Lite+'s radio config, one TX path of its two.
 usb=/usrdata/fpv/air/usb
 board_type=
 [ ! -r /tmp/air-radio ] || . /tmp/air-radio
 case $board_type in
-472) board=ascent-lite-plus ;;
+472|4722) board=ascent-lite-plus ;;
 *) board=ascent-lite ;;
 esac
 export FPVOS_USB_CONF=$usb/$board.conf FPVOS_USB_LIBEXEC=$usb

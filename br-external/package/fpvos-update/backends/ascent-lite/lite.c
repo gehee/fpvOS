@@ -95,7 +95,7 @@ static int read_text(const char *path, char *out, size_t size)
 /* ---------------------------------------------------- what the unit is -- */
 
 /* The options stock's scripts start it with: -t board type (472 Lite+, 482
- * Lite), -b hardware and -e board version (two hex digits each, 0x13 is
+ * Lite, 4722 Nexus X5), -b hardware and -e board version (two hex digits each, 0x13 is
  * "1.3"), -r RF board, -c 0 in the clean system. The rest are taken and
  * ignored. Stock's hardware string ends in the RF board when there is one
  * (-r 16 "1.0", -r 17 "1.1" on two Lite+ with -e 16), else in -e. */
@@ -110,6 +110,7 @@ static const char *device_name(void)
 	case 472: return "Ascent_lite_plus";
 	case 482: return "Ascent_lite";
 	case 492: return "Ascent_RC";
+	case 4722: return "Ascent_Nexus_X5";	/* stock 18.21.17's name */
 	default: return "Ascent";
 	}
 }
@@ -1448,7 +1449,7 @@ int fpvos_board_main(int argc, char **argv)
 		case 'b': opt_b = atoi(optarg); break;
 		case 'e': opt_e = atoi(optarg); break;
 		case 'r': opt_r = atoi(optarg); break;
-		case 'h': fprintf(stderr, "usage: %s [-c 0|1] [-m 1] [-t 472|482] [-b HW] [-e VER] [-r RF]\n", argv[0]); return 0;
+		case 'h': fprintf(stderr, "usage: %s [-c 0|1] [-m 1] [-t 472|482|4722] [-b HW] [-e VER] [-r RF]\n", argv[0]); return 0;
 		default: break;
 		}
 	}
@@ -1458,7 +1459,10 @@ int fpvos_board_main(int argc, char **argv)
 	read_sn(sn, sizeof(sn));
 	snprintf(serial_number, sizeof(serial_number), "%d_%s", chip_index(chip_id()), sn);
 	int last = opt_r ? opt_r : opt_e;
-	snprintf(hardware, sizeof(hardware), "FPV-Ascent-Sky-%d-V%d.%d-%d.%d", opt_t,
+	char model[12];
+	snprintf(model, sizeof(model), "%d", opt_t);
+	snprintf(hardware, sizeof(hardware), "FPV-Ascent-Sky-%s-V%d.%d-%d.%d",
+		 opt_t == 4722 ? "X5A" : model,	/* as stock names the Nexus X5 */
 		 opt_b >> 4, opt_b & 15, last >> 4, last & 15);
 
 	/* stock's clean system starts it standing in the app volume, which could
