@@ -4,7 +4,7 @@ Subject: [PATCH] boards/ascent-f401: add the Caddx Ascent Goggles CX10
 Board directory for the CX10 (F401 V2.0, AR9311) so the fpvOS
 ascent-f401 defconfig can select BR2_PACKAGE_FPVOS_USB_BOARD=
 "ascent-f401": fpvos-usb.mk requires boards/<board>/ with
-fpvos-usb.conf and the radio-stop/chip-load/radio-start hooks.
+fpvos-usb.conf and the radio-stop/chip-load/radio-start/temperature hooks.
 
 The hooks are byte-identical to ascent-vrx's (generic AR9311 flow:
 unbind dwmmc/arlink/pwrseq, rebind, modprobe arlink; /lib/firmware
@@ -22,7 +22,7 @@ diff --git a/boards/ascent-f401/fpvos-usb.conf b/boards/ascent-f401/fpvos-usb.co
 new file mode 100644
 --- /dev/null
 +++ b/boards/ascent-f401/fpvos-usb.conf
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,18 @@
 +# Caddx Ascent Goggles CX10 (AR9311, fpvOS): the gadget S40ar9311-usb sets up (NCM +
 +# ACM), on the SoC's own controller. KEEP is the serial port the updater
 +# answers on.
@@ -37,6 +37,10 @@ new file mode 100644
 +# No SAVED_MODE: the CX10 keeps nothing of its own across a restart (its
 +# settings live on the SD card, when there is one), so it starts in normal
 +# mode again. (Same as the VRX; unconfirmed on CX10 hardware.)
++# Bridge mode ends by itself at this temperature of the SoC (the temperature
++# hook), and starts only 10 C under it: in bridge mode the unit's own software
++# is stopped and the host sets the radio's power. The VRX's limit.
++HEAT_LIMIT_C=100
 diff --git a/boards/ascent-f401/chip-load b/boards/ascent-f401/chip-load
 new file mode 100755
 --- /dev/null
@@ -101,3 +105,27 @@ new file mode 100755
 +# stops (closing the client deinitializes the radio).
 +set -eu
 +[ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd stop
+diff --git a/boards/ascent-f401/temperature b/boards/ascent-f401/temperature
+new file mode 100755
+--- /dev/null
++++ b/boards/ascent-f401/temperature
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# The SoC's temperature, degrees C: fpvOS's ar9311_temp driver (hwmon,
++# millidegrees), the sensor the unit's own heat protection reads. For the
++# bridge's heat guard and the host's reading. The driver is a module that
++# kestrel's runner and the updater load: here too, when neither has yet.
++set -eu
++for try in 1 2; do
++	for d in /sys/class/hwmon/hwmon*; do
++		[ "$(cat "$d/name" 2> /dev/null)" = ar9311_temp ] || continue
++		t=$(cat "$d/temp1_input")
++		sign=
++		[ "$t" -ge 0 ] || { sign=-; t=$((-t)); }
++		echo "$sign$((t / 1000)).$((t % 1000 / 100))"
++		exit 0
++	done
++	[ $try = 1 ] && modprobe ar9311_temp 2> /dev/null || break
++done
++echo "temperature: no ar9311_temp sensor" >&2
++exit 1

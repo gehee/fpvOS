@@ -22,9 +22,9 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401
 	depends on BR2_FPVOS_BOARD_ASCENT_F401
 	help
 	  Fixed NAND layout, readback and rollback and clean-mode
-	  selection for Gnd401. The live GPT has been read (GPT0
-	  generation 1, active bank userapp0); the install path has
-	  not been verified end to end with an in-tree build.
+	  selection for Gnd401. It writes nothing yet: installing is off
+	  in the backend until the way back to stock is proven on the
+	  goggles. See board/ascent-f401/README.md.
 
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	bool "Caddx Ascent Lite / Lite+ (in place of the stock updater)"

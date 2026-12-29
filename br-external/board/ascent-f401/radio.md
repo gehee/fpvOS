@@ -7,13 +7,15 @@ values carried over unchanged. The MAC addresses in it
 file, not a device identity — the same convention as the VRX.
 
 The CX10 pin-mux differs from the Ascent VRX in 10 of 29 pins
-(`radio-pinmux.json`), so the radio firmware needs its own
-Open8030 profile, `profiles/ascent-f401.c`; borrowing
-`ascent-vrx.c` would drive the wrong pins. Stock boot runs the
-pin-mux before factory access, hence
-`BR2_PACKAGE_OPEN8030_PINS_BEFORE_FACTORY=y` in the defconfig;
-explicit I/O domains and factory-optional stay off until the
-profile is validated on hardware.
+(`radio-pinmux.json`). Open8030 has a profile for it,
+`profiles/ascent-f401.c`, recovered offline and not yet run on the
+goggles. Until it has passed a link test, the defconfig uses
+`ascent-vrx.c` with `BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL=y`: the
+setup of the third-party build that links on this hardware. To test
+the board's own profile, move the Open8030 pin to a commit that has
+it and set `BR2_PACKAGE_OPEN8030_PROFILE="ascent-f401.c"`. Stock runs
+the pin-mux before factory access
+(`BR2_PACKAGE_OPEN8030_PINS_BEFORE_FACTORY`).
 
 Radio power/reset from stock scripts: GPIO12 radio 3V3 enable,
 GPIO3 reset, GPIO35 SDIO IO voltage (vqmmc, 3.3 V). The CX10 is

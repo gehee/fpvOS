@@ -5,25 +5,30 @@ Board 401 / Gnd401: 4.5-inch 1080p box goggles, Artosyn AR9311,
 internal LCD (no DSI, no LT9611/HDMI), SDIO AR8030 radio, NAND
 with the same dual-bank layout family as the Ascent VRX.
 
-**Status: experimental. Do not flash this expecting a working
-picture.** The wiring below follows stock 18.21.17 evidence, and
+**Status: experimental, build only.** The updater in this image
+refuses to write flash on this board (`NAND_WRITES` in the
+`ascent-f401` backend), so it cannot be installed. What has to
+happen first is under [Before it can be installed](#before-it-can-be-installed).
+The wiring below follows stock 18.21.17 evidence, and
 this DTB plus runtime run daily on a CX10 — but on top of a
 third-party kernel/rootfs base (lou's build, whose binary displays
 with normal colours and links on this hardware, proving the panel
-and board are fine). A clean build from this tree still shows
-garbled (posterized) colours; the root cause is not found yet.
+and board are fine). Images built from this port's own sources have
+shown garbled (posterized) colours; the root cause is not found yet.
 Excluded so far: DTB, LCD straps, VO register values, GE2D,
 modeset/panel delays, runtime settings, ADC/MMC built-in vs
 module. Not yet tested: a RESET pulse on i2c4, GM8827C detection.
-Bisect help and CX10 owners willing to RAM-boot (not write NAND)
-are very welcome.
+Bisect help and CX10 owners willing to RAM-boot are very welcome.
+A RAM-booted image still keeps its settings in stock's `fpv_data`
+partition, in a directory of its own, as on the VRX. To leave the
+flash alone entirely, build with `STATE_PARTITION=none` in the
+overlay's `etc/default/kestrel-state`: settings then stay in RAM.
 
 This supersedes the defconfig-only PR #55 (thanks lou — that PR
 referenced board files that did not exist in it or upstream, so it
 could not configure; this adds the board directory, registration,
-backend and kernel patches, and corrects two things from stock
-evidence: the radio needs its own Open8030 profile, not the VRX
-one, and the keys are the I2C-1 0x54 ladder, not the SoC ADC).
+backend and kernel patches, and corrects the keys from stock
+evidence: they are the I2C-1 0x54 ladder, not the SoC ADC).
 
 ## Hardware evidence (stock 18.21.17 unless noted)
 
@@ -64,8 +69,9 @@ one, and the keys are the I2C-1 0x54 ladder, not the SoC ADC).
 - Radio: pin-mux differs from the VRX in 10 of 29 pins
   (`radio.md`, `radio-pinmux.json`, `radio.json` derived from the
   stock ground config; the MACs in it are vendor placeholders,
-  not a device identity). Needs Open8030 `profiles/ascent-f401.c`;
-  do not borrow `ascent-vrx.c`.
+  not a device identity). The build uses `ascent-vrx.c`, which CX10
+  units link with today, until Open8030's `profiles/ascent-f401.c`
+  has passed a link test.
 - Codec: the stock 18.21.17 `chagall.bin` (998,144 bytes) is
   byte-identical to the VRX blob (SHA-256 `99bc74cd…fd8ac`,
   verified by extraction and comparison), so the defconfig uses
@@ -76,15 +82,15 @@ one, and the keys are the I2C-1 0x54 ladder, not the SoC ADC).
 
 ## Verified / not verified
 
-Verified: host configure of `ascentf401_defconfig` against this
-tree (all symbols land), board host tests
+Verified: a full `./build.sh ascent-f401 all` of this tree
+(2026-12-29; that image has not run on the goggles), board host tests
 (`tests/test_board401.py`), DTB compiles, live GPT read, and —
 with the third-party kernel/rootfs base — link, boot, clock,
 pairing persistence and recording on real CX10 hardware.
 
 Not verified: own-build colours (garbled, above), GM8827C I2C,
-supply ratio through the hwmon path (above), the updater install path end to end with an in-tree
-build (the backend's `BOARD_TYPE=Gnd` gate is weaker than the
+supply ratio through the hwmon path (above), the updater's install
+path, off for now (the backend's `BOARD_TYPE=Gnd` gate is weaker than the
 VRX's and its `stock_mtd_prefix` form is unconfirmed on the live
 cmdline), bridge mode over USB, TX power table (none shipped;
 the VRX table is board-485 specific and the CX10 is
@@ -92,15 +98,33 @@ single-antenna), head tracking / AV-in (out of scope; GPIO65 is
 claimed by both the MPU6509 CS and the ADV7280 interrupt in
 stock).
 
-## Prerequisites in other repos
+## Before it can be installed
 
-- gehee/Open8030: `profiles/ascent-f401.c`.
-- gehee/kestrel-gnd: the gnd401 key block, then a rebuilt
-  `ascent` native runtime pin.
-- gehee/fpvOS_usb: `boards/ascent-f401/` (carried here as
-  `package/fpvos-usb/0002-boards-ascent-f401.patch` until then).
-- gehee/fpvOS_flasher: a device entry (can follow; not required
-  for the board target).
+- Correct colours from a build of this tree. Next step: dump the VO
+  block (`0x08810000`, about `0x2000` bytes), the MIPI TX PLL and the
+  pixel clock register right after modeset on both kernels, and compare.
+- The full round trip with this backend: stock, fpvOS, restore, stock,
+  with the `.before` images supplied by the Companion, and a recovery
+  from an interrupted install.
+- `mtdparts` read from `/proc/cmdline` under stock itself, and a
+  stronger board check than `BOARD_TYPE=Gnd` (stock root hash, GPT
+  consistency).
+
+Then set `NAND_WRITES` to 1 in the backend and drop the refusal at the
+top of its `update-helper`.
+
+## Follow-ups
+
+- A link test of Open8030's `profiles/ascent-f401.c` against
+  `ascent-vrx.c`.
+- `in0_input` against a meter, for the 15216 permille ratio.
+- A binding for `artosyn,ar9311-mipi-tx-pll`.
+- `boards/ascent-f401/` in gehee/fpvOS_usb (carried here as
+  `package/fpvos-usb/0002-boards-ascent-f401.patch` until then), and
+  its board id on the host side.
+- One ascent backend with a per-board header, instead of this copy of
+  the VRX's.
+- A Companion entry, once it can be installed.
 
 Build: `./build.sh ascent-f401 [config|kernel|all]`. The `.fwu`
 must stay within the fpvos partition limit (21,757,952 bytes).

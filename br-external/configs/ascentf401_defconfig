@@ -42,13 +42,12 @@ BR2_PACKAGE_AR9311_FIRMWARE=y
 # checked, no vendor binary in this tree.
 BR2_PACKAGE_AR9311_FIRMWARE_ASCENT_17_5_15=y
 BR2_PACKAGE_AR9311_RADIO=y
-# Needs profiles/ascent-f401.c in Open8030 (the CX10 pin-mux differs
-# from the VRX in 10 of 29 pins; do not borrow ascent-vrx.c).
-BR2_PACKAGE_OPEN8030_PROFILE="ascent-f401.c"
+# The VRX's radio profile, as CX10 units run today. Open8030's own
+# ascent-f401.c for this board waits for a link test on the goggles.
+BR2_PACKAGE_OPEN8030_PROFILE="ascent-vrx.c"
 BR2_PACKAGE_OPEN8030_TRANSPORT_SDIO=y
 BR2_PACKAGE_OPEN8030_HARDWARE="caddx"
-# Stock boot runs the pin-mux before factory access.
-BR2_PACKAGE_OPEN8030_PINS_BEFORE_FACTORY=y
+BR2_PACKAGE_OPEN8030_FACTORY_OPTIONAL=y
 BR2_PACKAGE_DOSFSTOOLS=y
 BR2_PACKAGE_EXFATPROGS=y
 BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y

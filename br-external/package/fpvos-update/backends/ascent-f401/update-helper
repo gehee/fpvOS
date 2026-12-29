@@ -27,6 +27,13 @@ if [ "$stock" = 0 ]; then
     awk '$2 == "/" && $3 ~ /^(rootfs|tmpfs)$/ { found=1 } END { exit !found }' /proc/mounts
 fi
 case "${1:-}" in
+    clean|install)
+        # ar9311-nandctl refuses to write on this board (NAND_WRITES, nand.c):
+        # say so before anything is stopped
+        echo 'Installing is not enabled for the CX10 yet' >&2
+        exit 1 ;;
+esac
+case "${1:-}" in
     clean)
         if [ "$stock" = 0 ] && [ -f /etc/fpvos-nand-boot ] && [ ! -f /run/fpvos-clean-boot ]; then
             [ ! -x /etc/init.d/S60kestrel-gnd ] || /etc/init.d/S60kestrel-gnd stop

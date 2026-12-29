@@ -66,15 +66,13 @@ check("external.mk layout header hook",
 for sym in ["BR2_FPVOS_BOARD_ASCENT_F401=y",
             "BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401=y",
             "BR2_PACKAGE_AR9311_FIRMWARE_ASCENT_17_5_15=y",
-            'BR2_PACKAGE_OPEN8030_PROFILE="ascent-f401.c"',
+            'BR2_PACKAGE_OPEN8030_PROFILE="ascent-vrx.c"',
             'BR2_PACKAGE_FPVOS_USB_BOARD="ascent-f401"',
             "board/ascent-f401/linux-patches",
             "board/ascent-vrx/linux-patches"]:
     check(f"defconfig {sym}", sym in defconfig)
 check("defconfig has no dropped OPEN8030_CONFIG symbol",
       "OPEN8030_CONFIG=" not in defconfig)
-check("defconfig does not borrow the VRX radio profile",
-      "ascent-vrx.c" not in strip_comments(defconfig))
 
 # DTS: CX10 wiring in, other boards' wiring out.
 for needle in ['compatible = "caddx,ascent-f401"',
@@ -139,6 +137,40 @@ for src in ["images.c", "nand.c"]:
           "gnd485" not in read(backend / src).lower())
 check("backend expects the DTS root compatible",
       '"caddx,ascent-f401"' in read(backend / "images.c"))
+# No flash writes until the way back to stock is proven on the goggles.
+nand = strip_comments(read(backend / "nand.c"))
+check("backend NAND writes off",
+      re.search(r"^\s*#define NAND_WRITES 0$", read(backend / "nand.c"), re.M) is not None
+      and "if (!NAND_WRITES && (is_install || is_clean))" in nand)
+check("update-helper refuses clean and install",
+      "    clean|install)\n" in read(backend / "update-helper"))
+
+# The kernel patch's hunk headers match its lines: patch(1) refuses it otherwise.
+def bad_hunks(text):
+    bad, lines, i = [], text.split("\n"), 0
+    while i < len(lines):
+        m = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", lines[i])
+        i += 1
+        if not m:
+            continue
+        head, old, new = i, int(m[1] or 1), int(m[2] or 1)
+        while (old > 0 or new > 0) and i < len(lines) and lines[i][:1] in (" ", "+", "-"):
+            old -= lines[i][0] in " -"
+            new -= lines[i][0] in " +"
+            i += 1
+        after = lines[i] if i < len(lines) else ""
+        if old or new or (after[:1] in (" ", "+", "-") and not after.startswith("--- ")):
+            bad.append(head)
+    return bad
+
+
+usb_patch = ROOT / "br-external/package/fpvos-usb/0002-boards-ascent-f401.patch"
+for hook in ["radio-stop", "chip-load", "radio-start", "temperature"]:
+    check(f"fpvos-usb hook {hook}",
+          f"+++ b/boards/ascent-f401/{hook}\n" in read(usb_patch))
+for patch in sorted((BOARD / "linux-patches").glob("*.patch")) + [usb_patch]:
+    bad = bad_hunks(read(patch))
+    check(f"{patch.name} hunk line counts", not bad, f"at lines {bad}")
 
 # Evidence files parse and stay honest.
 keys = json.loads(read(BOARD / "keys.json"))

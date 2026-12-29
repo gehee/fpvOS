@@ -199,16 +199,14 @@ case "${1:-all}" in
       *) echo "usage: $0 ascent-vrx [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
   ascent-f401)
-    # Experimental CX10 board target (see board/ascent-f401/README.md):
-    # a clean in-tree build's colours are still garbled, and the radio
-    # needs the Open8030 ascent-f401.c profile. The shared "ascent"
-    # native runtime is used, as for ascent-vrx.
+    # Experimental, build only (board/ascent-f401/README.md): its updater does
+    # not write flash yet. Same native runtime as the Ascent VRX.
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_F401_OUT" ascentf401_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_F401_OUT" ascentf401_defconfig
+      config) board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig ;;
+      kernel) board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig
               make -C "$ASCENT_F401_OUT" linux-reconfigure ;;
       all)    need_native_runtime ascent
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_F401_OUT" ascentf401_defconfig
+              board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig
               make -C "$ASCENT_F401_OUT" ;;
       *) echo "usage: $0 ascent-f401 [config|kernel|all]" >&2; exit 1 ;;
     esac ;;

@@ -1,17 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Gnd401 NAND backend (experimental; forked from ascent-vrx, layout
- * offsets identical to the CX10 stock 18.21.17 image list and the live
- * GPT read on hardware). Two gates are weaker than on the VRX and are
- * called out in board/ascent-f401/README.md: stock app.version says
- * BOARD_TYPE=Gnd (not a board-unique value), and stock_mtd_prefix is
- * kept verbatim although the CX10 stock DTB bootargs carries no
- * mtdparts string. That exact string has been seen in the
- * U-Boot-supplied /proc/cmdline on this unit (under an fpvOS kernel;
- * U-Boot overwrites the DTB bootargs); a live read under stock itself
- * is still outstanding, so the gate is not loosened.
- * Only kernel, DTB, and the inactive userapp region. only kernel, DTB, and the inactive userapp region.
- * The boot chain, GPT, active vendor rootfs and vendor data are never writable
- * through this program. First implementation refuses existing bad blocks.
+/* Gnd401 NAND backend, from the ascent-vrx one; the layout offsets are those
+ * of the CX10's stock 18.21.17 image list and of a GPT read on the goggles.
+ * It writes nothing yet: see NAND_WRITES below. Two checks are also weaker
+ * than the VRX's: stock's app.version says BOARD_TYPE=Gnd, not a value of this
+ * board alone, and stock_mtd_prefix has only been seen under an fpvOS kernel,
+ * not under stock itself.
+ * With writes on, only the kernel, the DTB and the inactive userapp region are
+ * written: never the boot chain, GPT, active vendor rootfs or vendor data.
+ * It refuses existing bad blocks.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -57,6 +53,11 @@ static struct part parts[] = {
     {"fpvos", 0x26a0000, 0x1500000, -1},
 };
 static unsigned char buffer[BLOCK], comparison[BLOCK];
+/* Off until a CX10 has gone stock -> fpvOS -> stock with this backend, and the
+ * two checks named above have been read under stock (board README). */
+#ifndef NAND_WRITES
+#define NAND_WRITES 0
+#endif
 /* Stock exposes the same physical ranges through cmdline partitions. */
 static int stock_runtime;
 static unsigned stock_bank;
@@ -191,7 +192,7 @@ static int board(void)
 
 int fpvos_stock_runtime_valid(void)
 {
-	return board() && stock_runtime;
+	return NAND_WRITES && board() && stock_runtime;
 }
 
 static int writable_ubi_detached(void)
@@ -381,6 +382,8 @@ static int control_read(uint64_t *sequence, unsigned *mode, int *slot)
 }
 static int control_write(unsigned mode)
 {
+	if (!NAND_WRITES)
+		return -1;
 	uint64_t seq;
 	unsigned old;
 	int slot;
@@ -658,6 +661,10 @@ int main(int argc, char **argv)
 	if ((!is_install && !is_boot && !is_clean && !is_preflight && !is_stock_root) || (is_install != (argc == 3)) ||
 	    (stock_runtime && (is_boot || is_clean || is_stock_root)))
 		return 2;
+	if (!NAND_WRITES && (is_install || is_clean)) {
+		fprintf(stderr, "Gnd401: installing is not enabled for this board yet; no writes\n");
+		return 1;
+	}
 	umask(077);
 	mkdir(WORK, 0700);
 	int lock = open(WORK "/install.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -672,7 +679,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	for (unsigned i = 1; i < 4; i++)
-		if (open_part(&parts[i], !is_preflight && !is_stock_root && (i == 3 || (is_install && i != 0)))) {
+		if (open_part(&parts[i], NAND_WRITES && !is_preflight && !is_stock_root && (i == 3 || (is_install && i != 0)))) {
 			fprintf(stderr,
 				"NAND geometry/name/offset/bad-block preflight failed: %s\n",
 				parts[i].name);
