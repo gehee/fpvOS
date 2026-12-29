@@ -1,0 +1,122 @@
+{
+ "chip": "GM8827C (TTL/BT.1120-to-LVDS bridge on CX10; stock code calls it \"mipi_brige\" but the CX10 path feeds it parallel BT.1120, DSI host unused)",
+ "detect": {
+  "expected_value": "0x4401",
+  "note": "Two-byte big-endian read of register 0x0000 must return 0x4401, otherwise init aborts with '[mipi bridge] detect error'.",
+  "read_length_bytes": 2,
+  "read_register": "0x0000"
+ },
+ "i2c": {
+  "bus": null,
+  "slave_address_7bit": null,
+  "status": "UNIDENTIFIED. i2c4/0x39 was tried on hardware and excluded (writes ACK, readback 0, ID 0x0000, picture unchanged). No DTS node binds the gm8827c driver yet.",
+  "note": "Stock i2cdetect on i2c4 shows 0x3e (LCD bias, known) and 0x39 (unknown, excluded above). Identify the real bus/address by instrument measurement before binding."
+ },
+ "init_table": [
+  {
+   "reg": "0x0002",
+   "val": "0x0001"
+  },
+  {
+   "reg": "0x0002",
+   "val": "0x0000"
+  },
+  {
+   "reg": "0x0016",
+   "val": "0x50af"
+  },
+  {
+   "reg": "0x0018",
+   "val": "0x0a13"
+  },
+  {
+   "reg": "0x0020",
+   "val": "0x002a"
+  },
+  {
+   "reg": "0x000c",
+   "val": "0x0101"
+  },
+  {
+   "reg": "0x0022",
+   "val": "0x0840"
+  },
+  {
+   "reg": "0x0004",
+   "val": "0x0047"
+  },
+  {
+   "reg": "0x0008",
+   "val": "0x0000"
+  },
+  {
+   "reg": "0x0006",
+   "val": "0x0062"
+  },
+  {
+   "reg": "0x0060",
+   "val": "0x8009"
+  },
+  {
+   "reg": "0x000e",
+   "val": "0xfff0"
+  },
+  {
+   "reg": "0x0010",
+   "val": "0x0000"
+  },
+  {
+   "reg": "0x0014",
+   "val": "0x0006"
+  },
+  {
+   "reg": "0x0066",
+   "val": "0x00ff"
+  }
+ ],
+ "init_table_wire_format": "Each entry is written as 4 bytes big-endian: [reg_hi, reg_lo, val_hi, val_lo]. After every write the stock code reads the same register back (2-byte address, 2-byte big-endian read) and aborts if the value differs.",
+ "panel_commands": "None. No DSI command sequence and no DSI output on CX10: LCD driven by GPIO power sequence (run.sh / S45ascent-f401-panel), i2c4 0x3e bias IC, this bridge I2C table (if D1 candidate confirms), and BT.1120 VO timing (2200x1125, Hpw280/Vpw45).",
+ "pdwn_gpio_conflict": {
+  "clean_mode_script": "GPIO68 (GPIOC_23) labelled GM8827C_PDWN, driven to 1",
+  "normal_boot_run.sh": "GPIO20 (GPIOA_20) labelled GM8827C_PDWN, driven to 1 after backlight setup",
+  "note": "Decision 2026-12-12: GPIO20 primary (normal-boot run.sh + parallel fork), GPIO68 recorded as unresolved conflict, not driven. DTS hogs GPIO20; S45ascent-f401-panel replays low->high. Swap both if D2 measurement flips it.",
+  "stock_dtb": "No GM8827C node; cannot arbitrate"
+ },
+ "post_sequence": [
+  {
+   "note": "Final 2-byte I2C write of bytes 00 08 (register-pointer set to 0x0800, or bridge latch/trigger; meaning not decoded).",
+   "write_bytes_hex": "0008"
+  }
+ ],
+ "pre_sequence": [
+  {
+   "note": "reg 0x0002 = 0x0010 (reset/assert?)",
+   "write_bytes_hex": "00020010"
+  },
+  {
+   "note": "reg 0x0002 = 0x0000 (release)",
+   "write_bytes_hex": "00020000"
+  }
+ ],
+ "source": "Register values recovered from the stock 18.21.17 media library; derived data, no vendor binary.",
+ "panel_timing_1080p60": {
+  "fps": 60.0,
+  "hactive": 1920,
+  "hback_porch": 148,
+  "hfront_porch": 88,
+  "hsync_end": 2052,
+  "hsync_start": 2008,
+  "hsync_width": 44,
+  "htotal": 2200,
+  "note": "CTA-861 nominal timing from the libmpp panel table. The actual CX10 BT.1120 raster (ar_ldy_gnd vo_init_bt1120 SetPubAttr) is htotal 2200 Hpw=280 fp/bp=0, vtotal 1125 Vpw=45 fp/bp=0 at 148.5 MHz; profile ascent-f401-bt1120 carries that raster, panel advertises CEA-16 nominal.",
+  "pixel_clock_mhz": 148.5,
+  "source": "Panel timing table in libmpp_service.so .rodata at 0x3166c4 (36-byte entries); dc_set_panel falls back to 1920x1080@60 when no exact match is found.",
+  "vactive": 1080,
+  "vback_porch": 36,
+  "vfront_porch": 4,
+  "vsync_end": 1089,
+  "vsync_start": 1084,
+  "vsync_width": 5,
+  "vtotal": 1125
+ }
+}

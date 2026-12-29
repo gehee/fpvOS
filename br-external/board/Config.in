@@ -16,6 +16,19 @@ config BR2_FPVOS_BOARD_ASCENT_VRX
 	  board/common/ar9311 without selecting this board's wiring,
 	  stock firmware layout or update backend.
 
+config BR2_FPVOS_BOARD_ASCENT_F401
+	bool "Caddx Ascent Goggles CX10 (Gnd401, AR9311)"
+	depends on BR2_aarch64
+	select BR2_FPVOS_SOC_AR9311
+	help
+	  CX10 box goggles (4.5-inch 1080p LCD, GM8827C bridge).
+	  Experimental: the wiring follows stock 18.21.17 evidence
+	  and this DTB runs daily on the CX10 with a third-party
+	  kernel/rootfs base, but a clean in-tree build's colours
+	  are still garbled (root cause unknown) and the GM8827C
+	  I2C bus/address is unidentified. See
+	  board/ascent-f401/README.md before flashing anything.
+
 config BR2_FPVOS_BOARD_P1_AIR
 	bool "BETAFPV P1 Air (AR9311)"
 	depends on BR2_aarch64

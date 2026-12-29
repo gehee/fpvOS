@@ -1,0 +1,7 @@
+# Existing NAND partition and UBI volume; never create or format them.
+# fpv_data exists in the stock NAND inventory at the VRX offsets;
+# STATE_SIZE is carried over from the VRX and not yet re-measured
+# against the CX10 volume.
+STATE_PARTITION=fpv_data
+STATE_SIZE=23068672
+STATE_VOLUMES="fpv_data"

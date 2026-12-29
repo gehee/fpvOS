@@ -95,6 +95,12 @@ on the other bank; its
 [board notes](../br-external/board/draco/README.md#first-installation-from-b07)
 describe the install by hand.
 
+**Ascent Goggles CX10 (experimental, build only).** A contributed board target
+that can't be installed yet: a build from this repository still shows wrong
+colours, and the way back to stock is not proven. Its
+[board notes](../br-external/board/ascent-f401/README.md) list what is known and
+what is left.
+
 ## Specs
 
 Every device uses an Artosyn AR8030 baseband for the radio. The decode times
