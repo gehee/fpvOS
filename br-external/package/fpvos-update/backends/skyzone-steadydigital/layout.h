@@ -19,6 +19,23 @@
 #ifndef SD_LAST_USABLE_LBA
 #define SD_LAST_USABLE_LBA 0x3ffde
 #endif
+/* A board's retail units may ship either of two factory geometries (the
+ * Draco goggle's do). SD_ALT_* names the second one the preflight accepts;
+ * a board that defines no second geometry accepts only its own. */
+#ifndef SD_ALT_BACKUP_LBA
+#define SD_ALT_BACKUP_LBA SD_BACKUP_LBA
+#endif
+#ifndef SD_ALT_LAST_USABLE_LBA
+#define SD_ALT_LAST_USABLE_LBA SD_LAST_USABLE_LBA
+#endif
+
+/* 1 when the GPT header's disk geometry (its backup and last-usable LBAs)
+ * is one this board accepts. */
+static inline int sd_disk_ok(unsigned long long backup, unsigned long long last)
+{
+    return (backup == SD_BACKUP_LBA && last == SD_LAST_USABLE_LBA) ||
+           (backup == SD_ALT_BACKUP_LBA && last == SD_ALT_LAST_USABLE_LBA);
+}
 #define SD_ACTIVE (1ULL << 47)
 
 static const struct { const char *name; unsigned start, size; } sd_partitions[] = {
@@ -58,8 +75,8 @@ static inline int sd_layout(const unsigned char *g, unsigned *bank)
     const unsigned char *h = g + 512;
     unsigned char copy[92];
     if (memcmp(h,"EFI PART",8) || fpvos_get_le32(h+8) != 0x10000 || fpvos_get_le32(h+12) != 92 ||
-        fpvos_get_le64(h+24) != 1 || fpvos_get_le64(h+32) != SD_BACKUP_LBA ||
-        fpvos_get_le64(h+40) != 0xc00 || fpvos_get_le64(h+48) != SD_LAST_USABLE_LBA ||
+        fpvos_get_le64(h+24) != 1 || fpvos_get_le64(h+40) != 0xc00 ||
+        !sd_disk_ok(fpvos_get_le64(h+32), fpvos_get_le64(h+48)) ||
         fpvos_get_le64(h+72) != 2 || fpvos_get_le32(h+80) != 128 || fpvos_get_le32(h+84) != 128) return 0;
     memcpy(copy,h,92); memset(copy+16,0,4);
     if (fpvos_crc32(copy,92) != fpvos_get_le32(h+16) ||
@@ -90,8 +107,8 @@ static const struct { const char *label; unsigned long long backup, last; } sd_u
     {"SteadyDigital",0x3ffff,0x3ffde}, {"Draco",0x3f7ff,0x3f7de}
 };
 /* The other unit whose GPT header g carries: this recovery was loaded on a
- * unit it is not for. NULL for this board's own header (whatever else is
- * wrong with the table), an unknown one, or one whose CRC does not hold. */
+ * unit it is not for. NULL for a geometry this board accepts (whatever else
+ * is wrong with the table), an unknown one, or one whose CRC does not hold. */
 static inline const char *sd_other_unit(const unsigned char *g)
 {
     const unsigned char *h = g + 512;
@@ -100,7 +117,7 @@ static inline const char *sd_other_unit(const unsigned char *g)
     memcpy(copy,h,92); memset(copy+16,0,4);
     if (fpvos_crc32(copy,92) != fpvos_get_le32(h+16)) return NULL;
     unsigned long long backup = fpvos_get_le64(h+32), last = fpvos_get_le64(h+48);
-    if (backup == SD_BACKUP_LBA && last == SD_LAST_USABLE_LBA) return NULL;
+    if (sd_disk_ok(backup, last)) return NULL;
     for (unsigned i = 0; i < sizeof(sd_units)/sizeof(sd_units[0]); i++)
         if (backup == sd_units[i].backup && last == sd_units[i].last) return sd_units[i].label;
     return NULL;

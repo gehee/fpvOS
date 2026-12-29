@@ -136,7 +136,10 @@ int p1_stock(void)
         !token(cmdline,"root=/dev/ubiblock0_0")) return -1;
     if (p1_read("/usr/usrdata/sdk_version.json",version,sizeof(version)) &&
         p1_read("/etc/fpvos-stock-version",version,sizeof(version))) return -1;
-    return strstr(version,SD_STOCK_VERSION) ? 1 : -1;
+    static const char *const stock_versions[] = { SD_STOCK_VERSIONS };
+    for (size_t i = 0; i < sizeof(stock_versions)/sizeof(stock_versions[0]); i++)
+        if (strstr(version, stock_versions[i])) return 1;
+    return -1;
 }
 
 int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number)

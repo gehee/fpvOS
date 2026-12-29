@@ -74,17 +74,20 @@ SteadyDigital.
 `fpvos-draco.fwu` contains the OTRA-wrapped installed kernel - with the
 embedded recovery initramfs - the Draco DTB and the SquashFS root. The
 static updater, with its bootstrap hook compiled in, provides initial
-installation from official B07 stock Linux. This writes internal
+installation from official HGLRC stock Linux (the six releases
+backends/draco/config.h lists). This writes internal
 NAND; it is not a RAM-only boot and must not be written directly to raw MTD.
 `./build.sh draco recovery` builds the slim upload recovery kernel
 (`images/kernel-recovery.img`) the flasher boots through the HID loader, from
 the shared AR9311 recovery script.
 
 The backend validates the measured Draco layout: 128 MiB NAND, 128 KiB erase,
-2 KiB pages, 128-byte OOB, GPT backup LBA 0x3f7ff / last usable 0x3f7de,
-erased gpt1, and coherent bit-47 selection across the five bank pairs. It
-preserves the extra page through 0x5000 when rewriting gpt0. Unknown layouts
-are rejected. The GPT rewrite is not power-fail atomic.
+2 KiB pages, 128-byte OOB, GPT backup LBA 0x3f7ff / last usable 0x3f7de - or
+the 128 MiB retail variant's 0x3ffff / 0x3ffde, the factory GPT being written
+once and carried by no OTA image - erased gpt1, and coherent bit-47 selection
+across the five bank pairs. It preserves the extra page through 0x5000 when
+rewriting gpt0. Unknown layouts are rejected. The GPT rewrite is not
+power-fail atomic.
 
 Installation preserves the stock kernel/DTB/root bank, writes and reads back
 the custom bank, then changes selection. Neither bank number is permanently

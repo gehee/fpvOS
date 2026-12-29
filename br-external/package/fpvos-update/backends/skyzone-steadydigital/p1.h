@@ -31,6 +31,11 @@
 #ifndef SD_STOCK_VERSION
 #define SD_STOCK_VERSION "A1_GND"
 #endif
+/* The stock releases p1_stock takes: one string, or a comma-separated list
+ * for a board whose stock ships in several official builds. */
+#ifndef SD_STOCK_VERSIONS
+#define SD_STOCK_VERSIONS SD_STOCK_VERSION
+#endif
 #include <sys/types.h>
 #ifndef P1_WORK
 #define P1_WORK "/run/fpvos-update"
