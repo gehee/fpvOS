@@ -130,6 +130,16 @@ int fpvos_board_destination(const unsigned char path[128], int *install, int *se
 /* Commands 58 and 59, the vendor's USB network switch, after their reply:
  * REBOOT 0 live, 1 with a reboot. */
 void fpvos_board_network(int reboot, int clean) __attribute__((weak));
+/* KEEP_SAVE (209) and KEEP_RESTORE (210), on a board whose install erases its
+ * settings: them as text for the host to keep, and back again after it. The
+ * first gives the length or -1, the second 0; WHY gets the reason otherwise. */
+int fpvos_board_settings_save(char *out, size_t size, char why[64]) __attribute__((weak));
+int fpvos_board_settings_restore(const unsigned char *in, size_t n, char why[64]) __attribute__((weak));
+#define KEEP_MAX (32U * 1024)
+/* BANKS (211), on a two-bank board: lines of text, "keeps-stock 1" when an
+ * fpvOS update leaves the stock on the other bank alone, "bank N" the one it
+ * runs from, "other stock|fpvos|none". The length, or -1. */
+int fpvos_board_banks(char *out, size_t size) __attribute__((weak));
 /* Set by a board's entry point when the unit runs its update system already. */
 int fpvos_receiver_clean_at_start;
 
@@ -464,6 +474,34 @@ static int bridge_mode(void)
 	fclose(f);
 	return bridge;
 }
+/* Why fpvos-usb did not start bridge mode (too hot for it, no temperature
+ * reading, no radio to hand over): one line it leaves next to its mode file,
+ * for the reply. NULL when it left none. */
+static const char *bridge_refusal(int forget)
+{
+	static char why[64];
+	char path[sizeof(USB_MODE_FILE) + sizeof("refused")];
+	snprintf(path, sizeof(path), "%s", USB_MODE_FILE);
+	char *slash = strrchr(path, '/');
+	if (!slash)
+		return NULL;
+	strcpy(slash + 1, "refused");
+	if (forget) {
+		unlink(path);
+		return NULL;
+	}
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return NULL;
+	if (!fgets(why, sizeof(why), f))
+		why[0] = 0;
+	fclose(f);
+	why[strcspn(why, "\n")] = 0;
+	for (char *p = why; *p; p++)
+		if (*p < 0x20 || *p > 0x7e)
+			*p = '?';
+	return why[0] ? why : NULL;
+}
 /* normal and bridge: fpvos-usb's USB modes, through the helper. Update mode
  * is clean mode, under its protocol name. */
 static int usb_mode(const unsigned char *h, const char *name)
@@ -481,6 +519,8 @@ static int usb_mode(const unsigned char *h, const char *name)
 	}
 	/* Both start 1 s after the helper returns, so this reply gets out
 	 * first; normal: 10 when only a reboot gets there. */
+	if (bridge)
+		bridge_refusal(1);      /* not an earlier try's reason */
 	int r = run_helper(name);
 	if (!bridge && r == 10) {
 		snprintf(detail, sizeof(detail), "rebooting into normal mode");
@@ -489,9 +529,11 @@ static int usb_mode(const unsigned char *h, const char *name)
 			reboot_after_ack();
 		return result;
 	}
-	if (r)
-		return ack(h, -1, bridge ? "bridge mode unsupported or failed to start"
-					 : "mode change failed");
+	if (r) {
+		const char *why = bridge ? bridge_refusal(0) : NULL;
+		return ack(h, -1, why ? why : bridge ? "bridge mode unsupported or failed to start"
+						     : "mode change failed");
+	}
 	if (bridge)
 		snprintf(detail, sizeof(detail), "bridge mode");
 	return ack(h, 0, "OK");
@@ -1325,6 +1367,37 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 		if (file >= 0)
 			return ack(h, -1, "transfer active");
 		return set_time(h, n);
+	}
+	if (cmd == 0xd1 && !n && fpvos_board_settings_save) {
+		static unsigned char body[4 + KEEP_MAX];
+		char why[64] = "settings not readable";
+		int k = fpvos_board_settings_save((char *)body + 4, KEEP_MAX, why);
+		if (k <= 0)
+			return ack(h, -1, why);
+		fpvos_put_le32(body, 0);
+		return reply(h, body, 4 + (uint32_t)k);
+	}
+	if (cmd == 0xd2 && fpvos_board_settings_restore) {
+		char why[64] = "settings not taken";
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		if (!n || n > KEEP_MAX || fpvos_board_settings_restore(payload, n, why))
+			return ack(h, -1, !n || n > KEEP_MAX ? "invalid settings" : why);
+		/* they are put in place by the next boot */
+		int result = ack(h, 0, "OK");
+		if (!result)
+			reboot_after_ack();
+		return result;
+	}
+	if (cmd == 0xd3 && !n && fpvos_board_banks) {
+		unsigned char body[4 + 128];
+		if (file >= 0)
+			return ack(h, -1, "transfer active");
+		int k = fpvos_board_banks((char *)body + 4, sizeof(body) - 4);
+		if (k <= 0)
+			return ack(h, -1, "the booted bank is unknown");
+		fpvos_put_le32(body, 0);
+		return reply(h, body, 4 + (uint32_t)k);
 	}
 	if (cmd == 0xcb && !n)
 		return get_config(h);

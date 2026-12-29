@@ -1,0 +1,5 @@
+#!/bin/sh
+# Back to stock: selects the other bank for the next boot, when stock is really
+# there. It writes the sel partition and nothing else. Never run by fpvOS itself.
+[ "$1" = --yes ] || { echo "usage: boot-stock --yes   (selects the bank stock is on; then: reboot)"; exit 2; }
+FPVOS_LITE_HELPER=1 gtpro-serial stock && sync && echo "stock from the next boot: check with ar_bsel check_flash, then reboot"

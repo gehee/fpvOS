@@ -1,0 +1,5 @@
+#!/bin/sh
+# The USB serial port (inittab respawns it): the updater and a root shell, on
+# the one port. It waits for usb-up to make it.
+while [ ! -c /dev/ttyGS0 ] || [ -e /run/usb-up.busy ]; do sleep 1; done
+exec gtpro-serial /dev/ttyGS0 /usr/sbin/root-shell

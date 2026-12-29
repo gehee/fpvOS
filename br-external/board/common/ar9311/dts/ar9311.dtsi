@@ -111,6 +111,19 @@
 			reg = <0 0x0a106018 0 4>;
 		};
 
+		/* The scaler (ar9311-scaler). Its resets and power domain (3) are in
+		 * the media CRG, which the codec claims, and its clock gate in clock
+		 * leaf +0x5c's low half: both mapped, not requested. */
+		scaler: scaler@8840000 {
+			compatible = "artosyn,ar9311-scaler";
+			reg = <0 0x08840000 0 0x1000>,
+			      <0 0x0a106000 0 0x210>,
+			      <0 0x0a10405c 0 4>;
+			reg-names = "scaler", "media-crg", "clock";
+			interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
 		ge2d: compositor@881f000 {
 			compatible = "artosyn,ar9311-ge2d";
 			reg = <0 0x0881f000 0 0x100>;

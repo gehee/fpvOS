@@ -239,6 +239,7 @@ Each board uses a separate output directory:
 | --- | --- |
 | `./build.sh` (or `./build.sh ascent-vrx-pro`) | `output/ascent-vrx-pro/` |
 | `./build.sh air` | `output/ascent-lite/` |
+| `./build.sh gt-pro` | `output/ascent-gt-pro/` |
 | `./build.sh ascent-vrx` | `output/ascent-vrx/` |
 
 Each contains its own `.config`, `build/`, `host/`, `target/` and `images/`.
@@ -276,7 +277,7 @@ You don't need to assemble any of it by hand — `./build.sh` does it.
 
 fpvOS also builds firmware for the Caddx Ascent Lite and Lite+ air units
 (Hi3516CV610), as an image the Caddx PC tool or the
-[fpvOS Flasher](https://gehee.github.io/fpvOS_flasher/) flashes, and can always
+[fpvOS Companion](https://gehee.github.io/fpvOS_companion/#flasher) flashes, and can always
 reflash with Caddx's own update.
 
 ```sh
@@ -288,7 +289,7 @@ boot/ascent-kernel-check.py    # compare our kernel with the stock one
 
 **The image** is the stock one with a new app volume (`/usrdata`): U-Boot, env,
 kernel and rootfs stay byte-identical to stock. The app volume is the stock
-one plus `fpv/air/`, holding kestrel-air, the CV2004 and OS02K10 sensor drivers (they read their
+one plus `fpv/air/`, holding kestrel-air, the CV2004, OS02K10 and PS5280 sensor drivers (they read their
 tuning from the stock air app, which stays, and kestrel-air picks the one that
 matches the camera),
 ar_libre's driver and library, and the HiSilicon MPI libraries kestrel-air
@@ -336,7 +337,7 @@ is not exactly on a tag, so the image's `air/VERSION` is the release's name.
 
 The MPI libraries are proprietary and only exist prebuilt (the stock firmware
 links them statically into its own app); `hi3516cv610-sdk` fetches them and
-the two sensor drivers as one archive, pinned by commit and checked by hash.
+the three sensor drivers as one archive, pinned by commit and checked by hash.
 They are the same SDK build as the stock kernel modules the image keeps.
 
 **The kernel** in the image is the stock one, byte for byte. The build still
@@ -352,6 +353,52 @@ limits: HiSilicon adds fields to `struct mmc_host` after `detect_change`, so a
 driver that reads past them needs HiSilicon's tree, and so does a kernel of our
 own to boot (its NAND, MMC and USB drivers; the device tree, decompiled from
 the stock one, and `ascent-kernel-check.py` are for that).
+
+## The Ascent GT Pro 4W
+
+Bring-up, not a release. `./build.sh gt-pro` makes `output/ascent-gt-pro/images/bank/`:
+`Ascent_G_Sky_17_5_16.img`, the update image for the Companion and Caddx's PC tool,
+and its parts in `raw/`.
+
+| Part | Partition | Contents |
+| --- | --- | --- |
+| `raw/kernel.bin` | `kernel0` or `kernel1`, 4 MB | the 18.21.10 kernel (5.10.221), byte for byte |
+| `raw/rootfs.ubi` | `rootfs0` or `rootfs1`, 16 MB | fpvOS's own root filesystem |
+| `raw/usrdata.ubi` | `usrdata0` or `usrdata1`, 32 MB | kestrel-air, the MPP modules, tuning and radio firmware |
+
+One image for either bank. fpvOS goes on the bank stock is not on, as on the P1
+Air, and stock's bank is never written: stock's updater writes the bank it was not
+started from, and fpvOS's rewrites its own, from RAM (`usr/sbin/ram-root`), with
+stock selected meanwhile, so a power cut starts stock. From fpvOS, `boot-stock
+--yes` and a reboot go back to stock.
+
+The build needs `vendor/stock/air/Ascent_H_Sky_18_21_10.img` (as for `air`) and
+`vendor/stock/gt/Ascent_G_Sky_17_5_15.img`, from Caddx's public
+Caddx-Ascent-Firmware-Release. USB comes up from the root filesystem alone, with
+a root shell on its serial port, before the app volume and the apps. The radio
+starts at every power-up with a battery, so fit the antennas first; `gtpro-app
+disable` leaves it to `gtpro-app start`. After three starts in a row that lasted
+less than 45 s one boot leaves it off. It sends at 25 mW until a receiver asks
+for more, and at most 4 W, stock's top for this unit; a number in
+`/usrdata/fpv/air/max_dbm` holds it lower (11 is 25 mW, 20 200 mW, 24 500 mW,
+27 1 W, 30 2.5 W) from the next start, and is carried over an install.
+
+Bridge mode (fpvOS_usb, board `ascent-gt-pro`; the Companion's Device mode, or
+`fpvos-usb mode bridge`) puts the unit's AR8030 on USB next to the serial port,
+for another device to use as its radio. It starts only from a radio that started
+at this boot, so with a battery, and is kept across power cycles until `fpvos-usb
+mode normal`. kestrel-air is stopped meanwhile, and with it its heat protection
+and the `max_dbm` limit: the other device sets the power, up to 4 W. fpvos-usb's
+heat guard takes over: it reads the SoC's sensor every 2 s, does not start
+bridge mode at 90 C or more, and at 100 C goes back to normal mode by itself.
+`fpvos-usb temperature` prints the reading; the other device can read it over
+USB (fpvOS_usb `docs/protocol.md`). `usb-up serial` and `usb-up net` leave
+bridge mode first. Not run on a unit yet.
+
+An install erases the app volume, the pairing with it. The fpvOS Companion reads
+the settings before an install and gives them back to the same unit
+afterwards (`gtpro-settings`); another tool has to do the same.
+`br-external/board/ascent-gt-pro/check-bank.py` checks the images offline.
 
 ## Troubleshooting
 

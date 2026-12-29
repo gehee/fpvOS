@@ -1,0 +1,9 @@
+config BR2_PACKAGE_DRACO_AIR_CAMERA_FIRMWARE
+	bool "Draco A2 Pro Air camera firmware and tuning"
+	depends on BR2_aarch64
+	select BR2_PACKAGE_DRACO_AIR_VENDOR
+	help
+	  Extract verified SC231AI and NT99235 ISP tuning and Wave521C
+	  encoder microcode from the pinned Draco A2 Pro Air release. Linux
+	  capture and codec drivers remain source-built; vendor media
+	  libraries are not installed.

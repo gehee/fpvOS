@@ -1,12 +1,12 @@
 # Hardware
 
 What fpvOS does on each device it runs on, and each device's specs, as of
-2026.11.beta1. How each device installs and goes back to stock is in the
+2026.12.beta2. How each device installs and goes back to stock is in the
 [README](../README.md#install).
 
 ## Features
 
-✅ works on that device · ❌ not yet · — not on that device · ? not checked yet
+✅ works on that device · ❌ not yet · — not on that device
 
 Everything on fpvOS links with everything else on fpvOS: any air unit below
 flies with any receiver or goggles below. A stock air unit links too, but its
@@ -17,7 +17,8 @@ picture has too many artifacts to fly.
 | Feature | Ascent Lite | Ascent Lite+ | P1 Air |
 |---|---|---|---|
 | Video to every fpvOS receiver and goggles | ✅ | ✅ | ✅ |
-| Video modes | 720p60/100, 864p120, 1080p60/100 | 720p60/100, 864p120/144, 1080p60/100 | 720p60/90/100, 1080p60 |
+| Video modes | 720p50/60/100, 864p120, 1080p50/60/100 | 720p50/60/100, 864p120/144, 1080p50/60/100/120 | 720p50/60/90/100, 1080p50/60 |
+| 4:3 picture | ✅ | ✅ | ✅ |
 | Steady latency: intra refresh instead of keyframe bursts | ✅ | ✅ | ✅ |
 | Latency measured end to end, capture to screen | ✅ | ✅ | ✅ |
 | Camera settings (EV, white balance, 3D DNR, rotation, video modes) | ✅ | ✅ | ✅ |
@@ -30,8 +31,8 @@ picture has too many artifacts to fly.
 | Thermal back-off: low power on the bench, TX capped in flight | ✅ | ✅ | ✅ |
 | Bridge mode: the radio over USB for another device | ✅ | ✅ | ✅ kept across reboots |
 | USB network (CDC-NCM, `192.168.2.1`) and SSH | ✅ | ✅ | ✅ |
-| Install and update from the flasher | ✅ | ✅ | ✅ (Flasher Companion on macOS and Windows from stock) |
-| Back to stock | ✅ stock kept on the other bank until an fpvOS update; the original firmware from the flasher at any time | ✅ as the Lite | ✅ stock kept on its other bank |
+| Install and update from the Companion | ✅ | ✅ | ✅ (its desktop app on macOS and Windows from stock) |
+| Back to stock | ✅ stock kept on its other bank; the original firmware from the Companion at any time | ✅ as the Lite | ✅ stock kept on its other bank |
 
 **Receivers and goggles**
 
@@ -52,29 +53,47 @@ picture has too many artifacts to fly.
 | Refresh Sync: the screen follows the camera | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WiFi spectator view for phones | ✅ | — | — | — | — | — |
 | Settings and pairing kept across reboots and updates | ✅ on the card | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash |
-| Time and time zone from the flasher | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Battery clock: the time kept through power-off | ✅ | ❌ not used yet | ✅ | ✅ | ✅ | ? |
+| Time and time zone from the Companion | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Battery clock: the time kept through power-off | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Supply voltage on the HUD (RX SUPPLY) | — | ✅ | ✅ | ✅ | ✅ | — |
 | Status LEDs | — | — | ✅ | ✅ | ✅ | — |
 | Bridge mode: the radio over USB for another device | — | ✅ | ✅ | ✅ | ✅ | ✅ |
 | USB network (CDC-NCM, `192.168.3.1`) and SSH | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Install and update | ✅ write a new card | ✅ flasher | ✅ flasher | ✅ flasher | ✅ flasher | ✅ flasher |
-| Back to stock | ✅ take the card out | ✅ Caddx's own VRX update, from the flasher | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank |
+| Install and update | ✅ write a new card | ✅ Companion | ✅ Companion | ✅ Companion | ✅ Companion | ✅ Companion |
+| Back to stock | ✅ take the card out | ✅ Caddx's own VRX update, from the Companion | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank |
 
 On macOS and Windows, the first install on a stock P1 HD VRX, VR04 HD, VR04 HD
-Pro or SteadyDigital goes through the fpvOS Flasher Companion app, which the
-flasher offers when it's needed.
+Pro, SteadyDigital or Draco goes through the fpvOS Companion's desktop app, which
+the page offers when it's needed.
+
+**Experimental air units**
+
+| Feature | Ascent GT Pro 4W | Ascent Nexus X5 / X5S | Draco A2 Pro Air |
+|---|---|---|---|
+| Firmware | 2026.12.beta2 | 2026.12.beta2 or newer | no released image yet: [build it](https://github.com/gehee/fpvOS/blob/next/br-external/board/draco-air/README.md) |
+| Video modes | 720p50/60, 1080p50/60 | 720p60/100, 864p120/144, 1080p60/100 | 720p60 |
+| Reactive HUD | flight controller gyro | flight controller gyro | flight controller gyro |
+| Top TX power | 4 W; 25 mW until a receiver asks for more | 26 dBm | 28 dBm |
+| Install and update from the Companion | ✅ | ✅ | ✅ with your own image |
+| Back to stock | ✅ stock kept on its other bank | ✅ stock kept on its other bank | ✅ stock kept on its other bank |
+
+- **Ascent GT Pro 4W:** its radio starts at every power-up with a battery, so fit
+  the antennas first.
+- **Ascent Nexus X5 / X5S:** a flight controller and an air unit on one board. The
+  computer sees the air unit with the USB board's switch on VTX; replug it after
+  switching.
+- **Draco A2 Pro Air:** only with the A2 camera. The A1 camera is not supported yet.
+
+**BETAFPV P1 AIO:** the P1 Air's board on NOR flash, with the P1 Air's camera,
+radio, video modes and features.
 
 **HGLRC Draco VRX (experimental).** A contributed port, built as a variant of
 the SteadyDigital's image: the same runtime, kernel, decoder, radio profile and
-updater. It has no column above until more units have run it. Checked on one
-Draco (hardware B07) by the port's author: HDMI video, pairing and live video
-from an Ascent Lite+, all eight front keys (the SteadyDigital's seven and a
-REC key), the supply voltage readout, and install from stock, twice. Not on
-this unit: bridge mode and a beeper. The flasher does not offer it yet: it
-installs by hand, as its
+updater. It has eight front keys (the SteadyDigital's seven and a REC key) and
+the supply voltage readout, and no bridge mode or beeper. The Companion installs it, with stock kept
+on the other bank; its
 [board notes](../br-external/board/draco/README.md#first-installation-from-b07)
-describe, with stock kept on the other bank.
+describe the install by hand.
 
 **Ascent Goggles CX10 (experimental):** an in-tree board target
 (`br-external/board/ascent-f401/`) exists, but a clean build's
@@ -92,8 +111,11 @@ below are what fpvOS measured on the bench, not the vendor's figures.
 | Brand | Device | SoC, CPU | RAM | Sensor | Encoder | Video modes | IMU | Radio link |
 |---|---|---|---|---|---|---|---|---|
 | Caddx | **Ascent Lite** | HiSilicon Hi3516CV610, 2× Cortex-A7 | 128 MiB (64 Linux, 64 media) | CV2004 | H.265, sent slice by slice, intra refresh | 720p and 1080p up to 100 fps, 864p120 | camera IMU | SDIO |
-| Caddx | **Ascent Lite+** | HiSilicon Hi3516CV610, 2× Cortex-A7 | 128 MiB (64 Linux, 64 media) | OS02K10 | H.265, sent slice by slice, intra refresh | 720p and 1080p up to 100 fps, 864p120, 864p144 | — | SDIO |
-| BETAFPV | **P1 Air** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB | SC231AI | Wave5 HEVC, 4 slices a picture, intra refresh | 1080p60, 720p60/90/100 | — | SDIO |
+| Caddx | **Ascent Lite+** | HiSilicon Hi3516CV610, 2× Cortex-A7 | 128 MiB (64 Linux, 64 media) | OS02K10 | H.265, sent slice by slice, intra refresh | 720p and 1080p up to 100 fps, 864p120, 864p144, 1080p120 (1856x1044, 97% of the width) | — | SDIO |
+| Caddx | **Ascent GT Pro 4W** (experimental) | HiSilicon Hi3516CV610 family (3516C616), 2× Cortex-A7 | — | PS5280 | H.265, sent slice by slice, intra refresh | 1080p50/60, 720p50/60 | — | SDIO |
+| Caddx | **Ascent Nexus X5 / X5S** (experimental) | HiSilicon Hi3516CV610, 2× Cortex-A7 | — | OS02K10 | H.265, sent slice by slice, intra refresh | 720p60/100, 864p120/144, 1080p60/100 | — | SDIO |
+| BETAFPV | **P1 Air** | Artosyn AR9311, 2× Cortex-A53 | 256 MiB | SC231AI | Wave5 HEVC, 4 slices a picture, intra refresh | 1080p50/60, 720p50/60/90/100 | — | SDIO |
+| HGLRC | **Draco A2 Pro Air** (experimental) | Artosyn AR9311, 2× Cortex-A53 | 256 MiB (128 Linux, 128 media) | OS04J10 or NT99235 | Wave5 HEVC, intra refresh | 720p60, scaled from 1080p | — | SDIO |
 
 **Receivers and goggles**
 

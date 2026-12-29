@@ -1,0 +1,217 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-vif: window, front-end and register-window overrides
+
+The chain runs at a 1920x1080 window over the sensor's own frame:
+src_width/src_height program the format the front-end geometry, the view's
+completion gate and the ISP replay all key off, while the sensor keeps its
+full readout. view_frame_height overrides the view's vertical gate
+independently of the format; fe_vblank_ovr and fe_limit_ovr program the
+front-end's vblank and limit registers verbatim instead of the vendor's
+constants. A rate-limited IRQ log with the measurement registers and a live
+register window (the regs debugfs file, including the muxed debug-counter
+channels) come along for bench bring-up.
+---
+--- a/overlay/drivers/media/artosyn/ar-vif.c
++++ b/overlay/drivers/media/artosyn/ar-vif.c
+@@ -34,6 +34,7 @@
+ #include <linux/of.h>
+ #include <linux/of_reserved_mem.h>
+ #include <linux/platform_device.h>
++#include <linux/seq_file.h>
+ #include <linux/string.h>
+ 
+ #include <media/mipi-csi2.h>
+@@ -335,6 +336,7 @@
+ static u32 census_or[3];
+ static u32 census_nonzero;
+ static u32 census_polls;
++static u32 irq_log_n;
+ 
+ /* Bench sweep overrides. The completion gate counts 3-pixel groups, and a
+  * width that is no multiple of three leaves a partial group the count never
+@@ -351,6 +353,26 @@
+ module_param(fe_hblank_ovr, uint, 0444);
+ MODULE_PARM_DESC(fe_hblank_ovr, "front-end hblank override in group units (0: the format's own)");
+ 
++static u32 view_frame_height;
++module_param(view_frame_height, uint, 0444);
++MODULE_PARM_DESC(view_frame_height, "view frame-end vertical override in lines (0: the format's own)");
++
++static u32 src_width;
++module_param(src_width, uint, 0444);
++MODULE_PARM_DESC(src_width, "override the source's frame width (0: the source's own)");
++
++static u32 src_height;
++module_param(src_height, uint, 0444);
++MODULE_PARM_DESC(src_height, "override the source's frame height (0: the source's own)");
++
++static u32 fe_vblank_ovr;
++module_param(fe_vblank_ovr, uint, 0444);
++MODULE_PARM_DESC(fe_vblank_ovr, "front-end vblank override (0: the vendor constant)");
++
++static u32 fe_limit_ovr;
++module_param(fe_limit_ovr, uint, 0444);
++MODULE_PARM_DESC(fe_limit_ovr, "front-end vertical limit override (0: the vendor constant)");
++
+ /* ISP-path status registers. The vendor's vif_ispintr_process reads 0x104 and
+  * 0x108 for specific status bits, and 0x10c plus 0x110 on the ISP frame event
+  * (bit 24), discarding all of them. Nothing in 0x104-0x138 is ever written by
+@@ -688,8 +710,10 @@
+ 	ar_vif_write(vif, AR_VIF_FE_HBLANK,
+ 		     fe_hblank_ovr ? fe_hblank_ovr :
+ 		     DIV_ROUND_UP(width + padding, 3));
+-	ar_vif_write(vif, AR_VIF_FE_VBLANK, AR_VIF_FE_VBLANK_VALUE);
+-	ar_vif_write(vif, AR_VIF_FE_LIMIT, AR_VIF_FE_LIMIT_VALUE);
++	ar_vif_write(vif, AR_VIF_FE_VBLANK,
++		     fe_vblank_ovr ? fe_vblank_ovr : AR_VIF_FE_VBLANK_VALUE);
++	ar_vif_write(vif, AR_VIF_FE_LIMIT,
++		     fe_limit_ovr ? fe_limit_ovr : AR_VIF_FE_LIMIT_VALUE);
+ 	ar_vif_write(vif, AR_VIF_FE_EXTRA, AR_VIF_FE_EXTRA_VALUE);
+ 
+ 	/* View 0, in the vendor's set_format order. The stride strobe is the
+@@ -773,14 +797,17 @@
+ 	 * disabled. The block does not default to the full frame, so a view that
+ 	 * never writes these registers has no window to capture into.
+ 	 */
+-	ar_vif_write(vif, AR_VIF_VIEW_CROP_V(AR_VIF_VIEW), height);
++	ar_vif_write(vif, AR_VIF_VIEW_CROP_V(AR_VIF_VIEW),
++		     view_frame_height ? view_frame_height : height);
+ 	ar_vif_write(vif, AR_VIF_VIEW_CROP_H(AR_VIF_VIEW), groups - 1);
+ 
+ 	/* Frame-end check, which tells the view how large a frame to expect
+ 	 * before it signals completion.
+ 	 */
+ 	ar_vif_write(vif, AR_VIF_VIEW_FRAME_END(AR_VIF_VIEW),
+-		     AR_VIF_FRAME_END_ENABLE | (height << 16) | groups);
++		     AR_VIF_FRAME_END_ENABLE |
++		     ((view_frame_height ? view_frame_height : height) << 16) |
++		     groups);
+ 
+ 	ar_vif_write(vif, AR_VIF_LINEBUFFER_HDR_MODE, 0);
+ 	ar_vif_write(vif, AR_VIF_LINEBUFFER_INPUT, AR_VIF_LINEBUFFER_INPUT_VALUE);
+@@ -986,6 +1013,16 @@
+ 	if (!bp_status && !intr_status && !view_full)
+ 		return IRQ_NONE;
+ 
++	if (irq_log_n < 64) {
++		irq_log_n++;
++		dev_info(vif->dev,
++			 "irq %u: bp 0x%08x intr 0x%08x w184 0x%08x isp %08x %08x %08x %08x meas %08x %08x\n",
++			 irq_log_n, bp_status, intr_status, view_full,
++			 ar_vif_read(vif, 0x104), ar_vif_read(vif, 0x108),
++			 ar_vif_read(vif, 0x10c), ar_vif_read(vif, 0x110),
++			 ar_vif_read(vif, 0x1f0), ar_vif_read(vif, 0x1f8));
++	}
++
+ 	vif->irq_events++;
+ 
+ 	if (bp_status)
+@@ -1078,7 +1115,9 @@
+ 	 * plane length and re-assert the stable-check bit.
+ 	 */
+ 	ar_vif_write(vif, AR_VIF_VIEW_FRAME_END(AR_VIF_VIEW),
+-		     AR_VIF_FRAME_END_ENABLE | (vif->format.height << 16) |
++		     AR_VIF_FRAME_END_ENABLE |
++		     ((view_frame_height ? view_frame_height :
++		       vif->format.height) << 16) |
+ 		     (view_frame_end ? view_frame_end :
+ 		      (unpacked ? vif->format.width :
+ 		       DIV_ROUND_UP(vif->format.width, AR_VIF_PIXELS_PER_GROUP))));
+@@ -1281,8 +1320,8 @@
+ 
+ 	vif->format.pixelformat = source_format.format.code == MEDIA_BUS_FMT_SBGGR10_1X10 ?
+ 		V4L2_PIX_FMT_SBGGR10 : V4L2_PIX_FMT_SRGGB12;
+-	vif->format.width = source_format.format.width;
+-	vif->format.height = source_format.format.height;
++	vif->format.width = src_width ? src_width : source_format.format.width;
++	vif->format.height = src_height ? src_height : source_format.format.height;
+ 	vif->format.bytesperline = vif->format.width * AR_VIF_BYTES_PER_PIXEL;
+ 	vif->format.sizeimage = vif->format.bytesperline * vif->format.height;
+ }
+@@ -1408,6 +1447,78 @@
+ 	of_reserved_mem_device_release(dev);
+ }
+ 
++/*
++ * Live register window for bring-up. The debug counters at 0x330-0x33c sit
++ * behind the mux at 0x32c bits [19:16] and are only comparable at a matching
++ * mux setting; see docs/camera-isp-recovery.md. The ispif geometry pair at
++ * 0x114/0x118 is what the CRC path would program and the vendor trace never
++ * writes it, so it stays at its boot value on both stacks.
++ */
++static const struct {
++	const char *name;
++	unsigned int off;
++} ar_vif_dump_regs[] = {
++	{ "ispcross_0c0",	0x00c0 },
++	{ "fe_geom_0d4",	0x00d4 },
++	{ "fe_geom_0d8",	0x00d8 },
++	{ "fe_vblank",		0x00e0 },
++	{ "fe_limit",		0x00e8 },
++	{ "ispcross_0ec",	0x00ec },
++	{ "ispcross_104",	0x0104 },
++	{ "ispcross_108",	0x0108 },
++	{ "ispif_crc_114",	0x0114 },
++	{ "ispif_crc_118",	0x0118 },
++	{ "ispif_crc_134",	0x0134 },
++	{ "status_17c",		0x017c },
++	{ "status_184",		0x0184 },
++	{ "status_1b0",		0x01b0 },
++	{ "meas_1f0",		0x01f0 },
++	{ "meas_1f8",		0x01f8 },
++	{ "cnt_mux_32c",	0x032c },
++	{ "cnt_330",		0x0330 },
++	{ "cnt_334",		0x0334 },
++	{ "cnt_338",		0x0338 },
++	{ "cnt_33c",		0x033c },
++};
++
++static int ar_vif_regs_show(struct seq_file *s, void *unused)
++{
++	struct ar_vif *vif = s->private;
++	u32 mux;
++
++	for (unsigned int i = 0; i < ARRAY_SIZE(ar_vif_dump_regs); i++)
++		seq_printf(s, "%-14s 0x%04x 0x%08x\n", ar_vif_dump_regs[i].name,
++			   ar_vif_dump_regs[i].off,
++			   ar_vif_read(vif, ar_vif_dump_regs[i].off));
++
++	/* The debug counters live behind the 0x32c mux, so one read only shows
++	 * one channel. Walk every channel, sampling twice with a gap so a frozen
++	 * counter is distinguishable from a slow one, then restore the mux.
++	 */
++	mux = ar_vif_read(vif, 0x032c);
++	for (unsigned int ch = 0; ch < 16; ch++) {
++		u32 a0, a1, a2, a3, b0, b1, b2, b3;
++
++		ar_vif_write(vif, 0x032c, (mux & ~0xf0000u) | (ch << 16));
++		a0 = ar_vif_read(vif, 0x0330);
++		a1 = ar_vif_read(vif, 0x0334);
++		a2 = ar_vif_read(vif, 0x0338);
++		a3 = ar_vif_read(vif, 0x033c);
++		usleep_range(20000, 25000);
++		b0 = ar_vif_read(vif, 0x0330);
++		b1 = ar_vif_read(vif, 0x0334);
++		b2 = ar_vif_read(vif, 0x0338);
++		b3 = ar_vif_read(vif, 0x033c);
++		seq_printf(s, "mux%02u %08x %08x %08x %08x | %08x %08x %08x %08x\n",
++			   ch, a0, a1, a2, a3, b0, b1, b2, b3);
++	}
++	ar_vif_write(vif, 0x032c, mux);
++
++	return 0;
++}
++
++DEFINE_SHOW_ATTRIBUTE(ar_vif_regs);
++
+ static int ar_vif_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -1508,6 +1619,7 @@
+ 	vif->debugfs = debugfs_create_dir("ar-vif", NULL);
+ 	debugfs_create_u32("irq_events", 0400, vif->debugfs, &vif->irq_events);
+ 	debugfs_create_u32("frames", 0400, vif->debugfs, &vif->frames);
++	debugfs_create_file("regs", 0400, vif->debugfs, vif, &ar_vif_regs_fops);
+ 
+ 	/* Allocated once here rather than on the streaming path, so a bring-up
+ 	 * cannot fail on an allocation. It comes from the same reservation the

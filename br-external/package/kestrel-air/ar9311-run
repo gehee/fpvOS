@@ -46,6 +46,8 @@ ar9311-camera-load || {
 # The SoC temperature kestrel-air sends the ground (hwmon ar9311_temp).
 modprobe ar9311_temp || :
 export KA_CAMERA_TUNING="$TUNING" KA_WB_RED="$WB_RED" KA_WB_BLUE="$WB_BLUE" KA_WB_ORDER="$WB_STATS_ORDER"
+# Read by ar9311-awbd, which kestrel-air starts: fixed, and Auto holds the gains.
+export WB_MODE="${WB_MODE:-auto}"
 export KA_SENSOR="$SENSOR_MODULE"
 mkdir -p -m 0700 "$STATE_DIR"
 export KA_CONFIG="$STATE_DIR/settings.json"

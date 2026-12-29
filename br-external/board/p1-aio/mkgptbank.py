@@ -54,6 +54,13 @@ LBA 0xffff), 0xff after the header, and the protective MBR to match. fpvOS
 takes bank 1 there as on the factory's record 0, and its record 1 is made
 from it the same way, in that form too: the record stock's updater would
 write for bank 1, generation + 1.
+
+And a unit can run stock from bank 1 by a record 1 in the factory's form (a
+tester's, 2026-12-22, stock-2.1.2-gpt-backup-bank1-factory.bin): the factory's
+record 0 with every active bit on bank 1, in a backup record's place (LBA
+0xfb7f, entries at 0xfb5f), no flags or leftover bytes, zeros after the
+header; record 0 is erased. fpvOS takes bank 0 there too, by a record 0 in the
+factory's form.
 """
 import argparse
 import hashlib
@@ -83,12 +90,18 @@ MASK = [(SECTOR + 16, SECTOR + 20), (SECTOR + 56, SECTOR + 72), (SECTOR + 88, SE
 BACKUP_AT = TAIL - RECORD   # where record 1's entries start in those bytes
 BACKUP_HDR = TAIL - SECTOR
 STOCK_BACKUP_MASKED_MD5 = "c65d384d5bd75edce5abb7ce8c2a559b"
+# The same in the factory's form (a tester's, 2026-12-22), masked without the
+# last 4 bytes: they are zero there, and checked.
+STOCK_BACKUP_FACTORY_MASKED_MD5 = "d347c0e5b150600064ff29034204005a"
 # Stock 2.1.2's record 0 as its updater writes it (bank 0, generation 1),
 # masked as above and with each used entry's last 4 bytes zeroed.
 STOCK_UPDATER_MASKED_MD5 = "3d0e2beb6633a0cf457f5381f7976df5"
 BACKUP_MASK = [(BACKUP_HDR + 16, BACKUP_HDR + 20), (BACKUP_HDR + 56, BACKUP_HDR + 72),
                (BACKUP_HDR + 88, BACKUP_HDR + 92)] + [
     (BACKUP_AT + i * 128 + a, BACKUP_AT + i * 128 + b) for i in range(13) for a, b in ((16, 32), (124, 128))]
+BACKUP_FACTORY_MASK = [(BACKUP_HDR + 16, BACKUP_HDR + 20), (BACKUP_HDR + 56, BACKUP_HDR + 72),
+                       (BACKUP_HDR + 88, BACKUP_HDR + 92)] + [
+    (BACKUP_AT + i * 128 + 16, BACKUP_AT + i * 128 + 32) for i in range(13)]
 UPDATER_MASK = MASK + [(2 * SECTOR + i * 128 + 124, 2 * SECTOR + i * 128 + 128) for i in range(13)]
 
 
@@ -113,6 +126,17 @@ def kind(record):
         return "factory"
     if hashlib.md5(masked(record, UPDATER_MASK)).hexdigest() == STOCK_UPDATER_MASKED_MD5:
         return "updater"
+    return None
+
+
+def kind_backup(tail):
+    """Which bank-1 stock 2.1.2 record 1 this is: "updater", "factory", or None."""
+    if len(tail) != TAIL:
+        return None
+    if hashlib.md5(masked(tail, BACKUP_MASK)).hexdigest() == STOCK_BACKUP_MASKED_MD5:
+        return "updater"
+    if hashlib.md5(masked(tail, BACKUP_FACTORY_MASK)).hexdigest() == STOCK_BACKUP_FACTORY_MASKED_MD5:
+        return "factory"
     return None
 
 
@@ -177,7 +201,7 @@ def backup(record):
 
 def parse_backup(tail):
     """A bank-1 stock unit's record 1, as the flash's last 0x5000 bytes."""
-    if len(tail) != TAIL or hashlib.md5(masked(tail, BACKUP_MASK)).hexdigest() != STOCK_BACKUP_MASKED_MD5:
+    if kind_backup(tail) is None:
         raise ValueError("not a bank-1 stock 2.1.2 unit's GPT record 1 (its layout, GUIDs aside)")
     hdr = bytearray(tail[BACKUP_HDR:BACKUP_HDR + 92])
     (sig, rev, hsize, hcrc, gen, my_lba, alt_lba, first, last, guid,

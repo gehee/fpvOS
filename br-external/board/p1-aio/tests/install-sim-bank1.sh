@@ -3,12 +3,17 @@
 # the backup GPT record, with record 0 erased (a tester's, 2026-12-04:
 # stock-2.1.2-gpt-backup-bank1.bin). fpvOS must go to bank 0 and be selected
 # by record 0, with stock's bank 1 and its backup record never written.
-#   install-sim-bank1.sh <stock-root-dir> <fpvos-p1-aio-install.tar> <work-dir>
+#   install-sim-bank1.sh <stock-root-dir> <fpvos-p1-aio-install.tar> <work-dir> [factory]
+# With "factory", the unit's backup record is in the factory's form (a
+# tester's, 2026-12-22: stock-2.1.2-gpt-backup-bank1-factory.bin).
 # Run as root on an arm64 host or container (chroot).
 set -eu
 stock=$1 tar=$2 w=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
-unit=$here/stock-2.1.2-gpt-backup-bank1.bin
+form=${4:+-$4}
+unit=$here/stock-2.1.2-gpt-backup-bank1$form.bin
+other=$here/stock-2.1.2-gpt-backup-bank1.bin
+[ -n "$form" ] || other=$here/stock-2.1.2-gpt-backup-bank1-factory.bin
 rm -rf "$w"; mkdir -p "$w"
 cp -a "$stock" "$w/root"
 r=$w/root
@@ -85,7 +90,7 @@ same "$b/kernel.img" "$r/dev/mtd12"
 same "$b/betafpv-p1-aio.dtb" "$r/dev/mtd14"
 same "$b/rootfs.squashfs" "$r/dev/mtd16"
 same "$b/gpt-head.bin" "$r/dev/mtd4"
-cmp -s "$here/tests/gpt-head-bank1.bin" "$b/gpt-head.bin" && echo "PASS the record is the fixture's" || { echo "FAIL record differs from the fixture"; fail=1; }
+cmp -s "$here/tests/gpt-head-bank1$form.bin" "$b/gpt-head.bin" && echo "PASS the record is the fixture's" || { echo "FAIL record differs from the fixture"; fail=1; }
 [ "$(dd if="$r/dev/mtd4" bs=4096 skip=5 2>/dev/null | sumof)" = "$(ff $((0x10000 - 0x5000)) | sumof)" ] &&
     echo "PASS the rest of the gpt partition untouched" || { echo "FAIL the gpt partition written past the record"; fail=1; }
 untouched "stage 2"
@@ -176,6 +181,7 @@ poke "$t" "1024 + 100 * 128 + 16" '\125'; crcs "$t"; refuses "a GUID in an unuse
 poke "$t" "1024 + 300" '\125'; refuses "entries their CRC does not cover"
 poke "$t" "512 + 40" '\201'; refuses "a header its CRC does not cover"
 poke "$t" 100 '\001'; refuses "another protective MBR"
+python3 "$here/mkgptbank.py" --from-backup "$other" "$t"; refuses "a record 0 in the other form"
 poke "$t" 18000 '\000'; refuses "something after the record"
 python3 "$here/mkgptbank.py" "$here/stock-2.1.2-gpt-primary.bin" "$w/tail.f" && head -c 20480 "$w/tail.f" > "$t"; refuses "a bank-0 unit's backup record in its place"
 
@@ -204,6 +210,24 @@ sha256sum < "$odd" | cut -d' ' -f1 > "$b/gpt1.sha256"; pack "$w/odd.tar"
 if bundle=$w/odd.tar run select 2>&1 | grep -q "STOP: GPT record 1 is not a bank-1 stock 2.1.2 unit's"; then
     [ "$(headsum)" = "$before" ] && echo "PASS another layout refused" || { echo "FAIL written"; fail=1; }
 else echo FAIL; fail=1; fi
+# Each form's flags are checked, and in the factory's the leftover bytes too.
+cp "$unit" "$odd"; poke "$odd" "0xe00 + 2 * 128 + 120" '\003'; crcs1() { python3 - "$1" <<'PY'
+import struct, sys, zlib
+d = bytearray(open(sys.argv[1], 'rb').read())
+struct.pack_into('<I', d, 0x4e00 + 88, zlib.crc32(bytes(d[0xe00:0x4e00]))); d[0x4e10:0x4e14] = bytes(4)
+struct.pack_into('<I', d, 0x4e10, zlib.crc32(bytes(d[0x4e00:0x4e5c]))); open(sys.argv[1], 'wb').write(d)
+PY
+}
+odd_refuses() { # what
+    crcs1 "$odd"; taildev "$odd"; sha256sum < "$odd" | cut -d' ' -f1 > "$b/gpt1.sha256"; pack "$w/odd.tar"
+    if bundle=$w/odd.tar run select 2>&1 | grep -q "STOP: GPT record 1 is not a bank-1 stock 2.1.2 unit's"; then
+        [ "$(headsum)" = "$before" ] && echo "PASS refused: $1" || { echo "FAIL written: $1"; fail=1; }
+    else echo "FAIL not refused: $1"; fail=1; fi
+}
+odd_refuses "an entry's flag changed"
+if [ -n "$form" ]; then
+    cp "$unit" "$odd"; poke "$odd" "0xe00 + 2 * 128 + 124" '\125'; odd_refuses "leftover bytes in the factory's form"
+fi
 taildev "$unit"
 sha256sum < "$unit" | cut -d' ' -f1 > "$b/gpt1.sha256"
 untouched "the refusals"

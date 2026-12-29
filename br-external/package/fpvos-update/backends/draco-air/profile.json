@@ -1,0 +1,29 @@
+{
+  "board_id": 1145123408,
+  "hardware": "DRACO_AIR_SKY",
+  "usb_identity": [
+    "1d6b",
+    "0104",
+    "fpvos-draco-air"
+  ],
+  "names": [
+    "kernel.img",
+    "hglrc-draco-pro-air.dtb",
+    "rootfs.squashfs"
+  ],
+  "limits": [
+    6291456,
+    61440,
+    8388608
+  ],
+  "counts": [
+    3,
+    0
+  ],
+  "bundle_limits": [
+    16777216,
+    512
+  ],
+  "restore_sources": [],
+  "bootstrap_resources": {}
+}

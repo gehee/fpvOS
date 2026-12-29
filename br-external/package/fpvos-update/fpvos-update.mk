@@ -22,6 +22,10 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 FPVOS_UPDATE_BOARD = p1-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
+FPVOS_UPDATE_BOARD = draco-air
+FPVOS_UPDATE_DEPENDENCIES += host-dtc
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIO),y)
 FPVOS_UPDATE_BOARD = p1-aio
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
@@ -40,6 +44,9 @@ FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE),y)
 FPVOS_UPDATE_BOARD = ascent-lite
+endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
+FPVOS_UPDATE_BOARD = ascent-gt-pro
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
 FPVOS_UPDATE_BOARD = ascent-vrx-pro
@@ -65,7 +72,17 @@ endef
 define FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS
 	$(INSTALL) -D -m 0755 $(FPVOS_UPDATE_SITE)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.sh \
 		$(BINARIES_DIR)/fpvos-$(FPVOS_UPDATE_BOARD)-bootstrap.sh
+	$(FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS)
 endef
+# The boards whose launcher also takes the installer packed (it unpacks it in
+# RAM). As stock's busybox 1.25 reads it: CRC32, and a dictionary that small
+# since xz -d takes that much memory.
+ifneq ($(filter skyzone-steadydigital draco,$(FPVOS_UPDATE_BOARD)),)
+define FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS
+	xz -c --check=crc32 --lzma2=preset=9e,dict=2MiB $(@D)/fpvos-update \
+		> $(BINARIES_DIR)/fpvos-update-$(FPVOS_UPDATE_BOARD).xz
+endef
+endif
 
 define FPVOS_UPDATE_BUILD_CMDS
 	python3 $(@D)/generate-profile.py $(FPVOS_UPDATE_PROFILE) $(@D)/profile.c
@@ -114,6 +131,9 @@ endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/p1-air/backend.mk
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
+include $(FPVOS_UPDATE_SITE)/backends/draco-air/backend.mk
+endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL),y)
 include $(FPVOS_UPDATE_SITE)/backends/skyzone-steadydigital/backend.mk
@@ -121,6 +141,10 @@ endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-lite/backend.mk
+endif
+
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-gt-pro/backend.mk
 endif
 
 ifeq ($(FPVOS_UPDATE_SERIAL),y)

@@ -28,4 +28,4 @@ The applications have their own repositories, with their own developer notes:
 [kestrel-gnd](https://github.com/gehee/kestrel-gnd) (the goggle),
 [kestrel-air](https://github.com/gehee/kestrel-air) (the air unit),
 [ar_libre](https://github.com/gehee/ar_libre) (the radio's host stack) and the
-[fpvOS Flasher](https://github.com/gehee/fpvOS_flasher).
+[fpvOS Companion](https://github.com/gehee/fpvOS_companion).

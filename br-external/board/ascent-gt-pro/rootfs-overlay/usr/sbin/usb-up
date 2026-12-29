@@ -1,0 +1,210 @@
+#!/bin/sh
+# The unit on USB: a serial port (gtpro-serial: the updater the Companion talks
+# to, and a root shell), or a network interface, 192.168.2.1 with a DHCP server
+# and SSH. One or the other, never both: the controller has three IN endpoints
+# besides endpoint 0, and the network takes two of them and the serial port two.
+# Neither needs the app volume, the radio or the camera.
+#
+#   usb-up               the serial port; then the network, when it is the default
+#   usb-up net           the network now, until the next boot. The serial port
+#                        again when no computer has sent a packet over it 40 s
+#                        after taking the unit, so there is always a way in
+#   usb-up serial        the serial port now, until the next boot
+#   usb-up serial-only   the serial port, at the start of the update system
+#   usb-up default net   the network at every boot; "default serial" undoes it
+#
+# The network is CDC-NCM, which macOS, Linux and Windows take without a driver,
+# when usb_f_ncm.ko loads: it is built for the 18.21.10 kernel. On stock's own
+# 17.5.16 kernel it is RNDIS, which that kernel has built in and macOS does not
+# take.
+#
+# Bridge mode (fpvos-usb) borrows the serial port's gadget and adds the radio
+# to it. This script must not take that gadget apart under the bridge, so
+# "serial" and "net" first take the unit back to normal mode.
+#
+# The USB ids are not stock's (1d76:0101): the PC tool would try to update it.
+mark=/usrdata/fpv/air/usb_net
+want=$1
+case $want in
+""|serial-only) ;;
+default)
+	[ -e /run/usrdata.mounted ] || { echo "usb: the app volume is not mounted"; exit 1; }
+	case $2 in
+	net) touch $mark ;;
+	serial) rm -f $mark ;;
+	*) echo "usage: usb-up default net|serial"; exit 2 ;;
+	esac
+	sync
+	echo "usb: $2 from the next boot"
+	exit 0 ;;
+serial|net)
+	# The shell this was typed in goes away with the gadget.
+	trap '' HUP
+	echo "usb: $want in a moment; this connection ends"
+	exec < /dev/null >> /run/usb-up.log 2>&1
+	sleep 1
+	if [ "$(fpvos-usb mode 2>/dev/null)" = bridge ]; then
+		# its own way back: the bridge off the bus, the unit's radio firmware
+		# and kestrel-air again; a reboot when that fails
+		echo "usb: bridge mode: back to normal mode first"
+		fpvos-usb mode normal
+		i=0
+		while [ "$(fpvos-usb mode 2>/dev/null)" = bridge ]; do
+			[ $i -lt 60 ] || { echo "usb: still in bridge mode after a minute: nothing changed"; exit 1; }
+			i=$((i + 1))
+			sleep 1
+		done
+	fi
+	[ ! -s /run/usb-up.pid ] || kill "$(cat /run/usb-up.pid)" 2>/dev/null ;;
+*) echo "usage: usb-up [serial|net|default net|default serial]"; exit 2 ;;
+esac
+echo $$ > /run/usb-up.pid
+G=/sys/kernel/config/usb_gadget/fpvos
+kernel=5.10.221     # what usb_f_ncm.ko is built for
+
+mount -t configfs none /sys/kernel/config
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+	[ -n "$udc" ] && break
+	sleep 1
+done
+[ -n "$udc" ] || { echo "usb: no controller in /sys/class/udc"; exit 1; }
+
+gadget() { # the function: ncm, rndis or acm (the serial port)
+	mkdir -p $G && cd $G || return 1
+	echo 0x0200 > bcdUSB
+	echo 0xef > bDeviceClass
+	echo 0x02 > bDeviceSubClass
+	echo 0x01 > bDeviceProtocol
+	echo 0x1d6b > idVendor
+	echo 0x0104 > idProduct
+	echo 0x0100 > bcdDevice
+	mkdir -p strings/0x409 configs/c.1/strings/0x409
+	echo Caddx > strings/0x409/manufacturer
+	echo "Ascent GT Pro Air Unit - fpvOS$([ ! -e /run/update-mode ] || echo ' [update]')" > strings/0x409/product
+	echo fpvos-gtpro > strings/0x409/serialnumber
+	echo 0xc0 > configs/c.1/bmAttributes
+	echo 1 > configs/c.1/MaxPower
+	echo "$1" > configs/c.1/strings/0x409/configuration
+	if [ "$1" = acm ]; then
+		mkdir functions/acm.gs0 && ln -s functions/acm.gs0 configs/c.1/ || return 1
+	else
+		mkdir functions/$1.usb0 || return 1
+		echo 1 > os_desc/use
+		echo 0xcd > os_desc/b_vendor_code
+		echo MSFT100 > os_desc/qw_sign
+		echo 00:23:11:06:90:14 > functions/$1.usb0/dev_addr
+		echo 02:23:11:06:90:15 > functions/$1.usb0/host_addr
+		case $1 in
+		ncm) [ -d functions/ncm.usb0/os_desc/interface.ncm ] &&
+			echo WINNCM > functions/ncm.usb0/os_desc/interface.ncm/compatible_id ;;
+		rndis) echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
+			echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id ;;
+		esac
+		ln -s functions/$1.usb0 configs/c.1/ || return 1
+		ln -s configs/c.1 os_desc/ || return 1
+	fi
+	# One write: a newline on its own would unbind the gadget again.
+	echo "$udc" > UDC && [ -n "$(cat UDC)" ]
+}
+
+ungadget() {
+	cd /
+	[ -d $G ] || return 0
+	# The kernel does not remove a serial port that is open: rmdir would wait for
+	# ever. The mark keeps usb-shell from opening it again meanwhile.
+	touch /run/usb-up.busy
+	for p in /proc/[0-9]*; do
+		case $(ls -l $p/fd 2>/dev/null) in *"/dev/ttyGS0"*) kill -9 ${p#/proc/} ;; esac
+	done
+	[ -z "$(cat $G/UDC)" ] || echo > $G/UDC
+	rm -f $G/os_desc/c.1 $G/configs/c.1/*.*
+	for d in $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/*.* $G/strings/0x409 $G; do
+		[ ! -d "$d" ] || rmdir "$d"
+	done
+	rm -f /run/usb-up.busy
+}
+
+serial() {
+	ungadget
+	gadget acm || { echo "usb: no gadget binds to $udc"; exit 1; }
+	echo "usb: serial port on $udc${1:+ ($1)}"
+}
+
+if [ "$want" != net ]; then
+	# At the start, not before app-volume has looked for an update: the port of a
+	# system about to go into RAM would be taken for the update system's. Never
+	# for long: USB does not depend on the app volume.
+	for i in 1 2 3 4 5; do
+		[ -z "$want" ] && [ ! -e /run/no-update ] && [ ! -e /run/app-volume.done ] || break
+		sleep 1
+	done
+	serial
+	[ -z "$want" ] || exit 0
+	# The app volume says whether the network is the default. Without it, no.
+	i=0
+	while [ ! -e /run/app-volume.done ]; do
+		[ $i -lt 90 ] || exit 0
+		i=$((i + 1))
+		sleep 1
+	done
+	[ -e /run/usrdata.mounted ] && [ -e $mark ] || exit 0
+fi
+
+ungadget
+if [ "$(uname -r)" = $kernel ] && modprobe usb_f_ncm && gadget ncm; then
+	net=ncm
+else
+	ungadget
+	gadget rndis || { serial "no network function binds"; exit 0; }
+	net=rndis
+fi
+echo "usb: $net network on $udc"
+cd /
+
+ifconfig lo up
+ifconfig usb0 192.168.2.1 netmask 255.255.255.0 up || { serial "no usb0"; exit 0; }
+cat > /run/udhcpd.conf <<CONF
+interface usb0
+start 192.168.2.200
+end 192.168.2.209
+max_leases 10
+lease_file /run/udhcpd.leases
+pidfile /run/udhcpd.pid
+option subnet 255.255.255.0
+option lease 86400
+CONF
+touch /run/udhcpd.leases
+[ ! -s /run/udhcpd.pid ] || kill "$(cat /run/udhcpd.pid)" 2>/dev/null
+udhcpd /run/udhcpd.conf
+
+ssh_up() {
+	[ ! -s /run/dropbear.pid ] || kill -0 "$(cat /run/dropbear.pid)" 2>/dev/null || rm -f /run/dropbear.pid
+	[ ! -s /run/dropbear.pid ] || return 0
+	# The host key stays the same between boots when the app volume can keep it,
+	# but SSH never waits long for that.
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		[ ! -e /run/app-volume.done ] || break
+		sleep 1
+	done
+	key=/run/dropbear_ed25519_host_key
+	if [ -e /run/usrdata.mounted ]; then
+		mkdir -p /usrdata/ssh && chmod 0700 /usrdata/ssh && key=/usrdata/ssh/dropbear_ed25519_host_key
+	fi
+	[ -s $key ] || { rm -f $key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
+	[ -s $key ] || { key=/run/dropbear_ed25519_host_key; dropbearkey -t ed25519 -f $key > /dev/null 2>&1; }
+	dropbear -r $key -P /run/dropbear.pid && echo "usb: ssh on 192.168.2.1 (root)"
+}
+ssh_up
+
+# A computer that uses the network sends something at once (DHCP, IPv6). One
+# that took the unit (state: configured) and stays silent has no use for it. On
+# a charger, or with no cable, the state never gets there: nothing changes.
+silent=0
+while [ $silent -lt 20 ]; do
+	sleep 2
+	[ "$(cat /sys/class/net/usb0/statistics/rx_packets 2>/dev/null || echo 0)" = 0 ] ||
+		{ echo "usb: a computer is using the network"; exit 0; }
+	if [ "$(cat /sys/class/udc/$udc/state)" = configured ]; then silent=$((silent + 1)); else silent=0; fi
+done
+serial "no computer used the network"

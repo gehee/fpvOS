@@ -1,0 +1,254 @@
+#!/bin/sh
+# The radio and camera side of the Ascent GT Pro, apart from everything that
+# makes the unit reachable.
+#
+#   gtpro-app start     what every boot does (app-volume): the MPP modules, the radio
+#                       board's reset and firmware, kestrel-air. Log: /tmp/air.log
+#                       Bridge mode instead of kestrel-air while fpvos-usb has it
+#                       saved (the radio is the USB host's; fpvos-usb's heat guard)
+#   gtpro-app air       kestrel-air alone, on the radio as it is: fpvos-usb's way
+#                       back from bridge mode
+#   gtpro-app modules   only the MPP modules (for the camera's I2C and MIPI)
+#   gtpro-app camera-test   5 s of video to /tmp/camera.h265, the radio left off
+#   gtpro-app update FILE   put a new kestrel-air, arlink.ko or library in place of
+#                       the one of that name; the old one stays as NAME.old
+#   gtpro-app revert NAME   back to NAME.old
+#   gtpro-app disable   not at boot any more  gtpro-app enable    at boot again
+#
+# The radio transmits once it is started, so at every power-up with a battery:
+# fit the antennas and give the unit air first.
+#
+# The hardware steps and their order are stock's fpv_run_cx4861.sh. Left out:
+# the PC tool's updater, everything that writes to factory, and its endless wait
+# for a cooler chip (here it gives up).
+air=/usrdata/fpv/air
+fpv=/usrdata/fpv
+kernel=5.10.221     # what the MPP modules and arlink.ko are built for
+board_type=4861     # stock forces it on this unit (flag_force_run_cx4861)
+say() { echo "gtpro-app: $*"; }
+
+gpio() { # number, "in" or the value to drive
+	[ -d /sys/class/gpio/gpio$1 ] || echo $1 > /sys/class/gpio/export
+	if [ "$2" = in ]; then
+		echo in > /sys/class/gpio/gpio$1/direction
+		cat /sys/class/gpio/gpio$1/value
+	else
+		echo out > /sys/class/gpio/gpio$1/direction
+		echo $2 > /sys/class/gpio/gpio$1/value
+	fi
+}
+
+preflight() {
+	[ -e /run/usrdata.mounted ] || { say "the app volume is not mounted"; return 1; }
+	[ "$(uname -r)" = $kernel ] ||
+		{ say "Linux $(uname -r) is running; the modules are for $kernel: this bank needs the image's own kernel"; return 1; }
+}
+
+cool() { # stock's check: the sensor's raw reading under 1050
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+		raw=$(( $(devmem 0x1102a008) & 0x3ff ))
+		[ $raw -lt 1050 ] && { say "temperature reading $raw"; return 0; }
+		sleep 2
+	done
+	say "still over temperature after a minute (reading $raw)"
+	return 1
+}
+
+modules() {
+	grep -q '^ot_venc ' /proc/modules && return 0
+	echo 4096 > /proc/sys/vm/min_free_kbytes
+	# Pin functions stock sets here; sys_config.ko sets the rest.
+	devmem 0x10260028 32 0x1130     # SD0 detect
+	devmem 0x11130050 32 0x1105     # SPI0
+	devmem 0x11130054 32 0x1105
+	devmem 0x11130048 32 0x1106
+	devmem 0x11130044 32 0x1202
+	devmem 0x11130030 32 0x1205     # UART1
+	devmem 0x11130034 32 0x1205
+	devmem 0x11130000 32 0x1004     # LSADC channel 1
+	( cd $fpv/ko_cv610_20s/load3516cv610 && ./fpv_load3516cv610_20s_debug -i )
+	grep -q '^ot_venc ' /proc/modules || { say "the MPP modules did not load"; return 1; }
+	say "MPP modules loaded"
+}
+
+supply() { # stock cuts the radio off at 6 V; ours does not start it there
+	mv=$(cd $air && KA_BOARD_TYPE=$board_type LD_LIBRARY_PATH=$air/lib ./kestrel-air --supply-mv | sed -n 's/^supply_mv=//p')
+	say "supply ${mv:-?} mV"
+	[ "${mv:-0}" -gt 6000 ] && return 0
+	say "no battery (11.1 V or more): radio not started, the camera alone"
+	return 1
+}
+
+# Open8030 (package open8030) with stock's configuration of this radio board, as
+# on the Lite, but starting at no more than the power limit: stock's own starts
+# at 15 dBm. Remove $air/open8030/always for stock's radio firmware.
+open8030_files() {
+	[ -s $air/open8030/open8030.img ] && mkdir -p /tmp/o8030 &&
+		cp $air/open8030/open8030.img /tmp/o8030/ || return 1
+	init=$(sed -n 's/^.*"pwr_init": *\([0-9][0-9]*\).*$/\1/p' $fpv/boot_ar8030/$cfg)
+	case $init in ""|*[!0-9]*) return 1 ;; esac     # exactly one, a number
+	[ $init -le 11 ] || init=11     # 25 mW until kestrel-air sets the level
+	[ $init -le $max ] || init=$max
+	sed 's/\("pwr_init": *\)[0-9][0-9]*/\1'$init'/' $fpv/boot_ar8030/$cfg > /tmp/o8030/$cfg &&
+		[ -s /tmp/o8030/$cfg ]
+}
+
+radio() {
+	gpio 62 1                       # the radio board's 3.3 V
+	gpio 59 1; usleep 500000        # AR8030 reset
+	gpio 59 0; usleep 500000
+	gpio 59 1
+	id0=$(gpio 61 in) id1=$(gpio 60 in)
+	case $id0$id1 in
+	01) rf=32 fw=bb_demo_sky_cx420_5500.img cfg=bb_config_sky_cx420_5500.json ;;
+	10) rf=48 fw=bb_demo_sky_cx420_6500.img cfg=bb_config_sky_cx420_6500.json ;;
+	11) rf=64 fw= cfg= ;;           # CX420-RF-6000: no stock image carries its files
+	*)  rf=16 fw=bb_demo_sky_3v3.img cfg=bb_config_sky.json ;;
+	esac
+	say "radio board $rf (gpio61=$id0 gpio60=$id1) $fw $cfg"
+	[ -n "$fw" ] && [ -s $fpv/boot_ar8030/$fw ] && [ -s $fpv/boot_ar8030/$cfg ] ||
+		{ say "no radio firmware for this board: radio not started"; return 1; }
+	from=$fpv/boot_ar8030
+	if [ $rf = 16 ] && [ -e $air/open8030/always ]; then
+		if open8030_files; then from=/tmp/o8030 fw=open8030.img
+			say "Open8030 radio firmware $(cat $air/open8030/version)"
+		else say "Open8030 not usable, stock's radio firmware instead"; fi
+	fi
+	sleep 2
+	echo 2 > /proc/irq/49/smp_affinity
+	echo 2 > /proc/irq/35/smp_affinity
+	echo -n $from > /sys/module/firmware_class/parameters/path
+	insmod $air/arlink.ko fw_name=$fw cfg_name=$cfg || return 1
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		[ -e /dev/arlink0 ] && { say "/dev/arlink0 after $i s"; radio_note; return 0; }
+		sleep 1
+	done
+	say "no /dev/arlink0 after 15 s"
+	return 1
+}
+
+# What the radio was loaded with, for fpvos-usb: bridge mode starts only from a
+# radio that started at this boot, and its way back loads these again.
+radio_note() {
+	printf 'radio_dir=%s\nradio_fw=%s\nradio_cfg=%s\n' $from $fw $cfg > /tmp/air-radio.new &&
+		mv /tmp/air-radio.new /tmp/air-radio
+}
+
+camera_test() { # runs on USB power: nothing here touches the radio board
+	[ ! -e /run/gtpro-app.started ] ||
+		{ say "already started since this boot: restart the unit, then test"; return 1; }
+	mkdir /run/gtpro-app.test 2>/dev/null || { say "a camera test is running"; return 1; }
+	trap 'rmdir /run/gtpro-app.test' EXIT
+	trap 'exit 1' INT TERM HUP
+	preflight && cool && modules > /tmp/camera-test.log 2>&1 ||
+		{ say "failed, see /tmp/camera-test.log"; return 1; }
+	say "recording, about 10 s"
+	( cd $air && KA_BOARD_TYPE=$board_type KA_CAMTEST=/tmp/camera.h265 LD_LIBRARY_PATH=$air/lib \
+		./kestrel-air < /dev/null >> /tmp/camera-test.log 2>&1 )
+	r=$?
+	grep '^camera test:' /tmp/camera-test.log
+	[ $r = 0 ] && return 0
+	say "failed ($r), see /tmp/camera-test.log"
+	return 1
+}
+
+installed() { # where the app volume has a file of this name
+	case $1 in ""|.*|*/*|*.old|*.new) return 1 ;; esac
+	for d in $air $air/lib $air/usb; do
+		[ ! -f $d/$1 ] || { echo $d/$1; return 0; }
+	done
+	return 1
+}
+
+# The new file is written beside the old one and checked before the names change:
+# a full volume or a pulled cable leaves the old one working. A program that runs
+# keeps its old file until it is started again.
+update() {
+	[ -e /run/usrdata.mounted ] || { say "the app volume is not mounted"; return 1; }
+	[ -s "$1" ] || { say "no file $1"; return 1; }
+	to=$(installed "$(basename "$1")") ||
+		{ say "nothing named $(basename "$1") in $air: only files already there are updated"; return 1; }
+	# ELF, 32 bit, little endian, ARM: not a Mac's or a PC's build
+	if [ "$(head -c 4 $to | hexdump -e '4/1 "%02x"')" = 7f454c46 ]; then
+		id=$(head -c 20 "$1" | hexdump -e '20/1 "%02x"')
+		case $id in 7f454c460101*2800) ;; *) say "$1 is not a program for this unit"; return 1 ;; esac
+	fi
+	mode=0644; [ ! -x $to ] || mode=0755
+	cp "$1" $to.new && chmod $mode $to.new && sync && cmp -s "$1" $to.new ||
+		{ rm -f $to.new; say "could not write $to.new: nothing changed"; return 1; }
+	rm -f $to.old
+	ln $to $to.old && mv $to.new $to && sync || { say "could not replace $to"; return 1; }
+	say "$to updated, the old one is $to.old. In use from the next start (reboot)"
+}
+
+revert() {
+	to=$(installed "$1") && [ -s $to.old ] || { say "no old version of $1"; return 1; }
+	mv $to.old $to && sync && say "$to is the old one again, from the next start (reboot)"
+}
+
+# The TX Power chosen on the receiver, 25 mW until one is, up to stock's top
+# for this unit: 33 (4 W). A number in $air/max_dbm holds it lower (11 is
+# 25 mW, 20 200 mW, 24 500 mW, 27 1 W, 30 2.5 W); one that cannot be read, 11.
+power_limit() {
+	max=33
+	if [ -e $air/max_dbm ]; then
+		max=$(cat $air/max_dbm)
+		case $max in [1-9]|[1-9][0-9]) ;; *) max=11 ;; esac
+		[ $max -le 33 ] || max=33
+		[ $max -ge 9 ] || max=9         # the radio has no lower level
+	fi
+}
+
+# Never a reboot from here, unlike the Lite's runner: the unit stays up, with
+# its shell, however kestrel-air ends (bridge mode ends it with SIGTERM).
+air() {
+	say "kestrel-air $(cat $air/kestrel-air.version)"
+	cd $air
+	# --imu: no IMU on this camera, so the flight controller's, polled over MSP
+	# for the goggle's Dynamic HUD and Trick Score.
+	KA_BOARD_TYPE=$board_type KA_MAX_DBM=$max LD_LIBRARY_PATH=$air/lib ./kestrel-air --imu
+	say "kestrel-air exited, status $?"
+}
+
+start() {
+	preflight && cool && modules || return 1
+	gpio 0 in > /dev/null           # the link button, then the LEDs: red, green
+	gpio 63 1; gpio 8 1
+	power_limit
+	# Without a radio kestrel-air still runs the camera.
+	if supply; then radio || return 1; fi
+	# Bridge mode, kept by fpvOS_usb until switched back to normal: the radio is
+	# the USB host's, so no kestrel-air, and fpvos-usb's heat guard instead of
+	# kestrel-air's heat protection. It says why when it does not start (no
+	# radio without a battery, too hot): then the unit starts as ever, and the
+	# mode stays saved for the next boot.
+	if [ "$(fpvos-usb saved 2>/dev/null)" = bridge ]; then
+		if fpvos-usb mode bridge; then
+			say "bridge mode (saved): the AR8030 is on USB, no kestrel-air"
+			return 0
+		fi
+		say "bridge mode is saved and did not start: normal mode"
+	fi
+	air
+}
+
+case $1 in
+start)
+	[ ! -e /run/gtpro-app.started ] || { say "already started since this boot"; exit 1; }
+	[ ! -e /run/gtpro-app.test ] || { say "a camera test is running"; exit 1; }
+	touch /run/gtpro-app.started
+	( start ) < /dev/null >> /tmp/air.log 2>&1 &
+	say "started, log in /tmp/air.log" ;;
+air)
+	[ -e /run/gtpro-app.started ] || { say "not started since this boot: gtpro-app start"; exit 1; }
+	! pidof kestrel-air > /dev/null || { say "kestrel-air is running"; exit 1; }
+	( power_limit; air ) < /dev/null >> /tmp/air.log 2>&1 &
+	say "kestrel-air started, log in /tmp/air.log" ;;
+camera-test) camera_test ;;
+update)  update "$2" ;;
+revert)  revert "$2" ;;
+modules) preflight && cool && modules ;;
+enable)  rm -f $air/manual $air/starting && sync && say "starts at boot" ;;
+disable) touch $air/manual && rm -f $air/starting && sync && say "does not start at boot" ;;
+*) sed -n '2,/^$/s/^# \{0,1\}//p' "$0" | head -n 19; exit 2 ;;
+esac

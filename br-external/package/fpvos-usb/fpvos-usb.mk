@@ -9,7 +9,7 @@
 # FPVOS_USB_OVERRIDE_SRCDIR=/path/to/fpvOS_usb builds a local checkout instead.
 FPVOS_USB_SITE ?= https://github.com/gehee/fpvOS_usb.git
 FPVOS_USB_SITE_METHOD = git
-FPVOS_USB_VERSION ?= 4474fdfd1b880c385be95e6d4bc385b74d0e0991
+FPVOS_USB_VERSION ?= 5db861e82f96be254935d5a8afdb59c56acf2169
 FPVOS_USB_LICENSE = GPL-2.0-or-later
 FPVOS_USB_LICENSE_FILES = LICENSE
 FPVOS_USB_BOARD = $(call qstrip,$(BR2_PACKAGE_FPVOS_USB_BOARD))
@@ -30,7 +30,7 @@ define FPVOS_USB_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0644 $(@D)/boards/$$board/fpvos-usb.conf \
 			$(FPVOS_USB_APP)/$$board.conf || exit 1; \
 	done
-	for hook in radio-stop chip-load radio-start; do \
+	for hook in radio-stop chip-load radio-start temperature; do \
 		$(INSTALL) -D -m 0755 $(@D)/boards/ascent-lite/$$hook \
 			$(FPVOS_USB_APP)/$$hook || exit 1; \
 	done
@@ -41,7 +41,7 @@ define FPVOS_USB_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/fpvos-usb $(TARGET_DIR)/usr/sbin/fpvos-usb
 	$(INSTALL) -D -m 0644 $(@D)/boards/$(FPVOS_USB_BOARD)/fpvos-usb.conf \
 		$(TARGET_DIR)/etc/default/fpvos-usb
-	for hook in radio-stop chip-load radio-start; do \
+	for hook in radio-stop chip-load radio-start temperature; do \
 		$(INSTALL) -D -m 0755 $(@D)/boards/$(FPVOS_USB_BOARD)/$$hook \
 			$(TARGET_DIR)/usr/libexec/fpvos-usb/$$hook || exit 1; \
 	done

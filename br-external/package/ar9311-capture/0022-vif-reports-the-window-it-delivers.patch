@@ -1,0 +1,57 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-vif: the window the chain runs at, and a stride that fits the line
+
+Two fixes from the Draco Air bench with the OS04J10.
+
+ar_vif_get_input_format reported the sensor's active format - the readout's
+full 2560x1440 - while the front end delivers the src_width/src_height
+window, 1920x1080 in the verified configuration. The frame the ISP and the
+CVISP configure came from that report, so at the 1080p window the CVISP
+sized its ring for the readout: the replay filled the top-left of it, output
+3 scaled the whole ring, and the picture arrived with stale margins. Report
+the window instead, the same overlay ar_vif_sync_format puts on vif->format,
+and the chain configures the frame it receives: at 1080p the ring is full,
+the scales stay off, and the picture is whole. At a full-sensor window the
+report is the readout's own and nothing changes.
+
+The view stride counted in 64-byte units with truncating division: a line
+the units do not divide exactly programmed a stride short by the remainder,
+every line began inside the last, and the view never completed a frame.
+Round up. The widths the configuration uses divide exactly, so this changes
+nothing for them; it makes the register true for any of them.
+
+Upstream: not submitted
+
+diff --git a/overlay/drivers/media/artosyn/ar-vif.c b/overlay/drivers/media/artosyn/ar-vif.c
+--- a/overlay/drivers/media/artosyn/ar-vif.c
++++ b/overlay/drivers/media/artosyn/ar-vif.c
+@@ -684,7 +684,10 @@
+ 	u32 padding = datatype == MIPI_CSI2_DT_RAW10 ? 0 : 4;
+ 	u32 width = vif->format.width;
+ 	u32 height = vif->format.height;
+-	u32 units = vif->format.bytesperline / AR_VIF_STRIDE_UNIT;
++	// Round up: a line the 64-byte units do not divide exactly (2568 px at
++	// two bytes, 5136 B) truncates to a stride 16 B short, and every line
++	// then begins inside the last and the view never completes a frame.
++	u32 units = DIV_ROUND_UP(vif->format.bytesperline, AR_VIF_STRIDE_UNIT);
+ 	u32 groups = DIV_ROUND_UP(width, AR_VIF_PIXELS_PER_GROUP);
+ 	u32 stride;
+ 	u32 view_control;
+@@ -1294,8 +1297,15 @@
+  if (!vif || !vif->source) return -ENODEV;
+  source.pad = vif->source_pad;
+  ret = v4l2_subdev_call_state_active(vif->source, pad, get_fmt, &source);
+- if (!ret) *fmt = source.format;
+- return ret;
++	if (!ret) {
++		*fmt = source.format;
++		/* The window the front end delivers, not the readout's: the same
++		 * overlay ar_vif_sync_format puts on vif->format, so the chain
++		 * downstream configures the frame it receives. */
++		fmt->width = src_width ? src_width : fmt->width;
++		fmt->height = src_height ? src_height : fmt->height;
++	}
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(ar_vif_get_input_format);
+ 

@@ -3,5 +3,5 @@
 # board, sha256, kestrel-gnd (KESTREL_PIN), ar_libre (AR_LIBRE_VERSION).
 # kestrel-native refuses any other file, and a line whose pins are not the
 # tree's. After moving either pin, rebuild both and put their sums here.
-ascent    4b2e2948454744a200ee86fdb5170be7bc412a77cb2bb7335de8a8057f177843  c168183719002ca0add9a232e999ba0ae0a175e8  ff83411184dfbcbe6fae0231c9f13361fe4e97c2
-p1goggle  87b5ab228e699781b52a2e803a477cede209c998461aebac91808893b3a70943  c168183719002ca0add9a232e999ba0ae0a175e8  ff83411184dfbcbe6fae0231c9f13361fe4e97c2
+ascent    cd1abade7071e44a993c7239c0daa843fefcab4bae98594b43db079ee4978a15  9b91b6d1a4765f3cc7a1df269665cac6571f286c  c1606a7791bd22491ba9c033655da28636c83c12
+p1goggle  ca19bc539826afa63985b7d6dd24ca3c5ca57723a4ada5c6fd58f24468e2a73a  9b91b6d1a4765f3cc7a1df269665cac6571f286c  c1606a7791bd22491ba9c033655da28636c83c12

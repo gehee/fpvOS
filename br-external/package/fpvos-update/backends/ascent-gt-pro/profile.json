@@ -1,0 +1,25 @@
+{
+  "board_id": 1347700545,
+  "hardware": "ASCENT_GT_PRO",
+  "usb_identity": [
+    "1d6b",
+    "0104",
+    "fpvos-gtpro"
+  ],
+  "names": [
+    "Ascent_G_Sky.img"
+  ],
+  "limits": [
+    50331648
+  ],
+  "counts": [
+    1,
+    0
+  ],
+  "bundle_limits": [
+    50331648,
+    512
+  ],
+  "restore_sources": [],
+  "bootstrap_resources": {}
+}

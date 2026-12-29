@@ -1,0 +1,104 @@
+#!/bin/sh
+# The unit's settings, carried over a flash: stock's updater erases the whole
+# app volume, and nothing else on the flash is fpvOS's to write. So the flashing
+# tool reads them before the switch to stock and gives them back afterwards
+# (gtpro-serial's commands 209 and 210).
+#
+#   gtpro-settings save           prints them
+#   gtpro-settings restore FILE   checks them and keeps them for the next boot;
+#                                 says why not on its first line otherwise
+#   gtpro-settings apply          the next boot (app-volume), before the apps
+#
+# What is carried: the paired receiver, the camera's settings, SSH's
+# authorized_keys (public keys alone), whether the apps start at boot, and the
+# power limit, air/max_dbm, where one is set. Only a unit that has no settings of
+# its own takes them, and only its own (the chip's ID).
+u=/usrdata
+new=$u/settings.new
+
+unit_id() { # the chip's ID, as the vendor's sys_hal_get_unique_id reads it
+	id=$(for a in 00 04 08 0c 10 14; do devmem 0x110212$a || exit; done)
+	[ "$(echo "$id" | sort -u | wc -l)" -gt 1 ] || return 1    # all the same: not an ID
+	echo "$id" | sha256sum | cut -c1-16
+}
+
+fresh() { [ ! -e $u/settings.kept ] && [ ! -e $u/factory/user_cfg.json ]; }
+
+allowed() {
+	case $1 in
+	ssh/authorized_keys) return 0 ;;
+	factory/*.json) case ${1#factory/} in .*|*[!A-Za-z0-9._-]*) return 1 ;; esac; return 0 ;;
+	esac
+	return 1
+}
+
+save() {
+	[ -e /run/usrdata.mounted ] || { echo "the app volume is not mounted"; return 1; }
+	id=$(unit_id) || { echo "no chip ID"; return 1; }
+	echo "gtpro-settings 1"
+	echo "unit $id"
+	if fresh; then echo "fresh yes"; else echo "fresh no"; fi
+	if [ -e $u/fpv/air/manual ]; then echo "autostart off"; else echo "autostart on"; fi
+	# as gtpro-app reads it: one that is no number is 11 (25 mW)
+	if [ -e $u/fpv/air/max_dbm ]; then
+		max=$(cat $u/fpv/air/max_dbm)
+		case $max in [1-9]|[1-9][0-9]) ;; *) max=11 ;; esac
+		echo "maxdbm $max"
+	fi
+	cd $u && for f in factory/*.json ssh/authorized_keys; do
+		[ -s $f ] && allowed $f && echo "file $f $(base64 $f | tr -d '\n')"
+	done
+	echo end
+}
+
+restore() {
+	no() { rm -rf $new.part; echo "$*"; exit 1; }
+	[ -e /run/usrdata.mounted ] || no "the app volume is not mounted"
+	[ "$(sed -n 1p "$1")" = "gtpro-settings 1" ] && [ "$(sed -n '$p' "$1")" = end ] || no "not a whole settings file"
+	[ "$(sed -n 's/^unit //p' "$1")" = "$(unit_id)" ] || no "these are another unit's settings"
+	fresh || no "the unit has settings of its own"
+	rm -rf $new.part && mkdir -p $new.part/factory $new.part/ssh || no "could not write"
+	while read -r what name data rest; do
+		case $what in
+		gtpro-settings|unit|fresh|end) ;;
+		autostart) case $name in on) ;; off) : > $new.part/manual ;; *) no "autostart $name" ;; esac ;;
+		maxdbm)
+			case $name in [1-9]|[1-9][0-9]) echo $name > $new.part/max_dbm ;; *) no "maxdbm $name" ;; esac ;;
+		file)
+			allowed "$name" && [ -n "$data" ] && [ -z "$rest" ] || no "not a setting: $name"
+			echo "$data" | base64 -d > $new.part/$name 2>/dev/null && [ -s $new.part/$name ] &&
+				[ "$(base64 $new.part/$name | tr -d '\n')" = "$data" ] || no "$name did not arrive whole" ;;
+		*) no "not a setting: $what" ;;
+		esac
+	done < "$1"
+	sync
+	rm -rf $new && mv $new.part $new && sync || no "could not write"
+	echo OK
+}
+
+# Each file is put in place by a rename, and the lot is tried again at the next
+# boot if this one is cut short.
+apply() {
+	rm -rf $new.part
+	[ -d $new ] || return 0
+	mkdir -p $u/factory $u/ssh && chmod 700 $u/ssh || return 1
+	for f in $new/factory/*.json $new/ssh/authorized_keys; do
+		[ -f $f ] || continue
+		to=$u/${f#$new/}
+		cp $f $to.new && chmod 600 $to.new && sync && mv $to.new $to || return 1
+	done
+	[ ! -e $new/manual ] || : > $u/fpv/air/manual
+	if [ -e $new/max_dbm ]; then
+		cp $new/max_dbm $u/fpv/air/max_dbm.new && sync && mv $u/fpv/air/max_dbm.new $u/fpv/air/max_dbm || return 1
+	fi
+	: > $u/settings.kept
+	sync && rm -rf $new && sync
+	echo "gtpro-settings: the settings from before the flash are back"
+}
+
+case $1 in
+save) save ;;
+restore) restore "$2" ;;
+apply) apply ;;
+*) echo "usage: gtpro-settings save | restore FILE | apply"; exit 2 ;;
+esac

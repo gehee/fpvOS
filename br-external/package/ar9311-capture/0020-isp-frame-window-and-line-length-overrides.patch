@@ -1,0 +1,147 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-isp: frame-window and sensor line-length overrides
+
+de3d's line-delay registers are built on the sensor line length:
+AR_ISP_DE3D_HTS is the NT99235's 2200 and a wider sensor makes the derived
+delay go negative, so de3d waits for lines that never come;
+ar_isp_de3d_hts supplies the real one. frame_w_ovr/frame_h_ovr configure the
+replay for the chain's window instead of the source's - 1920x1080 keeps the
+P1 tables untouched - and INPUT_SIZE and the CFA register are written from
+the overridden values. The vendor also runs three indirect-port transactions
+every frame with constant values; replaying that idempotent set on every
+interrupt keeps the input side exercised whether or not the frame tick
+arrives - only when the window overrides are in play, so a board running
+the P1's tables takes none of them on its interrupt path.
+---
+--- a/overlay/drivers/media/artosyn/ar-isp-main.c
++++ b/overlay/drivers/media/artosyn/ar-isp-main.c
+@@ -163,6 +163,27 @@
+ MODULE_PARM_DESC(setup_entries,
+ 		 "setup-table entries applied on self bring-up (default 1475)");
+ 
++/*
++ * The sensor line length de3d's line-delay registers are built on.
++ * AR_ISP_DE3D_HTS is the NT99235's 2200; a wider sensor needs its own value
++ * or the derived delay goes negative (OS04J10: 2200 - 2568 < 0) and de3d
++ * waits for lines that never come. 0 keeps the NT99235 constant.
++ */
++unsigned int ar_isp_de3d_hts;
++module_param(ar_isp_de3d_hts, uint, 0644);
++MODULE_PARM_DESC(ar_isp_de3d_hts,
++		 "de3d sensor line length in pixels (0: the NT99235's 2200)");
++
++static u32 frame_w_ovr;
++module_param(frame_w_ovr, uint, 0444);
++MODULE_PARM_DESC(frame_w_ovr,
++		 "configure the replay for this width instead of the source's (0: the source's own); 1920 keeps the 1080p tables untouched");
++
++static u32 frame_h_ovr;
++module_param(frame_h_ovr, uint, 0444);
++MODULE_PARM_DESC(frame_h_ovr,
++		 "configure the replay for this height instead of the source's (0: the source's own)");
++
+ static bool use_irq = true;
+ module_param(use_irq, bool, 0444);
+ MODULE_PARM_DESC(use_irq,
+@@ -490,6 +511,25 @@
+  * exists. The clocks are on from probe, so the registers are safe to touch
+  * whenever the line fires.
+  */
++/*
++ * The vendor's per-frame loop runs these three indirect-port transactions
++ * every frame with the same values (docs/camera-isp-recovery.md). The open
++ * stack wrote two of them once at arm time, with different values. Replaying
++ * the vendor's set on every interrupt keeps the input side exercised whether
++ * or not the frame tick arrives; the writes are idempotent.
++ */
++static void ar_isp_frame_indirect(struct ar_isp *isp)
++{
++	if (!frame_w_ovr && !frame_h_ovr)
++		return;
++	writel(0x04001550, isp->base + AR_ISP_INDIRECT_ADDR);
++	writel(0x003a2000, isp->base + AR_ISP_INDIRECT_DATA);
++	writel(0x00000000, isp->base + AR_ISP_INDIRECT_ADDR);
++	writel(0x10000200, isp->base + AR_ISP_INDIRECT_DATA);
++	writel(0x00000000, isp->base + AR_ISP_INDIRECT_ADDR);
++	writel(0x00000100, isp->base + AR_ISP_INDIRECT_DATA);
++}
++
+ static irqreturn_t ar_isp_irq(int irq, void *data)
+ {
+ 	struct ar_isp *isp = data;
+@@ -508,6 +546,8 @@
+ 	isp->irq_seen0 |= s0;
+ 	isp->irq_seen1 |= s1;
+ 
++	ar_isp_frame_indirect(isp);
++
+ 	if (s1 & AR_ISP_INTR_STATS_EVENT) {
+ 		isp->irq_stats_events++;
+ 
+@@ -819,18 +859,18 @@
+ 	if (fmt.width > 2560 || fmt.height > 1448 ||
+ 	    fmt.height % 8)
+ 		return -EINVAL;
+-	isp->frame_w = fmt.width;
+-	isp->frame_h = fmt.height;
+-	if (fmt.width != AR_FRAME_REF_W || fmt.height != AR_FRAME_REF_H)
++	isp->frame_w = frame_w_ovr ? frame_w_ovr : fmt.width;
++	isp->frame_h = frame_h_ovr ? frame_h_ovr : fmt.height;
++	if (isp->frame_w != AR_FRAME_REF_W || isp->frame_h != AR_FRAME_REF_H)
+ 		dev_info(isp->dev, "frame %ux%u: the 1080p replay's geometry rewritten\n",
+-			 fmt.width, fmt.height);
++			 isp->frame_w, isp->frame_h);
+ 	ar_isp_configure_prefix(isp, setup_entries);
+ 	ar_isp_arm_output(isp);
+ 	if (fmt.code == MEDIA_BUS_FMT_SBGGR10_1X10) {
+ 		u32 val = readl(isp->base + AR_ISP_INPUT_SIZE);
+ 		/* P1 RAW10 mode: 2 in bits 27:26, with no padded border. */
+ 		val = (val & 0xf0000000U) | BIT(27) |
+-		      (fmt.height << 13) | fmt.width;
++		      (isp->frame_h << 13) | isp->frame_w;
+ 		writel(val, isp->base + AR_ISP_INPUT_SIZE);
+ 		/* The reference output-arm table clears the P1 BLC enable. */
+ 		val = readl(isp->base + AR_ISP_CONTROL);
+@@ -840,7 +880,7 @@
+ 			val &= ~BIT(2);
+ 		writel(val, isp->base + AR_ISP_CONTROL);
+ 		/* CFA order follows the active sensor, not the reference sensor. */
+-		writel((fmt.width << 15) | (fmt.height << 2) | 2,
++		writel((isp->frame_w << 15) | (isp->frame_h << 2) | 2,
+ 		       isp->base + 0x082c);
+ 		val = readl(isp->base + 0x0858);
+ 		writel((val & ~3U) | 2, isp->base + 0x0858);
+--- a/overlay/drivers/media/artosyn/ar-isp-tables.c
++++ b/overlay/drivers/media/artosyn/ar-isp-tables.c
+@@ -384,7 +384,9 @@
+ 		return;
+ 	}
+ 
+-	ar_isp_de3d_geom_pack(regs, width, height, AR_ISP_DE3D_HTS,
++	u32 hts = ar_isp_de3d_hts ? ar_isp_de3d_hts : AR_ISP_DE3D_HTS;
++
++	ar_isp_de3d_geom_pack(regs, width, height, hts,
+ 			      AR_ISP_DE3D_WORK_MODE);
+ 
+ 	for (unsigned int i = 0; i < AR_ISP_DE3D_GEOM_REGS; i++) {
+@@ -398,7 +400,7 @@
+ 	if (verbose)
+ 		dev_info(isp->dev,
+ 			 "de3d: geometry %ux%u hts %u, %u registers derived\n",
+-			 width, height, AR_ISP_DE3D_HTS,
++			 width, height, hts,
+ 			 AR_ISP_DE3D_GEOM_REGS);
+ }
+ 
+--- a/overlay/drivers/media/artosyn/ar-isp-priv.h
++++ b/overlay/drivers/media/artosyn/ar-isp-priv.h
+@@ -165,6 +165,9 @@
+ 	u32 frame_w, frame_h;
+ };
+ 
++/* de3d's sensor line-length override; 0 keeps AR_ISP_DE3D_HTS. */
++extern unsigned int ar_isp_de3d_hts;
++
+ /*
+  * The replayed registers that hold the frame: every one the provenance audit
+  * classes as frame geometry, and the statistics windows whose library image

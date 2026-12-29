@@ -1,0 +1,39 @@
+#!/bin/sh
+# fpvOS on the Ascent GT Pro, on the bank stock is not on. USB and the
+# shells first, from this read-only root filesystem alone; the app volume and the
+# apps after them. An empty or broken app volume must never hide the unit: that is
+# how a stock bank was lost once (its scripts waited for one that was 0 bytes
+# long, before USB).
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+[ -c /dev/console ] && [ -c /dev/null ] || mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=0755,nosuid,nodev,size=4m tmpfs /run
+mount -t tmpfs -o mode=1777,nosuid,nodev,size=16m tmpfs /tmp
+exec > /dev/console 2>&1
+hostname -F /etc/hostname
+
+echo "fpvOS $(cat /etc/fpvos-version) on Linux $(uname -r)"
+# which bank started, for the updater; U-Boot says it
+case " $(cat /proc/cmdline) " in
+*" fpvbsel=0 "*) touch /run/bootsel0 ;;
+*" fpvbsel=1 "*) touch /run/bootsel1 ;;
+esac
+if [ -e /etc/ram-root ]; then
+	# The update system (ram-root): nothing of the flash is in use from here on.
+	touch /run/update-mode /run/app-volume.done
+	mount -o remount,size=64m /tmp
+	mkdir -p /tmp/pc
+	i=0
+	while [ $i -lt 10 ] && ! umount $(sed -n 's,^[^ ]* \(/old[^ ]*\) .*,\1,p' /proc/mounts | sort -r); do i=$((i + 1)); sleep 1; done
+	ubidetach -d 0 /dev/ubi_ctrl || echo "update: the root filesystem is still attached"
+	flash-guard update
+	usb-up serial-only < /dev/null > /run/usb-up.log 2>&1 &
+	exit 0
+fi
+flash-guard
+usb-up < /dev/null > /run/usb-up.log 2>&1 &
+app-volume < /dev/null > /run/app-volume.log 2>&1 &

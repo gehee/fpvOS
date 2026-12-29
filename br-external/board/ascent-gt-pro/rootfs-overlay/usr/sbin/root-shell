@@ -1,0 +1,5 @@
+#!/bin/sh
+# The shell on the USB serial port and the UART: root, no login.
+export HOME=/root USER=root TERM=vt100
+cd /tmp
+exec /bin/sh -l

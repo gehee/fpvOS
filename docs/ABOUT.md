@@ -57,7 +57,7 @@ commit:
 | [`gehee/kestrel-gnd`](https://github.com/gehee/kestrel-gnd) | **kestrel**, the goggle application: video, HUD, menus, DVR |
 | [`gehee/kestrel-air`](https://github.com/gehee/kestrel-air) | the air unit application: camera, encoder, link |
 | [`gehee/ar_libre`](https://github.com/gehee/ar_libre) | the AR8030 host stack on both ends: `arlink.ko` and the client library |
-| [`gehee/fpvOS_flasher`](https://github.com/gehee/fpvOS_flasher) | the air unit flasher in the browser |
+| [`gehee/fpvOS_companion`](https://github.com/gehee/fpvOS_companion) | the fpvOS Companion: flasher, configuration, gallery and diagnostics, in the browser |
 
 | Path | What |
 |---|---|

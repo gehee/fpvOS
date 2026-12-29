@@ -5,5 +5,7 @@ config BR2_PACKAGE_ANALOGASCENTION_RADIO
 	  Open8030 at the commit AnalogAscention's firmware/build.sh
 	  pins, one with each of its firmware/open8030-analog.patch
 	  (the CPU path), -dmadiv.patch (the DMA stream with antenna
-	  diversity, its default) and -dmawide.patch. Selected by
+	  diversity, its default), -dmawide.patch and -dmafuse.patch
+	  (the two-antenna pair stream, for kestrel-gnd's experimental
+	  RADIO > Antennas FUSION). Selected by
 	  BR2_PACKAGE_ANALOGASCENTION.

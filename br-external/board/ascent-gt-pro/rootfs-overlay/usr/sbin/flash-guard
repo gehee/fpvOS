@@ -1,0 +1,22 @@
+#!/bin/sh
+# Takes away the writable device nodes of the partitions fpvOS must never write
+# here: the ones both banks share, and the other bank, stock's. The read-only
+# nodes (/dev/mtdNro) stay, for backups. By name, never by number.
+#
+#   flash-guard update   in the update system: both banks' nodes there again, as
+#                        the updater alone decides which it writes (never one
+#                        that holds stock)
+node() { sed -n "s/^mtd\([0-9]*\): .* \"$1\"\$/\1/p" /proc/mtd; }
+other=1
+[ -e /run/bootsel0 ] || other=0
+if [ "$1" = update ]; then
+	for part in kernel$other rootfs$other usrdata$other; do
+		n=$(node $part)
+		[ -z "$n" ] || [ -e /dev/mtd$n ] || mknod /dev/mtd$n c $(tr : ' ' < /sys/class/mtd/mtd$n/dev)
+	done
+	other=
+fi
+for part in boot env factory ${other:+kernel$other rootfs$other usrdata$other}; do
+	n=$(node $part)
+	[ -n "$n" ] && rm -f /dev/mtd$n /dev/mtdblock$n
+done

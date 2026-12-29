@@ -17,7 +17,7 @@ before the buffers go. Any other size is the frame, as before.
 diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/artosyn/ar-cvisp.c
 --- a/overlay/drivers/media/artosyn/ar-cvisp.c
 +++ b/overlay/drivers/media/artosyn/ar-cvisp.c
-@@ -93,6 +93,58 @@
+@@ -93,6 +93,65 @@
  #define AR_CVISP_PLANE_V		0x8194
  
  /*
@@ -64,12 +64,19 @@ diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/ar
 +#define AR_S3_ENABLE_A			BIT(5)
 +#define AR_S3_ENABLE_B			BIT(6)
 +/*
-+ * Control as output 1 runs it (0x08000b33: bit 0 on, one-sample horizontal and
-+ * vertical averaging, an 0x800 >> 11 = 1.0 gain) with bit 4, the anti-alias
-+ * filter, off: the vendor turns it on only when both sides shrink by more than
-+ * 2 (ceil(in / (2 out)) > 1), with its in/out sizes then set apart.
++ * Control as the vendor's own table carries it for its 1920x1080 -> 960x540
++ * (0x08000b33): bit 4 is the scaled output's anti-alias filter, its AA sizes
++ * the input's, which is what s3_start programs for every ratio - the sub-2
++ * shrinks the vendor never enabled either. s3_aa selects it: 0, the default,
++ * writes the P1's tested 0x08000b23; 1 writes the vendor's 0x08000b33. The
++ * Draco unit's camera config opts in; every other board keeps the P1's.
 + */
-+#define AR_S3_CTRL_ON			0x08000b23
++static unsigned int s3_aa;
++module_param(s3_aa, uint, 0444);
++MODULE_PARM_DESC(s3_aa,
++		 "output-3 anti-alias filter (0: the P1's 0x08000b23, 1: the vendor's 0x08000b33)");
++#define AR_S3_CTRL_AA		BIT(4)
++#define AR_S3_CTRL_ON(aa)	(0x08000b23u | ((aa) ? AR_S3_CTRL_AA : 0))
 +#define AR_S3_PHASE_FIELD		GENMASK(26, 0)
 +
 +/*
@@ -170,8 +177,8 @@ diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/ar
 +	writel(plane[1], cv->base + AR_S3_PLANE_U);
 +	writel(plane[2], cv->base + AR_S3_PLANE_V);
 +	writel(readl(cv->base + AR_S3_FORMAT) & ~AR_S3_FORMAT_BIT, cv->base + AR_S3_FORMAT);
-+	writel(AR_S3_CTRL_ON, cv->base + AR_S3_CTRL);
-+	writel(AR_S3_CTRL_ON, cv->base + AR_S3_C_CTRL);
++	writel(AR_S3_CTRL_ON(s3_aa), cv->base + AR_S3_CTRL);
++	writel(AR_S3_CTRL_ON(s3_aa), cv->base + AR_S3_C_CTRL);
 +	writel(readl(cv->base + AR_CVISP_CONTROL) | AR_S3_ENABLE_A, cv->base + AR_CVISP_CONTROL);
 +	writel(readl(cv->base + AR_CVISP_CONTROL) | AR_S3_ENABLE_B, cv->base + AR_CVISP_CONTROL);
 +	cv->scaled = true;
@@ -187,8 +194,8 @@ diff --git a/overlay/drivers/media/artosyn/ar-cvisp.c b/overlay/drivers/media/ar
 +		return;
 +	writel(readl(cv->base + AR_CVISP_CONTROL) & ~AR_S3_ENABLE_B, cv->base + AR_CVISP_CONTROL);
 +	writel(readl(cv->base + AR_CVISP_CONTROL) & ~AR_S3_ENABLE_A, cv->base + AR_CVISP_CONTROL);
-+	writel(AR_S3_CTRL_ON & ~1u, cv->base + AR_S3_CTRL);
-+	writel(AR_S3_CTRL_ON & ~1u, cv->base + AR_S3_C_CTRL);
++	writel(AR_S3_CTRL_ON(s3_aa) & ~1u, cv->base + AR_S3_CTRL);
++	writel(AR_S3_CTRL_ON(s3_aa) & ~1u, cv->base + AR_S3_C_CTRL);
 +	writel(lower_32_bits(cv->scratch_dma[0]), cv->base + AR_S3_PLANE_Y);
 +	writel(lower_32_bits(cv->scratch_dma[1]), cv->base + AR_S3_PLANE_U);
 +	writel(lower_32_bits(cv->scratch_dma[2]), cv->base + AR_S3_PLANE_V);

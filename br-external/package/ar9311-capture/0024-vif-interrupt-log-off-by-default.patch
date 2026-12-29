@@ -1,0 +1,29 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-vif: the interrupt log is off by default
+
+0019 and 0023 log the first 64 interrupts after every load, from the
+handler, and the boards' console is a serial port at loglevel 7: the lines
+hold the interrupt while the camera starts, on every air unit. irq_log says
+how many to log; 0, the default, logs none.
+---
+--- a/overlay/drivers/media/artosyn/ar-vif.c
++++ b/overlay/drivers/media/artosyn/ar-vif.c
+@@ -345,6 +345,9 @@
+ static u32 census_nonzero;
+ static u32 census_polls;
+ static u32 irq_log_n;
++static u32 irq_log;
++module_param(irq_log, uint, 0444);
++MODULE_PARM_DESC(irq_log, "log this many interrupts after a load, for bring-up (default 0)");
+ 
+ /* Bench sweep overrides. The completion gate counts 3-pixel groups, and a
+  * width that is no multiple of three leaves a partial group the count never
+@@ -1026,7 +1029,7 @@
+ 	if (!bp_status && !intr_status && !view_full)
+ 		return IRQ_NONE;
+ 
+-	if (irq_log_n < 64) {
++	if (irq_log_n < irq_log) {
+ 		irq_log_n++;
+ 		dev_info(vif->dev,
+ 			 "irq %u: bp 0x%08x intr 0x%08x w184 0x%08x isp %08x %08x %08x %08x fe %08x %08x ispif %08x %08x cross %08x %08x meas %08x %08x\n",

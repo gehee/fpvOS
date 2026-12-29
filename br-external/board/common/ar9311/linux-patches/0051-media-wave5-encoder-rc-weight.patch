@@ -1,0 +1,28 @@
+From: fpvOS contributors
+Subject: [PATCH] media: wave5: rate control that does not swing after a drop
+
+With rc_weight_param 16 (the vendor's) and block-level rate control, a drop of
+the bitrate often leaves the encoder alternating pictures of 45-70 KB and 2 KB
+until its instance is closed. On a P1 Air at 1080p60, 21 Mbit/s, two strips,
+they become ready early and late in turn and the goggle loses 25 in 300.
+A longer VBV window does not help. At 8: 0.4 in 300 over 17,000 pictures of a
+still scene, 0.1 over 13,700 with the camera moving, and the bitrate asked for
+is reached.
+
+The receivers' recorder uses this driver too, with picture-level control and a
+fixed bitrate. On a P1 Nano VRX its clips do not swing with either value.
+
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c	2026-12-26 11:53:29.632581656 -0500
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c	2026-12-26 11:53:29.638167177 -0500
+@@ -1638,7 +1638,10 @@
+ 		 * archive/out/rf-capture/assoc-arm.c0.h265). Untested on this side.
+ 		 */
+ 		open_param->wave_param.initial_rc_qp = -1;
+-		open_param->wave_param.rc_weight_param = 16;
++		/* Half the vendor's 16, under which a drop of the bitrate can leave block-level rate
++		 * control swinging: 45-70 KB and 2 KB pictures in turn until the instance is closed.
++		 */
++		open_param->wave_param.rc_weight_param = 8;
+ 		/* Vendor rcWeightBuf. Upstream's 128 is the Chips&Media reference value. */
+ 		open_param->wave_param.rc_weight_buf = 1;
+ 	}

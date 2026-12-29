@@ -52,6 +52,7 @@ jobs:
           for f in $(git ls-files 'br-external/board/ascent-vrx/*' \
                      'br-external/board/skyzone-steadydigital/*' \
                      'br-external/board/draco/*' \
+                     'br-external/board/draco-air/*' \
                      'br-external/board/p1-goggle/*' \
                      'br-external/board/p1-gnd/*' \
                      'br-external/board/common/ar9311/*' \
@@ -114,6 +115,19 @@ jobs:
           sh -n br-external/board/p1-air/source-post-image.sh
           sh -n br-external/board/p1-air/rootfs-overlay/usrdata/fpv/air/root-login.sh
           python3 -m unittest discover -s br-external/package/p1-air-vendor/tests -v
+
+      - name: Draco Air source bring-up checks
+        run: |
+          sh -n br-external/board/draco-air/source-post-image.sh
+          sh -n br-external/board/draco-air/recovery-kernel.sh
+          sh -n br-external/board/draco-air/source-rootfs-overlay/etc/init.d/S45settings
+          sh -n br-external/board/draco-air/source-rootfs-overlay/etc/init.d/S46usb-diag
+          sh -n br-external/board/draco-air/source-rootfs-overlay/etc/init.d/S47radio-check
+          python3 br-external/board/draco-air/tests/test_factory.py -v
+          python3 br-external/board/draco-air/tests/test_inittab.py -v
+          python3 br-external/board/draco-air/tests/test_radio_check.py -v
+          python3 br-external/board/draco-air/tests/test_settings.py -v
+          python3 -m unittest discover -s br-external/package/draco-air-vendor/tests -v
 
       - name: VRX Pro scripts
         run: |

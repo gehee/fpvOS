@@ -35,6 +35,14 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	  Flasher and fpvOS's client flash the bank the unit did not boot
 	  from, read it back, then switch to it.
 
+config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
+	bool "Caddx Ascent GT Pro"
+	depends on BR2_arm
+	help
+	  The USB serial port's updater and root shell. It answers the
+	  fpvOS Companion and switches back to stock, which bank 0 always
+	  keeps; it never installs: fpvOS is installed from stock.
+
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
 	bool "Caddx VRX Pro (serial port only)"
 	depends on BR2_aarch64
@@ -46,6 +54,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
 config BR2_PACKAGE_FPVOS_UPDATE_P1_AIR
 	bool "BETAFPV P1 Air NAND"
 	depends on BR2_FPVOS_BOARD_P1_AIR
+	help
+	  Direct boot with an embedded fpvOS recovery system. Write and
+	  verify the target bank (the one holding fpvOS, else the one not
+	  booted) before selecting it; preserve the stock bank, factory
+	  calibration and user settings. Stock clean mode is only an installer.
+
+config BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR
+	bool "HGLRC Draco A2 Pro Air NAND"
+	depends on BR2_FPVOS_BOARD_DRACO_AIR
 	help
 	  Direct boot with an embedded fpvOS recovery system. Write and
 	  verify the target bank (the one holding fpvOS, else the one not

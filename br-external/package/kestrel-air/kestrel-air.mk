@@ -10,7 +10,7 @@
 # KESTREL_AIR_SITE another copy of the repository.
 KESTREL_AIR_SITE ?= https://github.com/gehee/kestrel-air.git
 KESTREL_AIR_SITE_METHOD = git
-KESTREL_AIR_VERSION ?= e0d57463c94bb48d83e8e140f6de2de4a7ea57f7
+KESTREL_AIR_VERSION ?= 248da6ef380c7a7e84b889d94908eb25a925d503
 KESTREL_AIR_LICENSE = GPL-3.0 with an additional permission
 KESTREL_AIR_LICENSE_FILES = LICENSE LICENSE.exception
 KESTREL_AIR_DEPENDENCIES = ar-libre
@@ -62,6 +62,15 @@ define KESTREL_AIR_INSTALL_LAUNCHER
 	$(INSTALL) -D -m 0755 $(KESTREL_AIR_PKGDIR)/S60kestrel-air $(TARGET_DIR)/etc/init.d/S60kestrel-air
 endef
 KESTREL_AIR_POST_INSTALL_TARGET_HOOKS += KESTREL_AIR_INSTALL_LAUNCHER
+# The info message's os= key reads this link: the fpvOS image's own version,
+# whose /etc/fpvos-version the finalize hook writes (br-external/external.mk).
+# AR9311 boards only: the others keep a stock root filesystem where that file
+# does not exist, and the Lite's post-image copies with cp -a, writing through
+# the link into the build machine's /etc.
+define KESTREL_AIR_VERSION_LINK
+	ln -sf /etc/fpvos-version $(TARGET_DIR)/usrdata/fpv/air/VERSION
+endef
+KESTREL_AIR_POST_INSTALL_TARGET_HOOKS += KESTREL_AIR_VERSION_LINK
 endif
 
 $(eval $(generic-package))

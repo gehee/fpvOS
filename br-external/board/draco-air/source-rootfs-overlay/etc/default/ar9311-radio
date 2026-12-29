@@ -1,0 +1,9 @@
+# Board defaults and authoritative per-unit offsets, merged before SDIO starts.
+firmware=open8030.img
+config=draco-air-radio.json
+calibration_base=/usr/share/radio/draco-air.json
+calibration_factory=/factory/ar8030_pwr.json
+calibration_mount=/factory
+# Without usable factory data (S43factory failed, or no valid pwr_offset), start
+# on the board defaults at up to this power (dBm) rather than not at all.
+calibration_fallback_power=14

@@ -1,0 +1,10 @@
+# sysinit never waits for anything: USB, the app volume and the apps are all
+# started in the background, so both shells come up whatever they do.
+::sysinit:/etc/init.d/rcS
+ttyAMA0::respawn:/sbin/getty -L -n -l /usr/sbin/root-shell 115200 ttyAMA0 vt100
+::respawn:/usr/sbin/usb-shell
+::ctrlaltdel:/sbin/reboot
+# app-volume restarts init with this for an update: everything is ended and
+# unmounted, and the system goes on in RAM
+::restart:/usr/sbin/ram-root
+::shutdown:/bin/umount -a -r

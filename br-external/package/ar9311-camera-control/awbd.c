@@ -37,6 +37,10 @@ int main(int argc, char **argv)
 	int have_previous = 0;
 	struct sigaction action = {.sa_handler = stop};
 	int control_fd = -1, locked = 0;
+	/* WB_MODE=fixed (the launcher's, a sensor's own setting): Auto holds the
+	 * launcher's gains, for a sensor the vendor runs without an AWB. */
+	const char *mode = getenv("WB_MODE");
+	const int fixed = mode && !strcmp(mode, "fixed");
 	if (argc != 4 && argc != 6) goto usage;
 	if (argc == 6) {
 		char *end; long fd = strtol(argv[5], &end, 10);
@@ -88,8 +92,9 @@ int main(int argc, char **argv)
 		if (changed) {
 			locked = request.value == -1;
 			if (request.gains) { state.red = request.red; state.blue = request.blue; }
+			else if (!locked && fixed) { state.red = state.anchor_red; state.blue = state.anchor_blue; }
 		}
-		zones = locked ? 0 : awb_update(&state, stats + 4);
+		zones = locked || fixed ? 0 : awb_update(&state, stats + 4);
 		if (changed || red != state.red || blue != state.blue) {
 			int failed;
 			file = fopen("/sys/kernel/debug/ar-isp/white_balance", "w");
@@ -103,7 +108,7 @@ int main(int argc, char **argv)
 			camera_reply(control_fd, 1, locked ? -1 : 0, state.red, state.blue);
 		}
 		if (!(updates++ % 50))
-			fprintf(stderr, "AWB zones=%u red=%u blue=%u\n", zones, state.red, state.blue);
+			fprintf(stderr, "AWB zones=%u red=%u blue=%u%s\n", zones, state.red, state.blue, fixed ? " fixed" : "");
 	}
 	return 0;
 usage:

@@ -52,7 +52,9 @@
  * written. Everything fpvOS writes there is below 16 MiB, and nothing above
  * is ever erased or written on such a unit (a root that would reach past it
  * in userapp0 is refused), so the addressing check has nothing to prove.
- * unit() tells which way round a unit is, from its records.
+ * unit() tells which way round a unit is, from its records. Record 1 there is
+ * as stock's updater writes it, or in the factory's form (another tester's,
+ * 2026-12-22); the head is made in the same form.
  *
  * Every NOR access is through the whole-flash MTD (mtd0) at fixed offsets;
  * the partitions are read-only. A test build (AIO_FILE_TEST) takes a plain
@@ -131,6 +133,10 @@ extern const unsigned char aio_stock1_tail[TAIL_SIZE];
  * from it, in that form too. */
 extern const unsigned char aio_stock_record0u[RECORD0_SIZE];
 extern const unsigned char aio_gpt_tailu[TAIL_SIZE];
+/* And for a unit on bank 1 by a record 1 in the factory's form (a tester's):
+ * that tail, and the head selecting bank 0 made from it, in that form too. */
+extern const unsigned char aio_stock1f_tail[TAIL_SIZE];
+extern const unsigned char aio_gpt_headf[TAIL_SIZE];
 
 /* Which way round the unit is, set by unit(): the bank stock runs from (-1
  * until known, and nothing is erasable until then), fpvOS's own bank, and
@@ -499,17 +505,30 @@ static uint32_t header_crc(const unsigned char *h)
     return fpvos_crc32(c, 92);
 }
 
-/* The same for a bank-1 unit's tail: its record's CRCs and GUIDs, and each
- * used entry's last 4 bytes (mkgptbank.py's BACKUP_MASK). */
-static void mask_tail(unsigned char *t)
+/* The same for a bank-1 unit's tail: its record's CRCs and GUIDs, and with
+ * `leftovers`, as stock's updater writes it, each used entry's last 4 bytes
+ * (mkgptbank.py's BACKUP_MASK; BACKUP_FACTORY_MASK without). */
+static void mask_tail(unsigned char *t, int leftovers)
 {
     memset(t + TAIL_HDR + 16, 0, 4);
     memset(t + TAIL_HDR + 56, 0, 16);
     memset(t + TAIL_HDR + 88, 0, 4);
     for (unsigned i = 0; i < USED_ENTRIES; i++) {
         memset(t + RECORD_AT + i * 128 + 16, 0, 16);
-        memset(t + RECORD_AT + i * 128 + 124, 0, 4);
+        if (leftovers) memset(t + RECORD_AT + i * 128 + 124, 0, 4);
     }
+}
+
+/* The tail `t` is `stock`'s, what differs between units aside, and whole. */
+static int is_tail(const unsigned char *t, const unsigned char *stock, int leftovers, unsigned char *m,
+                   unsigned char *s)
+{
+    memcpy(m, t, TAIL_SIZE);
+    memcpy(s, stock, TAIL_SIZE);
+    mask_tail(m, leftovers);
+    mask_tail(s, leftovers);
+    return !memcmp(m, s, TAIL_SIZE) && header_crc(t + TAIL_HDR) == fpvos_get_le32(t + TAIL_HDR + 16) &&
+           fpvos_crc32(t + RECORD_AT, 128 * 128) == fpvos_get_le32(t + TAIL_HDR + 88);
 }
 
 /* Which way round this unit is, from its two records.
@@ -519,26 +538,23 @@ static void mask_tail(unsigned char *t)
  * unit's GUIDs. Likewise for a record 0 stock's updater wrote, with the tail
  * in its form and the entries' leftover bytes the unit's too. Else the tail a bank-1 stock 2.1.2 unit's, likewise: stock is
  * on bank 1, fpvOS's bank is 0 and its record the head, made the same way
- * (that unit's record 0 is erased, or fpvOS's own). Anything else is no unit
+ * (that unit's record 0 is erased, or fpvOS's own); its tail can be as
+ * stock's updater writes it or in the factory's form, and the head is in the
+ * same. Anything else is no unit
  * this knows, and nothing is erasable. */
 static int unit(int fd)
 {
     unsigned char *r = malloc(RECORD0_SIZE), *m = malloc(TAIL_SIZE), *s = malloc(TAIL_SIZE), *t = malloc(TAIL_SIZE);
     int ok = r && m && s && t && !rd(fd, GPT.offset, r, RECORD0_SIZE) && !rd(fd, TAIL, t, TAIL_SIZE);
-    int bank = -1, updater = 0;
+    int bank = -1, updater = 0, factory1 = 0;
     if (ok && is_record0(r, aio_stock_record0, 0, m, s))
         bank = 0;
     else if (ok && is_record0(r, aio_stock_record0u, 1, m, s))
         bank = 0, updater = 1;
-    if (ok && bank < 0) {
-        memcpy(m, t, TAIL_SIZE);
-        memcpy(s, aio_stock1_tail, TAIL_SIZE);
-        mask_tail(m);
-        mask_tail(s);
-        if (!memcmp(m, s, TAIL_SIZE) && header_crc(t + TAIL_HDR) == fpvos_get_le32(t + TAIL_HDR + 16) &&
-            fpvos_crc32(t + RECORD_AT, 128 * 128) == fpvos_get_le32(t + TAIL_HDR + 88))
-            bank = 1;
-    }
+    else if (ok && is_tail(t, aio_stock1_tail, 1, m, s))
+        bank = 1;
+    else if (ok && is_tail(t, aio_stock1f_tail, 0, m, s))
+        bank = 1, factory1 = 1;
     if (bank == 0) {
         memcpy(unit_own, updater ? aio_gpt_tailu : aio_gpt_tail, OWN_SIZE);
         memcpy(unit_own + TAIL_HDR + 56, r + R0_HDR + 56, 16);
@@ -551,7 +567,7 @@ static int unit(int fd)
         own_bank = BANK1, stock_parts = BANK0;
         own_at = TAIL, rec_at = RECORD_AT, rec_len = TAIL_SIZE - RECORD_AT, stamp_at = 0;
     } else if (bank == 1) {
-        memcpy(unit_own, aio_gpt_head, OWN_SIZE);
+        memcpy(unit_own, factory1 ? aio_gpt_headf : aio_gpt_head, OWN_SIZE);
         memcpy(unit_own + R0_HDR + 56, t + TAIL_HDR + 56, 16);
         for (unsigned i = 0; i < USED_ENTRIES; i++) {
             memcpy(unit_own + R0_ENTRIES + i * 128 + 16, t + RECORD_AT + i * 128 + 16, 16);

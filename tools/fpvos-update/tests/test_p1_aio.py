@@ -555,8 +555,6 @@ class FlasherExchange(Base):
 HEAD, HEAD_SIZE, RECORD0_SIZE = 0x90000, 0x5000, 0x4400
 ABOVE = 0x1000000
 BANK0 = [PARTS[12], PARTS[14], PARTS[16]]
-STOCK1 = (BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1.bin').read_bytes()
-HEAD_RECORD = (BOARD_DIR / 'tests/gpt-head-bank1.bin').read_bytes()
 
 
 def spl_choice(flash):
@@ -602,13 +600,18 @@ class Bank1Unit:
     unit); record 0 erased; an older stock on bank 0, its root reaching past
     16 MiB. fpvOS must take bank 0 and record 0, and write nothing else:
     not stock's bank 1, not the tail, and nothing at or above 16 MiB."""
+    # Its record 1 in the form stock's updater writes, and the head made from it.
+    stock1_file = BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1.bin'
+    stock1 = stock1_file.read_bytes()
+    head_record = (BOARD_DIR / 'tests/gpt-head-bank1.bin').read_bytes()
+    leftovers = True      # each entry's last 4 bytes are the unit's own
 
     def setUp(self):
         super().setUp()
         flash = bytearray(b'\xff' * FLASH)
         for i, (offset, size) in enumerate([(0, 0x90000), (0xa0000, 0x160000), (0x200000, 0x1c0000)]):
             flash[offset:offset + size] = bytes([0x11 * (i + 1)]) * size
-        flash[TAIL:] = STOCK1
+        flash[TAIL:] = self.stock1
         for (_, offset, size), magic, fill in zip(BANK1, (b'OTRA', b'\xd0\x0d\xfe\xed', b'hsqs'), (0x21, 0x22, 0x23)):
             flash[offset:offset + size // 2] = bytes([fill]) * (size // 2)
             flash[offset:offset + 4] = magic
@@ -630,7 +633,8 @@ class Bank1Unit:
         keep[HEAD:HEAD + HEAD_SIZE] = self.stock[HEAD:HEAD + HEAD_SIZE]
         self.assertTrue(keep == self.stock, 'something outside bank 0 below 16 MiB and the head was written')
 
-    def assert_installed(self, flash, data, images, record=HEAD_RECORD):
+    def assert_installed(self, flash, data, images, record=None):
+        record = record or self.head_record
         for (name, offset, size), image in zip(BANK0, images):
             self.assertEqual(flash[offset:offset + len(image)], image, name)
             pad = -len(image) % SECTOR
@@ -653,8 +657,8 @@ class NorBank1(Bank1Unit, Base):
 
     def test_the_fixture_is_what_mkgptbank_makes(self):
         subprocess.run([sys.executable, str(BOARD_DIR / 'mkgptbank.py'), '--from-backup',
-                        str(BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1.bin'), str(self.d / 'head.bin')], check=True)
-        self.assertEqual((self.d / 'head.bin').read_bytes(), HEAD_RECORD)
+                        str(self.stock1_file), str(self.d / 'head.bin')], check=True)
+        self.assertEqual((self.d / 'head.bin').read_bytes(), self.head_record)
 
     def test_preflight_knows_the_unit_and_its_stock_bank(self):
         self.assertEqual(self.nor('preflight'), 0)
@@ -707,11 +711,12 @@ class NorBank1(Bank1Unit, Base):
     def test_another_units_record_gets_its_own_head(self):
         """Another such unit: its own GUIDs and entry leftovers. Its record 0
         is byte for byte what mkgptbank.py --from-backup makes from its tail."""
-        tail = bytearray(STOCK1)
+        tail = bytearray(self.stock1)
         tail[0x4e00 + 56:0x4e00 + 72] = hashlib.md5(b'disk').digest()
         for i in range(13):
             tail[0xe00 + i * 128 + 16:0xe00 + i * 128 + 32] = hashlib.md5(b'part%d' % i).digest()
-            tail[0xe00 + i * 128 + 124:0xe00 + i * 128 + 128] = hashlib.md5(b'left%d' % i).digest()[:4]
+            if self.leftovers:
+                tail[0xe00 + i * 128 + 124:0xe00 + i * 128 + 128] = hashlib.md5(b'left%d' % i).digest()[:4]
         struct.pack_into('<I', tail, 0x4e00 + 88, zlib.crc32(bytes(tail[0xe00:0x4e00])))
         tail[0x4e10:0x4e14] = bytes(4)
         struct.pack_into('<I', tail, 0x4e10, zlib.crc32(bytes(tail[0x4e00:0x4e5c])))
@@ -719,7 +724,7 @@ class NorBank1(Bank1Unit, Base):
         subprocess.run([sys.executable, str(BOARD_DIR / 'mkgptbank.py'), '--from-backup', str(self.d / 'tail2.bin'),
                         str(self.d / 'head2.bin')], check=True)
         head2 = (self.d / 'head2.bin').read_bytes()
-        self.assertNotEqual(head2, HEAD_RECORD)
+        self.assertNotEqual(head2, self.head_record)
         f = bytearray(self.stock)
         f[TAIL:] = tail
         (self.d / 'flash').write_bytes(f)
@@ -741,13 +746,15 @@ class NorBank1(Bank1Unit, Base):
             struct.pack_into('<I', t, 0x4e10, zlib.crc32(bytes(t[0x4e00:0x4e5c])))
         cases = {}
         for name, offset in (('a GUID alone', 0xe00 + 16), ('the header CRC', 0x4e00 + 16), ('the entries CRC', 0x4e00 + 88)):
-            t = bytearray(STOCK1)
+            t = bytearray(self.stock1)
             t[offset] ^= 0x55
             cases[name] = t
+        others = [] if self.leftovers else [('an entry\'s leftover bytes', 0xe00 + 124, 0x55),
+                                            ('0xff after the header', 0x4e00 + 92, 0xff)]
         for name, offset, value in (('uboot0 active', 0xe00 + 5 * 128 + 53, 0x80), ('generation 2', 0x4e00 + 20, 2),
-                                    ('kernel1 elsewhere', 0xe00 + 8 * 128 + 32, 0x81), ('a flag', 0xe00 + 120, 0),
-                                    ('something before the record', 0x100, 0)):
-            t = bytearray(STOCK1)
+                                    ('kernel1 elsewhere', 0xe00 + 8 * 128 + 32, 0x81), ('a flag', 0xe00 + 120, self.stock1[0xe00 + 120] ^ 1),
+                                    ('something before the record', 0x100, 0), *others):
+            t = bytearray(self.stock1)
             t[offset] = value
             crcs(t)
             cases[name] = t
@@ -878,6 +885,47 @@ class FlasherExchangeBank1(Bank1Unit, FlasherExchange):
         flash = self.flash()
         self.assert_stock_selected(flash)
         self.assertEqual(flash[:HEAD] + flash[HEAD + HEAD_SIZE:], installed[:HEAD] + installed[HEAD + HEAD_SIZE:])
+
+
+# ---- and by a record 1 in the factory's form ------------------------------------
+class FactoryForm:
+    """The same, for a unit whose record 1 is in the factory's form (a
+    tester's, 2026-12-22): the factory's record 0 with every active bit on
+    bank 1, in a backup record's place."""
+    stock1_file = BOARD_DIR / 'stock-2.1.2-gpt-backup-bank1-factory.bin'
+    stock1 = stock1_file.read_bytes()
+    head_record = (BOARD_DIR / 'tests/gpt-head-bank1-factory.bin').read_bytes()
+    leftovers = False
+
+
+class NorBank1Factory(FactoryForm, NorBank1):
+    """The NOR tool alone, on such a unit."""
+
+    def test_its_records_are_the_factorys_but_for_the_bank(self):
+        """Record 1 is the factory's record 0 with bank 1 active; the record
+        0 fpvOS makes differs from the factory's in its generation, and in
+        env1 and uboot1 left active, alone (GUIDs and CRCs aside)."""
+        def plain(header, entries):
+            header, entries = bytearray(header), bytearray(entries)
+            for at, n in ((16, 4), (56, 16), (88, 4)):
+                header[at:at + n] = bytes(n)
+            for i in range(13):
+                entries[i * 128 + 16:i * 128 + 32] = bytes(16)
+            return header, entries
+        h0, e0 = plain(RECORD0[512:1024], RECORD0[1024:])
+        h1, e1 = plain(self.stock1[0x4e00:], self.stock1[0xe00:0x4e00])
+        hh, eh = plain(self.head_record[512:1024], self.head_record[1024:RECORD0_SIZE])
+        self.assertEqual(self.head_record[:512], RECORD0[:512], 'the protective MBR')
+        self.assertEqual([i for i in range(512) if hh[i] != h0[i]], [20])
+        moved = [i * 128 + 53 for i in range(3, 13)]
+        self.assertEqual([i for i in range(len(e0)) if e1[i] != e0[i]], moved)
+        self.assertEqual([i for i in range(len(e0)) if eh[i] != e0[i]], moved[:4])
+        self.assertEqual(h1[20:24], h0[20:24], 'generation 1')
+        self.assertEqual(h1[40:56], h0[40:56], 'the usable LBAs')
+
+
+class FlasherExchangeBank1Factory(FactoryForm, FlasherExchangeBank1):
+    """The web flasher's exchange with such a unit."""
 
 
 if __name__ == '__main__':

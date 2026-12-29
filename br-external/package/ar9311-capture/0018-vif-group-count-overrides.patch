@@ -1,0 +1,57 @@
+From: fpvOS developers
+Subject: [PATCH] media: ar-vif: sweep overrides for the group-count geometry
+
+The view's completion gate counts 3-pixel groups, and a width that is no
+multiple of three leaves a partial group the count never reaches: the
+OS04J10's 2560 is 853 groups and one pixel, and the round-up frame-end
+the driver programs is one group too many, so no frame completes. The
+front end's hblank is in the same units and rounds up the same way. Two
+overrides program each register verbatim instead, so the running block
+can be swept from the command line for the value the hardware accepts;
+0 keeps the driver's own, as before.
+--- a/overlay/drivers/media/artosyn/ar-vif.c
++++ b/overlay/drivers/media/artosyn/ar-vif.c
+@@ -336,6 +336,20 @@
+ static u32 census_nonzero;
+ static u32 census_polls;
+ 
++/* Bench sweep overrides. The completion gate counts 3-pixel groups, and a
++ * width that is no multiple of three leaves a partial group the count never
++ * reaches (2560 is 853 groups and one pixel). Each override programs its
++ * register verbatim instead of the format's own value, so the running block
++ * can be swept from the command line without a rebuild. 0 keeps the
++ * driver's own value.
++ */
++static u32 view_frame_end;
++module_param(view_frame_end, uint, 0444);
++MODULE_PARM_DESC(view_frame_end, "view frame-end group-count override (0: the format's own)");
++
++static u32 fe_hblank_ovr;
++module_param(fe_hblank_ovr, uint, 0444);
++MODULE_PARM_DESC(fe_hblank_ovr, "front-end hblank override in group units (0: the format's own)");
+ 
+ /* ISP-path status registers. The vendor's vif_ispintr_process reads 0x104 and
+  * 0x108 for specific status bits, and 0x10c plus 0x110 on the ISP frame event
+@@ -671,7 +685,9 @@
+ 		     ((width + padding) << 16) | (height + padding));
+ 	ar_vif_write(vif, AR_VIF_FE_GEOMETRY, (width << 16) | height);
+ 
+-	ar_vif_write(vif, AR_VIF_FE_HBLANK, DIV_ROUND_UP(width + padding, 3));
++	ar_vif_write(vif, AR_VIF_FE_HBLANK,
++		     fe_hblank_ovr ? fe_hblank_ovr :
++		     DIV_ROUND_UP(width + padding, 3));
+ 	ar_vif_write(vif, AR_VIF_FE_VBLANK, AR_VIF_FE_VBLANK_VALUE);
+ 	ar_vif_write(vif, AR_VIF_FE_LIMIT, AR_VIF_FE_LIMIT_VALUE);
+ 	ar_vif_write(vif, AR_VIF_FE_EXTRA, AR_VIF_FE_EXTRA_VALUE);
+@@ -1063,8 +1079,9 @@
+ 	 */
+ 	ar_vif_write(vif, AR_VIF_VIEW_FRAME_END(AR_VIF_VIEW),
+ 		     AR_VIF_FRAME_END_ENABLE | (vif->format.height << 16) |
+-		     (unpacked ? vif->format.width :
+-		      DIV_ROUND_UP(vif->format.width, AR_VIF_PIXELS_PER_GROUP)));
++		     (view_frame_end ? view_frame_end :
++		      (unpacked ? vif->format.width :
++		       DIV_ROUND_UP(vif->format.width, AR_VIF_PIXELS_PER_GROUP))));
+ 
+ 	ar_vif_update(vif, AR_VIF_VIEW_FRAME_BP(AR_VIF_VIEW), 0,
+ 		      AR_VIF_FRAME_BP_COMMIT);

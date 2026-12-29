@@ -28,3 +28,4 @@ __pycache__/
 
 # assembled SD images
 /out/
+/vendor/gt-pro

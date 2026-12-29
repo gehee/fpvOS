@@ -1,0 +1,152 @@
+From: fpvOS developers
+Subject: [PATCH] media: nt99235: 1080p50
+
+50 fps for a 100 Hz screen, which shows each picture twice: kestrel-gnd's
+Refresh Sync LEAD holds the camera at half the screen's rate. The SC231AI's
+driver has the mode already; this is the P1 Air's other camera.
+
+The vendor has no such mode. It is 1080p60's table with a longer frame,
+1350 lines (148.5 MHz / 2200 / 50): the same line, link rate and readout.
+The camera lock moves it as it does the others, from 4 lines shorter (50.15
+fps) to 64 longer (47.7), and the exposure limit follows the frame.
+
+The mode is chosen as sc231ai's is, by a mode parameter as the module loads
+(ar9311-camera-load), 1080p60 or 1080p50, and the subdevice lists each
+size's rates, by which kestrel-air knows. A kestrel-air from before 50 fps
+takes the parameter alone for the SC231AI's 720p90: this patch needs one
+with it.
+
+--- a/overlay/drivers/media/artosyn/nt99235.c
++++ b/overlay/drivers/media/artosyn/nt99235.c
+@@ -200,6 +200,15 @@
+ module_param(force_mode, int, 0444);
+ MODULE_PARM_DESC(force_mode,
+ 		 "select a sensor mode by index regardless of the declared lane count (-1 to choose automatically)");
++
++/*
++ * fpvOS: the mode the sensor runs, <height>p<fps> as sc231ai's parameter:
++ * ar9311-camera-load loads the driver with it. A mode is found by its size;
++ * of two of one size, the one at this rate is taken.
++ */
++static char *mode = "1080p60";
++module_param(mode, charp, 0444);
++MODULE_PARM_DESC(mode, "the mode, 1080p60 or 1080p50 (default 1080p60)");
+ 
+ /*
+  * Test pattern. A generated pattern removes the sensor's optics and exposure
+@@ -536,6 +545,13 @@
+ 		     nt99235_regs_1920x1080p60_4lane),
+ 	NT99235_MODE("1280x720p90", 1280, 720, 90, 4, 0x02f0,
+ 		     nt99235_regs_1280x720p90),
++	/*
++	 * fpvOS: ours, not the vendor's: 1080p60 with a longer frame, 1350 of
++	 * its lines (148.5 MHz / 2200 / 50). nt99235_start_stream writes the
++	 * length over the table's.
++	 */
++	NT99235_MODE("1920x1080p50", 1920, 1080, 50, 2, 1350,
++		     nt99235_regs_1920x1080p60),
+ };
+ 
+ /* fpvOS: a mode's own vertical blanking, the range the camera lock may move
+@@ -657,6 +673,8 @@
+ 	struct i2c_client *io;
+ 
+ 	const struct nt99235_mode *mode;
++	/* fpvOS: the rate the mode parameter asks for. */
++	unsigned int fps;
+ };
+ 
+ static inline struct nt99235 *to_nt99235(struct v4l2_subdev *sd)
+@@ -1146,10 +1164,16 @@
+ 		return ret;
+ 
+ 	/*
+-	 * fpvOS: each stream starts at the mode's own frame length, which its
+-	 * table has just written; the control follows (the camera lock moves it
+-	 * from there, and a lock from a stream before is gone).
++	 * fpvOS: each stream starts at the mode's own frame length; the control
++	 * follows (the camera lock moves it from there, and a lock from a stream
++	 * before is gone). Its table has just written it, but 1080p50's is
++	 * 1080p60's table, so it is written here: a control that already has the
++	 * value would not.
+ 	 */
++	ret = nt99235_commit_frame_length(nt99235, nt99235->mode->vts);
++	if (ret)
++		return ret;
++
+ 	ret = v4l2_ctrl_s_ctrl(nt99235->vblank, nt99235_vblank_def(nt99235->mode));
+ 	if (ret)
+ 		return ret;
+@@ -1315,7 +1339,11 @@
+ 		error = abs((int)mode->width - (int)width) +
+ 			abs((int)mode->height - (int)height);
+ 
+-		if (error < best_error) {
++		/* fpvOS: of two as near, the one at the rate asked for. */
++		if (error < best_error ||
++		    (error == best_error &&
++		     best->frame_interval_den != nt99235->fps &&
++		     mode->frame_interval_den == nt99235->fps)) {
+ 			best_error = error;
+ 			best = mode;
+ 		}
+@@ -1402,9 +1430,43 @@
+ 	.s_stream = nt99235_set_stream,
+ };
+ 
++/*
++ * fpvOS: a size's rates: kestrel-air offers 50 fps where 1920x1080 has it.
++ * The mode parameter picks one.
++ */
++static int nt99235_enum_frame_interval(struct v4l2_subdev *sd,
++				       struct v4l2_subdev_state *sd_state,
++				       struct v4l2_subdev_frame_interval_enum *fie)
++{
++	struct nt99235 *nt99235 = to_nt99235(sd);
++	unsigned int seen = 0;
++
++	if (fie->code != nt99235_mbus_code(nt99235))
++		return -EINVAL;
++
++	for (unsigned int i = 0; i < ARRAY_SIZE(nt99235_modes); i++) {
++		const struct nt99235_mode *mode = &nt99235_modes[i];
++
++		if (!nt99235_has_usable_lanes(nt99235, mode) ||
++		    mode->width != fie->width || mode->height != fie->height)
++			continue;
++
++		if (seen++ != fie->index)
++			continue;
++
++		fie->interval.numerator = mode->frame_interval_num;
++		fie->interval.denominator = mode->frame_interval_den;
++
++		return 0;
++	}
++
++	return -EINVAL;
++}
++
+ static const struct v4l2_subdev_pad_ops nt99235_pad_ops = {
+ 	.enum_mbus_code = nt99235_enum_mbus_code,
+ 	.enum_frame_size = nt99235_enum_frame_size,
++	.enum_frame_interval = nt99235_enum_frame_interval,
+ 	.get_fmt = nt99235_get_pad_format,
+ 	.set_fmt = nt99235_set_pad_format,
+ };
+@@ -1622,6 +1684,15 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/* fpvOS: the mode parameter. */
++	if (!strcmp(mode, "1080p60"))
++		nt99235->fps = 60;
++	else if (!strcmp(mode, "1080p50"))
++		nt99235->fps = 50;
++	else
++		return dev_err_probe(dev, -EINVAL, "mode %s: not a mode this sensor has\n",
++				     mode);
++
+ 	if (force_mode >= 0) {
+ 		if (force_mode >= (int)ARRAY_SIZE(nt99235_modes)) {
+ 			dev_err(dev, "mode %d does not exist\n", force_mode);

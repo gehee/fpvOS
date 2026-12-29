@@ -1,0 +1,9 @@
+config BR2_FPVOS_TOOLCHAIN_HEADERS_PATCH
+	string "Kernel header patches"
+	depends on BR2_TOOLCHAIN_BUILDROOT && BR2_KERNEL_HEADERS_CUSTOM_TARBALL
+	help
+	  Patches (files or directories of *.patch) applied to custom
+	  tarball kernel headers, as BR2_LINUX_KERNEL_PATCH is to headers
+	  taken from the kernel. scripts/toolchain.sh sets it when it
+	  builds a prebuilt toolchain for a board whose headers come from
+	  its patched kernel.

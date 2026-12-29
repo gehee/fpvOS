@@ -1,9 +1,9 @@
 #!/bin/sh
 # All writable state is quiesced before touching the inactive UBI volume.
 # One script for the AR9311 NAND receivers (the SteadyDigital, and the Draco
-# through a link to this file). The board's own values - USB_*, STOCK_PROCESSES,
-# UNMOUNT_SDCARD - are its bootstrap-ram.env, which embed-bootstrap.py puts
-# right under the first line when it packs this as prepare.sh.
+# through a link to this file). The board's own values - USB_*, STOCK_PROCESSES -
+# are its bootstrap-ram.env, which embed-bootstrap.py puts right under the
+# first line when it packs this as prepare.sh.
 set -eu
 work=${1:?}
 mode=${2:?}
@@ -21,15 +21,19 @@ done
 for binding in /sys/kernel/config/usb_gadget/*/UDC; do
     [ ! -e "$binding" ] || [ -z "$(cat "$binding")" ] || exit 1
 done
-# Where stock mounts the card before the clean-mode hook (UNMOUNT_SDCARD=1):
+# Stock mounts a card in the slot before the clean-mode hook (rcS's mdev -s):
 # a busy card must stop preparation; never hide it with a lazy/forced unmount.
-if [ "$UNMOUNT_SDCARD" = 1 ] && mountpoint -q /tmp/sdcard; then
+if mountpoint -q /tmp/sdcard; then
     umount /tmp/sdcard || { echo "SD card is busy; clean-mode preparation stopped"; exit 1; }
 fi
-umount /tmp/usrlog
-umount /factory
-umount /usrdata
+for mount in /tmp/usrlog /factory /usrdata; do
+    ! mountpoint -q "$mount" || umount "$mount"
+done
 sync
+# An install holds the bundle three times (as sent, the installer's own, and
+# its images or what it reads back from flash): 61 MB of a 20 MB bundle, over
+# what stock's /tmp takes (half of its 148 MB, some 10 MB of it in use).
+mount -t tmpfs -o remount,size=75% tmpfs /tmp || echo "/tmp keeps its size: a large bundle may not fit"
 if [ ! -d /sys/kernel/config/usb_gadget ]; then mount -t configfs none /sys/kernel/config; fi
 gadget=/sys/kernel/config/usb_gadget/fpvos-bootstrap
 mkdir "$gadget"

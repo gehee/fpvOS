@@ -7,6 +7,7 @@
 #   ./build.sh kestrel      # rebuild only kestrel into the buildroot sysroot
 #   ./build.sh image        # just assemble the SD image (rootfs already built)
 #   ./build.sh air [config|kernel]   # the Ascent Lite and Lite+ air units, into ./output/ascent-lite
+#   ./build.sh gt-pro [config|all]  # Ascent GT Pro 4W air unit (bring-up), into ./output/ascent-gt-pro
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
 #   ./build.sh ascent-f401 [config|kernel|all] # Ascent Goggles CX10, into ./output/ascent-f401
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
@@ -16,6 +17,7 @@
 #   ./build.sh p1-air [config|all] # P1 stock-runtime development bundle
 #
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
+#   ./build.sh draco-air-source [config|all|recovery] # HGLRC Draco A2 Pro Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
 #
 # Prerequisites:
@@ -58,9 +60,19 @@ need_native_runtime() {
     "$ROOT/scripts/native-runtime.sh" "$board"
 }
 
+# A board's configuration: its defconfig, then its prebuilt cross toolchain
+# (scripts/toolchain.sh: downloaded, or built once and shared by the boards
+# with the same toolchain) in place of the one it would build itself.
+# PREBUILT_TOOLCHAIN=0 builds the board's own, as before.
+board_defconfig() {  # OUTPUT DEFCONFIG
+    make -C "$BR" BR2_EXTERNAL="$EXT" O="$1" "$2"
+    "$ROOT/scripts/toolchain.sh" use "$1"
+}
+
 # Each board has an independent Buildroot configuration, toolchain and images.
 ASCENT_VRX_PRO_OUT="$ROOT/output/ascent-vrx-pro"
 AIR_OUT="$ROOT/output/ascent-lite"
+GT_PRO_OUT="$ROOT/output/ascent-gt-pro"
 ASCENT_VRX_OUT="$ROOT/output/ascent-vrx"
 ASCENT_F401_OUT="$ROOT/output/ascent-f401"
 P1_GOGGLE_OUT="$ROOT/output/p1-goggle"
@@ -68,6 +80,7 @@ P1_GND_OUT="$ROOT/output/p1-gnd"
 STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
+DRACO_AIR_SOURCE_OUT="$ROOT/output/draco-air-source"
 P1_AIO_OUT="$ROOT/output/p1-aio"
 
 # The VRX Pro is the default board; ascent-vrx-pro names it like the others.
@@ -78,7 +91,7 @@ case "${1:-all}" in
     [ "${2:-all}" != all ] || need_native_runtime ascent
     case "${2:-all}" in
       config|kernel|all)
-        make -C "$BR" BR2_EXTERNAL="$EXT" O="$ROOT/output/draco" draco_defconfig
+        board_defconfig "$ROOT/output/draco" draco_defconfig
         case "${2:-all}" in
           # A reconfigured kernel needs its out-of-tree modules rebuilt too, or
           # they are rejected at load (struct module layout differs).
@@ -96,21 +109,21 @@ case "${1:-all}" in
 
   p1-goggle)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GOGGLE_OUT" p1goggle_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GOGGLE_OUT" p1goggle_defconfig
+      config) board_defconfig "$P1_GOGGLE_OUT" p1goggle_defconfig ;;
+      kernel) board_defconfig "$P1_GOGGLE_OUT" p1goggle_defconfig
               make -C "$P1_GOGGLE_OUT" linux-reconfigure ;;
       all)    need_native_runtime p1goggle
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GOGGLE_OUT" p1goggle_defconfig
+              board_defconfig "$P1_GOGGLE_OUT" p1goggle_defconfig
               make -C "$P1_GOGGLE_OUT" ;;
       *) echo "usage: $0 p1-goggle [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
   p1-gnd)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GND_OUT" p1gnd_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GND_OUT" p1gnd_defconfig
+      config) board_defconfig "$P1_GND_OUT" p1gnd_defconfig ;;
+      kernel) board_defconfig "$P1_GND_OUT" p1gnd_defconfig
               make -C "$P1_GND_OUT" linux-reconfigure ;;
       all)    need_native_runtime p1goggle
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_GND_OUT" p1gnd_defconfig
+              board_defconfig "$P1_GND_OUT" p1gnd_defconfig
               make -C "$P1_GND_OUT" ;;
       # The slim upload recovery kernel the HID loader boots
       # (images/kernel-recovery.img), from a copy of the build's kernel.
@@ -119,27 +132,40 @@ case "${1:-all}" in
     esac ;;
   p1-air-source)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIR_SOURCE_OUT" p1air_source_defconfig ;;
-      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIR_SOURCE_OUT" p1air_source_defconfig
+      config) board_defconfig "$P1_AIR_SOURCE_OUT" p1air_source_defconfig ;;
+      all)    board_defconfig "$P1_AIR_SOURCE_OUT" p1air_source_defconfig
               make -C "$P1_AIR_SOURCE_OUT" ;;
       # The slim upload recovery kernel the HID loader boots
       # (images/kernel-recovery.img), from a copy of the source build's kernel.
       recovery) "$EXT/board/p1-air/recovery-kernel.sh" "$P1_AIR_SOURCE_OUT" ;;
       *) echo "usage: $0 p1-air-source [config|all|recovery]" >&2; exit 1 ;;
     esac ;;
+
+  draco-air-source)
+    # The draco_air_pro profile lives beside the board until it is upstreamed.
+    export OPEN8030_PRIVATE_DIR="$EXT/board/draco-air/open8030-profile"
+    case "${2:-all}" in
+      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_AIR_SOURCE_OUT" dracoair_source_defconfig ;;
+      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_AIR_SOURCE_OUT" dracoair_source_defconfig
+              make -C "$DRACO_AIR_SOURCE_OUT" ;;
+      # The slim upload recovery kernel the HID loader boots
+      # (images/kernel-recovery.img), from a copy of the source build's kernel.
+      recovery) "$EXT/board/draco-air/recovery-kernel.sh" "$DRACO_AIR_SOURCE_OUT" ;;
+      *) echo "usage: $0 draco-air-source [config|all|recovery]" >&2; exit 1 ;;
+    esac ;;
   p1-aio)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig
+      config) board_defconfig "$P1_AIO_OUT" p1aio_defconfig ;;
+      kernel) board_defconfig "$P1_AIO_OUT" p1aio_defconfig
               make -C "$P1_AIO_OUT" linux-reconfigure ;;
-      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIO_OUT" p1aio_defconfig
+      all)    board_defconfig "$P1_AIO_OUT" p1aio_defconfig
               make -C "$P1_AIO_OUT" ;;
       *) echo "usage: $0 p1-aio [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
   p1-air)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIR_OUT" p1air_defconfig ;;
-      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$P1_AIR_OUT" p1air_defconfig
+      config) board_defconfig "$P1_AIR_OUT" p1air_defconfig ;;
+      all)    board_defconfig "$P1_AIR_OUT" p1air_defconfig
               make -C "$P1_AIR_OUT" ;;
       *) echo "usage: $0 p1-air [config|all]" >&2; exit 1 ;;
     esac ;;
@@ -148,15 +174,15 @@ case "${1:-all}" in
     # `recovery` then builds the slim upload recovery kernel the flasher boots
     # through the HID loader (images/kernel-recovery.img) from a copy of it.
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig ;;
+      config) board_defconfig "$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig ;;
       # A reconfigured kernel needs its out-of-tree modules rebuilt too, or they
       # are rejected at load (struct module layout differs): no GPIO, no display.
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
+      kernel) board_defconfig "$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
               make -C "$STEADYDIGITAL_FLASH_OUT" linux-reconfigure
               for p in $(make -s -C "$STEADYDIGITAL_FLASH_OUT" linux-show-rdepends); do
                   make -C "$STEADYDIGITAL_FLASH_OUT" "$p-rebuild"; done ;;
       all)    need_native_runtime ascent
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
+              board_defconfig "$STEADYDIGITAL_FLASH_OUT" skyzonesteadydigital_flash_defconfig
               make -C "$STEADYDIGITAL_FLASH_OUT" ;;
       recovery) "$EXT/board/common/ar9311/recovery-kernel.sh" "$STEADYDIGITAL_FLASH_OUT" skyzone-steadydigital-flash SteadyDigital fpvos-steadydigital-recovery ;;
       *) echo "usage: $0 skyzone-steadydigital-flash [config|kernel|all|recovery]" >&2; exit 1 ;;
@@ -164,11 +190,11 @@ case "${1:-all}" in
   ascent-vrx)
     # Kernel, board DTB and initramfs for RAM boot through the existing U-Boot.
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_OUT" ascentvrx_defconfig ;;
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_OUT" ascentvrx_defconfig
+      config) board_defconfig "$ASCENT_VRX_OUT" ascentvrx_defconfig ;;
+      kernel) board_defconfig "$ASCENT_VRX_OUT" ascentvrx_defconfig
               make -C "$ASCENT_VRX_OUT" linux-reconfigure ;;
       all)    need_native_runtime ascent
-              make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_OUT" ascentvrx_defconfig
+              board_defconfig "$ASCENT_VRX_OUT" ascentvrx_defconfig
               make -C "$ASCENT_VRX_OUT" ;;
       *) echo "usage: $0 ascent-vrx [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
@@ -188,16 +214,25 @@ case "${1:-all}" in
     esac ;;
   air)
     case "${2:-all}" in
-      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$AIR_OUT" ascentlite_defconfig ;;
+      config) board_defconfig "$AIR_OUT" ascentlite_defconfig ;;
       # reconfigure, so a change to the config fragment is picked up
-      kernel) make -C "$BR" BR2_EXTERNAL="$EXT" O="$AIR_OUT" ascentlite_defconfig
+      kernel) board_defconfig "$AIR_OUT" ascentlite_defconfig
               make -C "$AIR_OUT" linux-reconfigure ;;
-      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$AIR_OUT" ascentlite_defconfig
+      all)    board_defconfig "$AIR_OUT" ascentlite_defconfig
               make -C "$AIR_OUT" ;;
       *) echo "usage: $0 air [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
+  gt-pro)
+    # The Ascent GT Pro 4W air unit: kernel, root filesystem and app volume,
+    # in output/ascent-gt-pro/images/bank
+    case "${2:-all}" in
+      config) board_defconfig "$GT_PRO_OUT" ascentgtpro_defconfig ;;
+      all)    board_defconfig "$GT_PRO_OUT" ascentgtpro_defconfig
+              make -C "$GT_PRO_OUT" ;;
+      *) echo "usage: $0 gt-pro [config|all]" >&2; exit 1 ;;
+    esac ;;
   config)
-    make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT" ascentvrxpro_defconfig ;;
+    board_defconfig "$ASCENT_VRX_PRO_OUT" ascentvrxpro_defconfig ;;
   kestrel)
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT" kestrel-rebuild ;;
   # The boot chain is rebuilt right before every card: Buildroot rebuilds a
@@ -209,9 +244,9 @@ case "${1:-all}" in
     "$ROOT/boot/mk-sd-image.sh" ;;
   all)
     need_vendor
-    make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT" ascentvrxpro_defconfig
+    board_defconfig "$ASCENT_VRX_PRO_OUT" ascentvrxpro_defconfig
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT"
     make -C "$ASCENT_VRX_PRO_OUT" fpvos-bootchain-rebuild
     "$ROOT/boot/mk-sd-image.sh" ;;
-  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|ascent-vrx [config|kernel|all]|ascent-f401 [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
+  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|ascent-f401 [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
 esac

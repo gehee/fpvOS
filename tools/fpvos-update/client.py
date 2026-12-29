@@ -229,7 +229,11 @@ def connect(path, board):
     except Exception:
         os.close(fd)
         raise
-    return fd, Client(fd, board)
+    # The Draco Air's installer can leave the receiver silent for minutes
+    # around its clean-mode reboot; every other board answers in seconds,
+    # where a stall is a fault worth surfacing quickly.
+    timeout = 180 if board.get('name') == 'draco-air' else 30
+    return fd, Client(fd, board, timeout=timeout)
 
 
 def disconnect(fd):
@@ -283,7 +287,15 @@ def main():
     try:
         result = client.info()
         if args.command in ('clean', 'verify', 'install'):
-            if client.clean():
+            try:
+                do_clean = client.clean()
+            except (EOFError, TimeoutError, OSError):
+                if args.board != 'draco-air':
+                    raise
+                # The Draco's receiver drops USB while answering a clean:
+                # it is rebooting anyway.
+                do_clean = True
+            if do_clean:
                 disconnect(fd)
                 fd = None
                 fd, client, result = reconnect(args.port, board, clean=True)

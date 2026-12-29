@@ -6,15 +6,16 @@
  *
  * It answers the vendor's PC tool, the fpvOS Flasher and fpvOS's client in
  * the stock dialect (FIND_DEVICE as stock fills it) and installs an ASW air
- * image as stock does, on the bank the unit did not boot from, then switches
- * the boot bank to it. Unlike stock it reads every block back before the
- * switch, and leaves U-Boot and its environment alone when the image's are the
+ * image. Unlike stock it reads every block back before it switches the boot
+ * bank, and leaves U-Boot and its environment alone when the image's are the
  * ones on the flash. See lite-updater-re/stock-updater.md for the stock side.
  *
- * Back to stock: a first install from stock leaves stock on the other bank,
- * and the receiver's "stock" switches the boot bank to it when it is really
- * there (stock_firmware); after an fpvOS update that bank holds the previous
- * fpvOS, and it is refused.
+ * The bank: a first install from stock leaves stock on the other bank, and an
+ * fpvOS update never writes over it, whichever bank that is: it rewrites the
+ * bank it runs from (install, own_bank_ready), with the stock bank selected
+ * meanwhile, so a power cut starts stock. Without stock on the other bank it
+ * writes that one, as stock's updater does. The receiver's "stock" switches the
+ * boot bank to stock when it is really there (stock_firmware).
  *
  * FPVOS_LITE_ROOT puts every path under a directory, for host tests: there
  * the MTD partitions are plain files with 128 KiB erase blocks, their bad
@@ -22,14 +23,19 @@
  * dead after N block writes (a power cut). mtdN.weak lists blocks that do not
  * take the data ("B" always, "B N" the first N writes), mtdN.nomark blocks
  * that cannot be marked bad.
+ *
+ * FPVOS_ASCENT_GT_PRO: built into the GT Pro's (backends/ascent-gt-pro/gt.c),
+ * which answers and switches back to stock but never installs.
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
 #include <libgen.h>
 #include <limits.h>
 #include <mtd/mtd-user.h>
+#include <mtd/ubi-user.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -38,6 +44,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -97,6 +104,9 @@ static int opt_clean, opt_t, opt_b, opt_e, opt_r;
 static const char *device_name(void)
 {
 	switch (opt_t) {
+#ifdef FPVOS_ASCENT_GT_PRO
+	case 486: return "Ascent_GT_pro";
+#endif
 	case 472: return "Ascent_lite_plus";
 	case 482: return "Ascent_lite";
 	case 492: return "Ascent_RC";
@@ -111,6 +121,16 @@ static char firmware_prefix[24] = "Ascent";
 
 static void read_app_version(void)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	/* its root filesystem is fpvOS's, with no app.version: the version the
+	 * image was installed under */
+	app_version[0] = 17;
+	app_version[1] = 5;
+	app_version[2] = 16;
+	image_board = 4;
+	snprintf(firmware_prefix, sizeof(firmware_prefix), "Ascent_G_Sky");
+	return;
+#endif
 	char text[1024], *p;
 	if (read_text("/etc/app.version", text, sizeof(text)))
 		return;
@@ -182,6 +202,9 @@ static int cpu_temperature(void)
 {
 	if (simulated())
 		return 0;
+#ifdef FPVOS_ASCENT_GT_PRO
+	return gt_temperature();
+#endif
 	FILE *f = popen("sh /usrdata/fpv/temp_measure.sh 1 2>/dev/null", "r");
 	char line[64] = {0};
 	if (!f)
@@ -197,7 +220,11 @@ static char serial_number[64], hardware[64];
 /* The firmware field keeps stock's name and version for the vendor's PC tool;
  * fpvOS's own version (scripts/fpvos-version) goes in the SDK field, which
  * the PC tool does not check. */
+#ifdef FPVOS_ASCENT_GT_PRO
+#define VERSION_FILE "/etc/fpvos-version"
+#else
 #define VERSION_FILE "/usrdata/fpv/air/VERSION"
+#endif
 
 void fpvos_board_find_device(unsigned char b[300], const char *detail)
 {
@@ -231,8 +258,14 @@ int fpvos_board_destination(const unsigned char path[128], int *install, int *se
 	return 1;
 }
 
-/* fpvOS_usb, which the receiver asks for the normal and bridge modes. */
+/* fpvOS_usb, which the receiver asks for the normal and bridge modes: in the
+ * app volume on the Lite (a script that picks the board's settings), in the
+ * GT Pro's own root filesystem. */
+#ifdef FPVOS_ASCENT_GT_PRO
+#define FPVOS_USB "/usr/sbin/fpvos-usb"
+#else
 #define FPVOS_USB "/usrdata/fpv/air/fpvos-usb"
+#endif
 
 /* Out of bridge mode before the serial gadget changes or goes (a reboot, the
  * switch to RNDIS): stock's shutdown knows nothing of it, and the gadget
@@ -257,6 +290,12 @@ static void leave_bridge(void)
  * file does at the next boot. */
 void fpvos_board_network(int reboot, int clean)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	(void)reboot;
+	(void)clean;
+	gt_network();
+	return;
+#endif
 	pid_t child = fork();
 	if (child)
 		return;
@@ -315,6 +354,14 @@ static int mtd_open(struct mtd *m, int number)
 	snprintf(dev, sizeof(dev), "/dev/mtd%d", number);
 	at(p, sizeof(p), dev);
 	m->fd = open(p, O_RDWR | O_CLOEXEC);
+#ifdef FPVOS_ASCENT_GT_PRO
+	/* Stock's bank has read-only nodes alone there (flash-guard). */
+	if (m->fd < 0) {
+		snprintf(dev, sizeof(dev), "/dev/mtd%dro", number);
+		at(p, sizeof(p), dev);
+		m->fd = open(p, O_RDONLY | O_CLOEXEC);
+	}
+#endif
 	if (m->fd < 0)
 		return -1;
 	if (simulated()) {
@@ -776,10 +823,31 @@ static uint32_t ubi_data_offset(const struct mtd *m, const unsigned char *b)
  * updater moved aside. */
 static const char *const fpvos_names[] = {"air", "fpvos-usb", "kestrel-air.version", "ar_fpvhs_upgrade.stock"};
 
-/* The names in the UBIFS directory entries of app volume M, read off the
- * flash (nothing attached): *fpvos 1 when one is fpvOS's, *updater 1 when
- * stock's ar_fpvhs_upgrade is there. Each entry's CRC is checked; obsolete
- * entries count too, so an fpvOS name anywhere is fpvOS. -1 when the
+/* The names in the UBIFS directory entries of one block of an app volume, P,
+ * its data at D: *fpvos 1 when one is fpvOS's, *updater 1 when stock's
+ * ar_fpvhs_upgrade is there. Each entry's CRC is checked; obsolete entries
+ * count too, so an fpvOS name anywhere is fpvOS. */
+static void block_names(const unsigned char *b, uint32_t d, uint32_t size, int *fpvos, int *updater)
+{
+	/* UBIFS nodes are 8-byte aligned in the LEB; a directory entry (2) or an
+	 * extended attribute entry (3) is 56 bytes, the name and its NUL. */
+	for (uint32_t o = d; o + 57 <= size; o += 8) {
+		const unsigned char *p = b + o;
+		if (fpvos_get_le32(p) != 0x06101831 || (p[20] != 2 && p[20] != 3))
+			continue;
+		uint32_t len = fpvos_get_le32(p + 16), nlen = p[50] | p[51] << 8;
+		if (len != 57 + nlen || len > size - o ||
+		    fpvos_get_le32(p + 4) != fpvos_crc32_update(~0U, p + 8, len - 8))
+			continue;
+		for (unsigned i = 0; i < sizeof(fpvos_names) / sizeof(*fpvos_names); i++)
+			if (nlen == strlen(fpvos_names[i]) && !memcmp(p + 56, fpvos_names[i], nlen))
+				*fpvos = 1;
+		if (nlen == 16 && !memcmp(p + 56, "ar_fpvhs_upgrade", 16))
+			*updater = 1;
+	}
+}
+
+/* Those of app volume M, read off the flash (nothing attached). -1 when the
  * volume's first good block has no UBI header. */
 static int app_names(struct mtd *m, int *fpvos, int *updater)
 {
@@ -791,25 +859,26 @@ static int app_names(struct mtd *m, int *fpvos, int *updater)
 		uint32_t d;
 		if (mtd_bad(m, b) || mtd_read(m, b, back, m->erasesize) || !(d = ubi_data_offset(m, back)))
 			continue;
-		/* UBIFS nodes are 8-byte aligned in the LEB; a directory entry
-		 * (2) or an extended attribute entry (3) is 56 bytes, the name
-		 * and its NUL. */
-		for (uint32_t o = d; o + 57 <= m->erasesize; o += 8) {
-			const unsigned char *p = back + o;
-			if (fpvos_get_le32(p) != 0x06101831 || (p[20] != 2 && p[20] != 3))
-				continue;
-			uint32_t len = fpvos_get_le32(p + 16), nlen = p[50] | p[51] << 8;
-			if (len != 57 + nlen || len > m->erasesize - o ||
-			    fpvos_get_le32(p + 4) != fpvos_crc32_update(~0U, p + 8, len - 8))
-				continue;
-			for (unsigned i = 0; i < sizeof(fpvos_names) / sizeof(*fpvos_names); i++)
-				if (nlen == strlen(fpvos_names[i]) && !memcmp(p + 56, fpvos_names[i], nlen))
-					*fpvos = 1;
-			if (nlen == 16 && !memcmp(p + 56, "ar_fpvhs_upgrade", 16))
-				*updater = 1;
-		}
+		block_names(back, d, m->erasesize, fpvos, updater);
 	}
 	return 0;
+}
+
+/* Whether IMG is stock firmware (Caddx's, flashed from fpvOS to go back):
+ * stock's updater in its app volume and nothing of fpvOS's. M: an app volume's
+ * partition, for its geometry. */
+static int image_is_stock(const struct image *img, const struct mtd *m)
+{
+	int fpvos = 0, updater = 0;
+	for (uint32_t at = 0; at < img->section[4].length; at += m->erasesize) {
+		uint32_t n = img->section[4].length - at, d;
+		if (n > m->erasesize)
+			n = m->erasesize;
+		memset(back, 0xff, m->erasesize);
+		if (pread(img->fd, back, n, img->section[4].offset + at) == (ssize_t)n && (d = ubi_data_offset(m, back)))
+			block_names(back, d, m->erasesize, &fpvos, &updater);
+	}
+	return updater && !fpvos;
 }
 
 /* Whether BANK holds stock firmware, whole: a kernel (FIT or legacy uImage,
@@ -874,8 +943,8 @@ static int stock_firmware(int bank, char *why, size_t why_size)
 }
 
 /* The receiver's "stock": the boot bank switched to the other one, only when
- * that holds stock firmware (a first install from stock leaves it there; an
- * fpvOS update writes over it). The reboot follows the reply. */
+ * that holds stock firmware (a first install from stock leaves it there, and
+ * fpvOS updates keep it). The reboot follows the reply. */
 static int stock_return(void)
 {
 	char why[96];
@@ -896,6 +965,184 @@ static int stock_return(void)
 	return 0;
 }
 
+/* What the host asks before an install (command 211): that fpvOS updates keep
+ * stock here, and what the other bank holds. */
+int fpvos_board_banks(char *out, size_t size)
+{
+	char why[96];
+	if (exists("/run/bootsel0") == exists("/run/bootsel1"))
+		return -1;
+	int bank = !exists("/run/bootsel1");
+	int r = stock_firmware(bank, why, sizeof(why));
+	return snprintf(out, size, "keeps-stock 1\nbank %d\nother %s\n", !bank, !r ? "stock" : r == 3 ? "fpvos" : "none");
+}
+
+/* ------------------------------------------ the bank it runs from ----- */
+
+/* The UBI device partition NUMBER is attached as, or -1. */
+static int ubi_of(int number)
+{
+	char p[PATH_MAX], text[32];
+	for (int i = 0; i < 32; i++) {
+		snprintf(p, sizeof(p), "/sys/class/ubi/ubi%d/mtd_num", i);
+		if (!read_text(p, text, sizeof(text)) && atoi(text) == number)
+			return i;
+	}
+	return -1;
+}
+
+/* Whether the volume the running system has open as UBI device UBI holds what
+ * section INDEX would put there: every logical block of the image, read through
+ * UBI (which moves blocks about and rewrites its own tables, so the partition
+ * itself need not be the image any more). */
+static int volume_is_image(int ubi, const struct mtd *m, const struct image *img, int index)
+{
+	char p[PATH_MAX];
+	int same = 0;
+	snprintf(p, sizeof(p), "/dev/ubi%d_0", ubi);
+	char dev[PATH_MAX];
+	at(dev, sizeof(dev), p);
+	int fd = open(dev, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	for (uint32_t o = 0; o < img->section[index].length; o += m->erasesize) {
+		uint32_t n = img->section[index].length - o, d, v;
+		if (n > m->erasesize)
+			n = m->erasesize;
+		memset(block, 0xff, m->erasesize);
+		if (pread(img->fd, block, n, img->section[index].offset + o) != (ssize_t)n || !(d = ubi_data_offset(m, block)))
+			goto no;
+		v = fpvos_get_be32(block + 16);
+		if (v < 64 || v > d - 64)
+			goto no;
+		if (memcmp(block + v, "UBI!", 4))
+			continue;               /* a block with nothing in it */
+		uint32_t volume = fpvos_get_be32(block + v + 8), lnum = fpvos_get_be32(block + v + 12), leb = m->erasesize - d;
+		if (volume >= 0x7fffefff)
+			continue;               /* UBI's own */
+		if (volume || pread(fd, back, leb, (off_t)lnum * leb) != (ssize_t)leb || memcmp(back, block + d, leb))
+			goto no;
+		same = 1;
+	}
+	close(fd);
+	return same;
+no:
+	close(fd);
+	return 0;
+}
+
+/* Whether process PID has anything of DIR's open, runs from it or stands in
+ * it. */
+static int uses(const char *pid, const char *dir)
+{
+	static const char *const links[] = {"cwd", "exe", "root"};
+	char p[PATH_MAX], to[PATH_MAX];
+	size_t len = strlen(dir);
+	ssize_t n;
+	for (unsigned i = 0; i < 3; i++) {
+		snprintf(p, sizeof(p), "/proc/%s/%s", pid, links[i]);
+		if ((n = readlink(p, to, sizeof(to) - 1)) > 0 && (to[n] = 0, !strncmp(to, dir, len)) && (!to[len] || to[len] == '/'))
+			return 1;
+	}
+	snprintf(p, sizeof(p), "/proc/%s/fd", pid);
+	DIR *d = opendir(p);
+	struct dirent *e;
+	int found = 0;
+	while (d && !found && (e = readdir(d))) {
+		char f[PATH_MAX + 300];
+		snprintf(f, sizeof(f), "%s/%s", p, e->d_name);
+		found = (n = readlink(f, to, sizeof(to) - 1)) > 0 && (to[n] = 0, !strncmp(to, dir, len)) && to[len] == '/';
+	}
+	if (d)
+		closedir(d);
+	return found;
+}
+
+/* Lets go of app volume partition NUMBER: unmounted and detached, so that it
+ * can be written. In the clean system only: nothing there needs it any more (the
+ * updater runs from /tmp), but what stock's script started from its directory
+ * still stands in it (telnetd) and is ended. -1 when it stays in use; nothing
+ * has been written then. */
+static int release_volume(int number)
+{
+	int ubi = ubi_of(number);
+	if (ubi < 0)
+		return mtd_in_use(number) ? -1 : 0;
+	if (simulated()) {
+		char p[PATH_MAX], q[64];
+		if (exists("/usrdata.busy"))
+			return -1;
+		snprintf(q, sizeof(q), "/sys/class/ubi/ubi%d/mtd_num", ubi);
+		at(p, sizeof(p), q);
+		return unlink(p);
+	}
+	for (int attempt = 0; attempt < 20; attempt++) {
+		char line[1024], device[64], where[256], mine[32];
+		int mounted = 0;
+		size_t len = (size_t)snprintf(mine, sizeof(mine), "/dev/ubi%d_", ubi);
+		FILE *f = fopen("/proc/mounts", "r");
+		if (!f)
+			return -1;
+		while (fgets(line, sizeof(line), f)) {
+			if (sscanf(line, "%63s %255s", device, where) != 2 || strncmp(device, mine, len))
+				continue;
+			if (!umount2(where, 0))
+				continue;
+			mounted = 1;
+			DIR *d = opendir("/proc");
+			struct dirent *e;
+			while (d && (e = readdir(d))) {
+				pid_t pid = (pid_t)atoi(e->d_name);
+				if (pid > 1 && pid != getpid() && pid != getppid() && uses(e->d_name, where)) {
+					fprintf(stderr, "fpvos-update: process %d is in %s: ended\n", (int)pid, where);
+					kill(pid, SIGKILL);
+				}
+			}
+			if (d)
+				closedir(d);
+		}
+		fclose(f);
+		if (!mounted) {
+			int32_t device_number = ubi, ctrl = open("/dev/ubi_ctrl", O_RDONLY | O_CLOEXEC);
+			int r = ctrl < 0 ? -1 : ioctl(ctrl, UBI_IOCDET, &device_number);
+			if (ctrl >= 0)
+				close(ctrl);
+			if (!r)
+				return 0;
+		}
+		usleep(100000);
+	}
+	return -1;
+}
+
+/* Makes the bank the unit runs from writable: SKIP says which sections stay as
+ * they are because the flash has them already. The root filesystem of the Lite
+ * is in use throughout: fpvOS's images all carry stock's, unchanged, so it is
+ * the one already there, or the image is refused. (The GT Pro's update system
+ * is wholly in RAM and none of its bank is in use.) */
+static int own_bank_ready(const struct image *img, int bank, int skip[SECTIONS], char *why, size_t why_size)
+{
+	for (int i = 2; i < 4; i++) {
+		struct mtd m;
+		if (mtd_open(&m, bank_mtd[bank][i])) {
+			snprintf(why, why_size, "cannot open mtd%d", bank_mtd[bank][i]);
+			return -1;
+		}
+		int ubi = ubi_of(bank_mtd[bank][i]), used = mtd_in_use(bank_mtd[bank][i]);
+		skip[i] = ubi >= 0 ? volume_is_image(ubi, &m, img, i) : !used && section_on_flash(&m, img, i);
+		close(m.fd);
+		if (used && !skip[i]) {
+			snprintf(why, why_size, "another %s: go back to stock, install there", section_names[i]);
+			return -1;
+		}
+	}
+	if (release_volume(bank_mtd[bank][4])) {
+		snprintf(why, why_size, "the app volume is in use");
+		return -1;
+	}
+	return 0;
+}
+
 static int install(const char *path)
 {
 	struct image img;
@@ -912,14 +1159,28 @@ static int install(const char *path)
 		status(0, -1, "install failed: %s", why);
 		return 1;
 	}
-	int bank = !booted;
-	fprintf(stderr, "fpvos-update: image %u.%u.%u, booted bank %d, writing bank %d\n",
-		img.version[0], img.version[1], img.version[2], booted, bank);
+	/* Stock on the other bank stays there: an fpvOS image goes over the
+	 * fpvOS that is running. Stock's own image goes over the stock there. */
+	int bank = !booted, own = 0, skip[SECTIONS] = {0};
+	if (!stock_firmware(bank, why, sizeof(why))) {
+		struct mtd m;
+		if (mtd_open(&m, bank_mtd[bank][4])) {
+			status(0, -1, "install failed: cannot open mtd%d", bank_mtd[bank][4]);
+			return 1;
+		}
+		own = !image_is_stock(&img, &m);
+		close(m.fd);
+		if (own)
+			bank = booted;
+	}
+	int fallback = !bank;           /* what a power cut meanwhile starts */
+	fprintf(stderr, "fpvos-update: image %u.%u.%u, booted bank %d, writing bank %d%s\n",
+		img.version[0], img.version[1], img.version[2], booted, bank, own ? ", stock stays on the other" : "");
 	all_bytes = done_bytes = 0;
 	new_bad = 0;
 	failure[0] = 0;
 	for (int i = 2; i < SECTIONS; i++) {
-		if (img.section[i].upgrade && mtd_in_use(bank_mtd[bank][i])) {
+		if (!own && img.section[i].upgrade && mtd_in_use(bank_mtd[bank][i])) {
 			status(0, -1, "install failed: mtd%d is in use", bank_mtd[bank][i]);
 			return 1;
 		}
@@ -944,16 +1205,27 @@ static int install(const char *path)
 			return 1;
 		}
 	}
-	/* The record names the booted bank while the other one is written. An
-	 * install with no restart since names the bank about to be rewritten:
-	 * the booted bank, which is running and so boots, is selected again
-	 * first, or a power cut mid-write would boot a half-written bank. */
+	if (own) {
+		if (own_bank_ready(&img, bank, skip, why, sizeof(why))) {
+			status(0, -1, "install failed: %.47s", why);
+			return 1;
+		}
+		for (int i = 2; i < SECTIONS; i++)
+			if (skip[i]) {
+				fprintf(stderr, "fpvos-update: the %s on the flash is the image's: not written\n", section_names[i]);
+				all_bytes -= img.section[i].length;
+			}
+	}
+	/* The record names the bank that is not written, before anything is: stock's
+	 * when fpvOS rewrites its own, else the booted one, which is running and so
+	 * boots (an install with no restart since names the other). A power cut
+	 * mid-write would boot a half-written bank otherwise. */
 	int selected = selected_bank();
-	if (selected != booted) {
-		fprintf(stderr, "fpvos-update: the boot record names bank %d, not the booted %d: selecting bank %d before writing bank %d\n",
-			selected, booted, booted, bank);
-		status(4, 3, "selecting bank %d while bank %d is written", booted, bank);
-		if (select_bank(booted)) {
+	if (selected != fallback) {
+		fprintf(stderr, "fpvos-update: the boot record names bank %d: selecting bank %d before writing bank %d\n",
+			selected, fallback, bank);
+		status(4, 3, "selecting bank %d while bank %d is written", fallback, bank);
+		if (select_bank(fallback)) {
 			if (failure[0])
 				status(0, -1, "install failed: %s", failure);
 			else
@@ -977,6 +1249,8 @@ static int install(const char *path)
 	}
 	for (int i = 2; i < SECTIONS; i++) {
 		struct mtd m;
+		if (skip[i])
+			continue;
 		if (mtd_open(&m, bank_mtd[bank][i])) {
 			status(0, -1, "install failed: cannot open mtd%d", bank_mtd[bank][i]);
 			return 1;
@@ -1077,8 +1351,19 @@ static int helper(int argc, char **argv)
 	if (!strcmp(op, "clean")) {
 		/* Stock's way into its clean system: a flag file and a reboot. */
 		char p[PATH_MAX];
+#ifdef FPVOS_ASCENT_GT_PRO
+		/* fpvOS's own update system, in RAM (usr/sbin/ram-root) */
+		if (exists("/run/update-mode"))
+			return 0;
+		if (!exists("/run/usrdata.mounted")) {
+			fprintf(stderr, "the app volume is not mounted\n");
+			return 1;
+		}
+		at(p, sizeof(p), "/usrdata/update-mode");
+#else
 		leave_bridge();
 		at(p, sizeof(p), "/factory/sirius-clean-system-flag");
+#endif
 		FILE *f = fopen(p, "w");
 		if (!f || fputs("usb\n", f) < 0 || fclose(f))
 			return 1;
@@ -1111,6 +1396,9 @@ static int helper(int argc, char **argv)
 #define BOARD_FILE "/usrdata/fpv/air/updater.board"
 static void remember_board(void)
 {
+#ifdef FPVOS_ASCENT_GT_PRO
+	return;
+#endif
 	char text[64], line[64];
 	int t, b, e, r = 0;
 	if (!opt_clean) {
@@ -1173,6 +1461,10 @@ int fpvos_board_main(int argc, char **argv)
 	snprintf(hardware, sizeof(hardware), "FPV-Ascent-Sky-%d-V%d.%d-%d.%d", opt_t,
 		 opt_b >> 4, opt_b & 15, last >> 4, last & 15);
 
+	/* stock's clean system starts it standing in the app volume, which could
+	 * then not be unmounted (release_volume) */
+	if (chdir("/"))
+		return 1;
 	char self[PATH_MAX], tty[PATH_MAX], dir[PATH_MAX];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
 	if (n <= 0)
