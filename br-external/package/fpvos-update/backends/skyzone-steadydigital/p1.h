@@ -70,6 +70,7 @@ int p1_read_checked(int fd, void *buffer, size_t size, off_t offset);
 int p1_atomic(const char *path, const void *data, size_t size, unsigned mode);
 int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number);
 int p1_gpt_read(unsigned char gpt[SD_GPT_BYTES]);
+int p1_gpt_seed(void);
 int p1_select_bank(unsigned bank);
 int p1_flash_image(unsigned bank, unsigned index, const char *path, int writing);
 int p1_kernel_kind(unsigned bank);

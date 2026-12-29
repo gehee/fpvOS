@@ -13,6 +13,9 @@
     "HGLRC_PRO_V2.0.0B03", "HGLRC_VRXPro_V2.0.0B04", "HGLRC_VRXPro_V2.0.0B05"
 #define SD_LABEL "Draco"
 #define SD_REQUIRE_EMPTY_GPT1 1
+/* No stock image carries a GPT and artosyn_upgrade erases both copies, so a
+ * freshly flashed unit has a blank gpt0: seed the factory record into it. */
+#define SD_SEED_FACTORY_GPT 1
 #define SD_KERNEL_MATCH_BYTES sizeof(P1_KERNEL_NAME)
 
 /* Verified tester GPT: 127 MiB logical disk; extra zero-filled page. */

@@ -224,6 +224,10 @@ int p1_preflight(void)
 {
     stock = p1_stock();
     if (stock < 0) { fprintf(stderr,"Unrecognized " SD_LABEL " runtime\n"); return -1; }
+#ifdef SD_SEED_FACTORY_GPT
+    /* A gpt0 erased by artosyn_upgrade is seeded with the factory record. */
+    if (stock && p1_gpt_seed()) return -1;
+#endif
     unsigned char gpt[SD_GPT_BYTES];
     if (p1_gpt_read(gpt)) { fprintf(stderr,"Unrecognized " SD_LABEL " partition layout/selection\n"); return -1; }
     return 0;

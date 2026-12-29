@@ -326,8 +326,9 @@ static void hold_signals(void)
 int main(int argc, char **argv)
 {
     if (argc < 2 || geteuid()) return 2;
-    /* Layout inspection is read-only and also works on stock roots without
-     * /run. Installation still requires the private RAM workspace and lock. */
+    /* Layout inspection is read-only (a blank gpt0 is seeded with the factory
+     * record) and also works on stock roots without /run. Installation still
+     * requires the private RAM workspace and lock. */
     if (argc == 2 && !strcmp(argv[1], "preflight")) {
         if (p1_preflight()) return 1;
         puts(SD_LABEL " NAND layout verified (read-only; no installation performed)");
