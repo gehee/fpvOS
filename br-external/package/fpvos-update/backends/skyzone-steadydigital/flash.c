@@ -48,40 +48,53 @@ static int write_record(int fd, const unsigned char *data)
 }
 
 #ifdef SD_SEED_FACTORY_GPT
-/* artosyn_upgrade erases gpt0/gpt1 and no stock image carries a table, so a
- * freshly flashed unit has a blank GPT: stock U-Boot falls back to fixed
- * offsets, but the preflight needs the record. Seed the factory one
- * (gpt-factory.h, included ahead of this file by the board) and erase gpt1,
- * which SD_REQUIRE_EMPTY_GPT1 wants at 0xFF and artosyn leaves at zeros. */
+/* A stock flash can leave the GPT area in either of two states the preflight
+ * rejects: blank (ertosyn erased it and no stock image carries a table), or
+ * carrying artosyn's own record in gpt1, which SD_REQUIRE_EMPTY_GPT1 wants at
+ * 0xFF. Seed the factory record (gpt-factory.h, included ahead of this file by
+ * the board) when gpt0 is blank or its record does not validate, and erase
+ * gpt1 whenever it is not already empty. */
 int p1_gpt_seed(void)
 {
     unsigned char rec[SD_GPT_BYTES];
     unsigned number, other;
     int ro = p1_mtd("gpt0",0x100000,0x40000,&number);
     if (ro < 0) return 0;
+    int blank = 1, invalid = 0;
     if (p1_read_checked(ro,rec,sizeof(rec),0)) { close(ro); return 0; }
-    int blank = 1;
     for (size_t i = 0; i < sizeof(rec) && blank; i++)
-        if (rec[i] != 0xff) blank = 0;
-    if (!blank) { close(ro); return 0; }
-    int fd = writable(ro,number); close(ro);
-    if (fd < 0) return -1;
-    memset(rec,0,sizeof(rec));
-    memcpy(rec,sd_factory_gpt,sizeof(sd_factory_gpt));
-    int rc = write_record(fd,rec);
-    close(fd);
-    if (rc) { fprintf(stderr,SD_LABEL ": the factory GPT could not be written; keep the unit powered\n"); return -1; }
+        if (rec[i] != 0xff) { blank = 0; invalid = !sd_layout(rec,NULL); }
+    if (blank || invalid) {
+        int fd = writable(ro,number); close(ro);
+        if (fd < 0) return -1;
+        memset(rec,0,sizeof(rec));
+        memcpy(rec,sd_factory_gpt,sizeof(sd_factory_gpt));
+        int rc = write_record(fd,rec);
+        close(fd);
+        if (rc) { fprintf(stderr,SD_LABEL ": the factory GPT could not be written; keep the unit powered\n"); return -1; }
+        printf(SD_LABEL ": seeded the factory GPT%s\n", blank ? "" : " over a record that did not validate");
+    }
+    else close(ro);
     int g1 = p1_mtd("gpt1",0x140000,0x40000,&other);
     if (g1 < 0) return -1;
     int fd1 = writable(g1,other); close(g1);
     if (fd1 < 0) return -1;
-    struct erase_info_user erase = {.length=0x20000};
-    for (unsigned blk = 0; blk < 2; blk++) {
-        erase.start = blk*0x20000;
-        if (ioctl(fd1,MEMERASE,&erase)) { close(fd1); return -1; }
+    unsigned char page[2048];
+    int dirty = 0;
+    for (off_t off = 0; off < 0x40000 && !dirty; off += sizeof(page)) {
+        if (p1_read_checked(fd1,page,sizeof(page),off)) { dirty = 1; break; }
+        for (size_t i = 0; i < sizeof(page) && !dirty; i++)
+            if (page[i] != 0xff) dirty = 1;
+    }
+    if (dirty) {
+        struct erase_info_user erase = {.length=0x20000};
+        for (unsigned blk = 0; blk < 2; blk++) {
+            erase.start = blk*0x20000;
+            if (ioctl(fd1,MEMERASE,&erase)) { close(fd1); return -1; }
+        }
+        printf(SD_LABEL ": erased the leftover gpt1 record\n");
     }
     close(fd1);
-    printf(SD_LABEL ": seeded the factory GPT; gpt1 erased\n");
     return 0;
 }
 #endif

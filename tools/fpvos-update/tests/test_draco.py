@@ -3,6 +3,7 @@
 import ctypes
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -350,3 +351,43 @@ class DracoFlashTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), '0')
         self.assertEqual((d/'boot-state').read_bytes(), before)
+
+    def seed(self, d, fault=0):
+        return subprocess.run([str(self.build/'flash'), 'seed', '0', str(fault)],
+                              cwd=d, capture_output=True, text=True,
+                              env={**os.environ, 'SD_STOCK': '1'})
+
+    def test_seed_erases_the_record_artosyn_left_in_gpt1(self):
+        d, before = self.state()
+        record = bytes(DracoLayoutTests().record())
+        (d/'gpt1').write_bytes(record + b'\x00'*(0x40000-len(record)))
+        result = self.seed(d)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('erased the leftover gpt1 record', result.stdout)
+        self.assertEqual((d/'gpt1').read_bytes(), b'\xff'*0x40000)
+        self.assertEqual((d/'boot-state').read_bytes(), before)
+
+    def test_seed_rewrites_a_gpt0_that_does_not_validate(self):
+        d, _ = self.state()
+        src = (PKG/'backends/draco/gpt-factory.h').read_text()
+        factory = bytes(int(x, 16) for x in re.findall(
+            r'0[xX]([0-9a-fA-F]{2})',
+            src.split('sd_factory_gpt', 1)[1].split('{', 1)[1].split('}', 1)[0]))
+        self.assertEqual(len(factory), 0xB00)
+        record = factory + b'\x00'*(0x5000-len(factory))
+        (d/'boot-state').write_bytes(b'\x00'*0x20000 + b'\xff'*(0x80000-0x20000))
+        (d/'gpt1').write_bytes(b'\x00'*0x40000)
+        result = self.seed(d)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('seeded the factory GPT over a record that did not validate', result.stdout)
+        self.assertEqual((d/'boot-state').read_bytes()[:len(record)], record)
+        self.assertEqual((d/'gpt1').read_bytes(), b'\xff'*0x40000)
+
+    def test_seed_is_a_noop_once_the_factory_shape_is_there(self):
+        d, before = self.state()
+        (d/'gpt1').write_bytes(b'\xff'*0x40000)
+        result = self.seed(d)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '0')
+        self.assertEqual((d/'boot-state').read_bytes(), before)
+        self.assertEqual((d/'gpt1').read_bytes(), b'\xff'*0x40000)

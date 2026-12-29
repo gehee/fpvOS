@@ -14,13 +14,13 @@ int __real_open(const char *,int,...);
 ssize_t __real_pwrite(int,const void *,size_t,off_t);
 ssize_t __real_pread(int,void *,size_t,off_t);
 /* mtd0 boot-state (stock: gpt0, the same first 256 KiB); 1/2 bank 0
- * kernel/DTB; 3/4 bank 1 kernel/DTB. */
-static const char *const node[] = {"boot-state","kernel0","dtb0","kernel1","dtb1"};
+ * kernel/DTB; 3/4 bank 1 kernel/DTB; 5 stock gpt1. */
+static const char *const node[] = {"boot-state","kernel0","dtb0","kernel1","dtb1","gpt1"};
 int __wrap_open(const char *path,int flags,...) {
     mode_t mode=0;
     if (flags&O_CREAT) { va_list ap;va_start(ap,flags);mode=va_arg(ap,int);va_end(ap); }
     unsigned n;
-    if (sscanf(path,"/dev/mtd%u",&n) == 1) { assert(n < 5); path=node[n]; }
+    if (sscanf(path,"/dev/mtd%u",&n) == 1) { assert(n < 6); path=node[n]; }
     else assert(strncmp(path,"/dev/mtd",8));
     return __real_open(path,flags,mode);
 }
@@ -28,6 +28,7 @@ int p1_stock(void) { const char *s=getenv("SD_STOCK"); return s && *s=='1'; }
 int p1_mtd(const char *name,unsigned offset,unsigned size,unsigned *number) {
     if (!strcmp(name,"boot-state")) { assert(!p1_stock() && offset==0x100000 && size==0x80000); *number=0; }
     else if (!strcmp(name,"gpt0")) { assert(p1_stock() && offset==0x100000 && size==0x40000); *number=0; name="boot-state"; }
+    else if (!strcmp(name,"gpt1")) { assert(p1_stock() && offset==0x140000 && size==0x40000); *number=5; }
     else {
         unsigned bank = name[strlen(name)-1]=='1';
         if (!strcmp(name,p1_kernel_part(bank))) { assert(offset==p1_kernel_offset(bank) && size==0x600000);*number=1+2*bank; }
@@ -90,6 +91,9 @@ int main(int argc,char **argv) {
     assert(argc==4 || argc==6);fault=atoi(argv[3]);
     if (!strcmp(argv[1],"kind")) { printf("%d\n",p1_kernel_kind(atoi(argv[2]))); return 0; }
     if (!strcmp(argv[1],"select")) { int rc=p1_select_bank(atoi(argv[2])); printf("%u\n",pwrites); return rc ? 1 : 0; }
+#ifdef SD_SEED_FACTORY_GPT
+    if (!strcmp(argv[1],"seed")) { int rc=p1_gpt_seed(); printf("%d\n",rc); return rc ? 1 : 0; }
+#endif
     assert(argc==6);
     int rc=p1_flash_image(atoi(argv[4]),atoi(argv[5]),argv[2],strcmp(argv[1],"compare")!=0);
     return rc ? 1 : 0;
