@@ -148,7 +148,8 @@ class DracoLayoutTests(unittest.TestCase):
             self.assertEqual(self.lib.valid(g), 1)
 
     def test_wrong_capacity_rejected_even_with_valid_crc(self):
-        for backup, last in [(0x3ffff, 0x3ffde), (0x3f7ff, 0x3ffde), (0, 0)]:
+        # 0x3ffff/0x3ffde is a geometry Draco's retail units ship, not a fault.
+        for backup, last in [(0x3ffff, 0x3f7de), (0x3f7ff, 0x3ffde), (0, 0)]:
             g = self.record()
             struct.pack_into('<Q', g, 544, backup)
             struct.pack_into('<Q', g, 560, last)
@@ -213,23 +214,26 @@ class WrongUnitTests(unittest.TestCase):
         return self.libs[build].other(ctypes.create_string_buffer(bytes(g)))
 
     def test_each_build_names_the_other_units_flash_and_not_its_own(self):
-        for build, own, foreign, label in (('draco', 'draco', 'skyzone-steadydigital', b'SteadyDigital'),
-                                           ('skyzone-steadydigital', 'skyzone-steadydigital', 'draco', b'Draco')):
+        # Draco's retail units also ship SteadyDigital's 128 MiB geometry, so
+        # on Draco the other unit's header is its own; SteadyDigital names it.
+        for build, own, foreign, label, accepted in (
+                ('draco', 'draco', 'skyzone-steadydigital', b'SteadyDigital', True),
+                ('skyzone-steadydigital', 'skyzone-steadydigital', 'draco', b'Draco', False)):
             with self.subTest(build):
                 lib = self.libs[build]
                 mine = self.record(own)
                 self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(mine))), 1)
                 self.assertIsNone(self.other(build, mine))
                 theirs = self.record(foreign)
-                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(theirs))), 0)
-                self.assertEqual(self.other(build, theirs), label)
+                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(theirs))), 1 if accepted else 0)
+                self.assertEqual(self.other(build, theirs), None if accepted else label)
                 # whichever bank the other unit boots
                 for attr in (0, 1 << 47):
                     flipped = bytearray(theirs)
                     for i in range(128):
                         e = 1024 + 128*i
                         if any(flipped[e:e+128]): struct.pack_into('<Q', flipped, e+48, attr)
-                    self.assertEqual(self.other(build, flipped), label)
+                    self.assertEqual(self.other(build, flipped), None if accepted else label)
 
     def test_only_a_real_header_of_a_known_unit_is_named(self):
         for build in self.libs:
@@ -292,7 +296,8 @@ class DracoFlashTests(unittest.TestCase):
         subprocess.run(common + ['-D'+s+'=unused_'+s for s in
                                 ('p1_stock', 'p1_mtd', 'p1_gpt_read')] +
                        ['-c', str(backend/'storage.c'), '-o', str(cls.build/'storage.o')], check=True)
-        subprocess.run(common + [str(Path(__file__).with_name('sd_flash_sim.c')),
+        subprocess.run(common + ['-include', str(PKG/'backends/draco/gpt-factory.h'),
+                                str(Path(__file__).with_name('sd_flash_sim.c')),
                                 str(cls.build/'storage.o'), '-Wl,--gc-sections'] +
                        ['-Wl,--wrap='+s for s in ('open','ioctl','pwrite','pread','fsync')] +
                        ['-o', str(cls.build/'flash')], check=True)
