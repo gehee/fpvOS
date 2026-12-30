@@ -1,0 +1,46 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] sdio: the interrupt thread and the reader at real-time priority
+
+Only on a host with an SDIO interrupt thread of its own (fpvOS: dw_mmc with
+artosyn,sdio-irq-thread). While either waits for the CPU the radio has nowhere
+to put its data.
+
+Upstream: not submitted
+Signed-off-by: fpvOS contributors <dev@fpvos.local>
+
+--- a/driver/sdio.c
++++ b/driver/sdio.c
+@@ -30,6 +30,7 @@
+ #include <linux/vmalloc.h>
+ #include <linux/sysfs.h>
+ #include <linux/kthread.h>
++#include <linux/sched.h>
+ 
+ #include "arlink_core.h"
+ 
+@@ -75,6 +76,7 @@
+ 	wait_queue_head_t rx_wait;
+ 	struct task_struct *rx_task;
+ 	bool gone;
++	bool rt;                        /* the threads' priorities are set */
+ 	u8 mbox[2];
+ };
+ 
+@@ -350,6 +352,17 @@
+ {
+ 	struct arlink_sdio *s = sdio_get_drvdata(func);
+ 
++	/* A host with an interrupt thread of its own: it and the reader above a
++	 * program's real-time threads. Each works for microseconds and then waits
++	 * for the chip, and while either waits for the CPU the chip has nowhere to
++	 * put its data: a decoder at a low real-time priority lost a tenth of a
++	 * 30 MB/s stream. Set here, in that thread: it gives itself the lowest
++	 * real-time priority as it starts. */
++	if (s && !s->rt && current == func->card->host->sdio_irq_thread) {
++		s->rt = true;
++		sched_set_fifo(current);
++		sched_set_fifo(s->rx_task);
++	}
+ 	if (s && s->d)
+ 		service(s);
+ }

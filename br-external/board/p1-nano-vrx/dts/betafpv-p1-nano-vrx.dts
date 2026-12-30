@@ -262,6 +262,8 @@
 	clock-frequency = <100000000>;
 	max-frequency = <50000000>;
 	artosyn,sdio-overclock-hz = <100000000>;
+	/* The radio's interrupts on a thread of their own, above the analog decoder's. */
+	artosyn,sdio-irq-thread;
 	bus-width = <4>;
 	cap-sd-highspeed;
 	cap-sdio-irq;
