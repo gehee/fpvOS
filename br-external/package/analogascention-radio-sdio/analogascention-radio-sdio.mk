@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-# The analog receiver's radio image for the P1 HD VRXs (AR8030 on SDIO):
+# The analog receiver's radio image for the P1 ground units (AR8030 on SDIO):
 # Open8030 at a commit of its own, not the HD firmware's, plus the patches here.
 # They were made and tested on this commit and its Nano VRX profile. Same
 # compiler and Zephyr as the open8030 package.
