@@ -1,0 +1,134 @@
+One DMA list entry a frame instead of two, fetched by the DMA's second bus master:
+the pauses in the sample stream (30 - 90 steps of 5 ns) go from 5 - 7 % of the unit
+changes to 1 %. Goes on top of 0001; needs a kestrel-gnd that knows header byte 25 bit 7.
+
+--- a/src/rf_device.c
++++ b/src/rf_device.c
+@@ -6986,6 +6986,7 @@
+ static uint16_t zs_dr[24][ZS_DSU];
+ static uint32_t zs_dt[24][ZS_DSU];
+ static struct aa_lli *zs_Lt;
++static uint32_t zs_1f;                      /* one LLI a frame, both its units: none is fetched at the change inside the frame, half the pauses gone (1 % of the changes) */
+ #define ZS_CC 240u                          /* (v8) cycles a counter LLI adds (two block changes and its read; lab) */
+ static uint32_t zs_tnext, zs_tvalid;
+ static uint32_t zs_pnext, zs_R, zs_lapc, zs_fR, zs_fsb;
+@@ -7031,6 +7032,10 @@
+ #define ZS_GBK 168u                         /* (v12f) reads a channel an LLI block: A units 6 blocks, B 3 */
+ #define ZS_H(s) ((s)->mode >= 53u ? 2u : 1u)                     /* units (LLIs) a slot */
+ #define ZS_NL(s) (zs_cm ? zs_P * ZS_H(s) * (s)->nblk : zs_grid ? 24u * (s)->nblk : (ZSTAMP ? 2u : 1u) * ZS_H(s) * (s)->nblk)
++/* The grid's LLIs are fetched by the DMA's second AHB master (LLP bit 0): with the first one, a fetch while the SDIO
++   controller sent a packet waited for it, and the tap was not read for 30 - 90 steps of 5 ns at 5 - 7 % of the unit
++   changes; so 3 - 4 %. */
++#define ZS_LMS 1u
+ #define ZS_LLI(s) (zs_cm || zs_grid ? zs_Lt : AA_DLLI(s))      /* (v8: the LLI table in aa_buf's tail) */
+ /* unit u: chain B? (47 / 49 as before; 51 / 53 the chain bits) */
+ #define ZS_ISU(s, u) (ZS_V5(s) ? (zs_chb >> (u)) & 1u : ZS_ISB(s, u))
+@@ -7117,13 +7122,14 @@
+ 		if (ZSTAMP || zs_cm || s->mode < 55u || s->n != 4032u) { return 0; }
+ 		const uint32_t nu = 2u * s->nblk, hb = s->n / 2u;
+ 		for (uint32_t u = 0; u < nu; u++) {
+-			const uint32_t ub = s->ring + ZS_SLOT * (u / 2u) + ZS_SOFF + (u % 2u) * s->n, isb = ZS_ISU(s, u), un = u + 1u < nu ? u + 1u : 0u;
+-			const uint32_t m = zs_g1 ? 1u : isb ? 3u : 6u, bs = isb ? 4u * ZS_GBK : 2u * ZS_GBK, nc = zs_g1 ? 1u : 2u, ct = zs_g1 ? (isb ? s->n / 4u : s->n / 2u) : ZS_GBK;
++			const uint32_t ub = s->ring + ZS_SLOT * (u / 2u) + ZS_SOFF + (u % 2u) * s->n, isb = ZS_ISU(s, u), un = zs_1f ? (u + 2u < nu ? u + 2u : 0u) : u + 1u < nu ? u + 1u : 0u;
++			if (zs_1f && (u & 1u)) { continue; }
++			const uint32_t m = zs_g1 ? 1u : isb ? 3u : 6u, bs = isb ? 4u * ZS_GBK : 2u * ZS_GBK, nc = zs_g1 ? 1u : 2u, ct = zs_g1 ? (isb ? s->n / 4u : s->n / 2u) << zs_1f : ZS_GBK;
+ 			for (uint32_t c = 0; c < nc; c++) {
+ 				for (uint32_t k = 0; k < m; k++) {
+ 					const struct aa_lli *const l = &L[(2u * u + c) * 6u + k];
+ 					if (l->sar != (isb ? ZS_BTAP(s) : s->tap) || l->dar != ub + c * hb + k * bs || (l->cth & 0xfffu) != ct ||
+-					    l->ctl != (isb ? ZS_GCB : ZS_GCA) || l->llp != (uint32_t)(uintptr_t)(k + 1u < m ? &l[1] : &L[(2u * un + c) * 6u])) { return 0; }
++					    l->ctl != (isb ? ZS_GCB : ZS_GCA) || l->llp != ((uint32_t)(uintptr_t)(k + 1u < m ? &l[1] : &L[(2u * un + c) * 6u]) | ZS_LMS)) { return 0; }
+ 				}
+ 			}
+ 		}
+@@ -7205,6 +7211,7 @@
+ 	zs_lok = 0; zs_pw = 0; zs_lnt = 0; zs_lnl = 0; zs_lpe = 0;   /* (radiodiv v18) */
+ 	zs_lpl = 0; zs_ldn = 0; zs_hy = ZS_HYS;   /* (divfinal v19) */
+ 	zs_sw = zs_g1 ? (n >> 28) & 1u : 0u; if (zs_sw && !zs_gst) { zs_gst = 1u; }   /* (v17: the probe is the stamp's read there) */
++	zs_1f = zs_sw && mode == 59u;   /* (only here the LLIs stay as they are: the antenna is a register's) */
+ 	zs_gms = mode == 59u ? 2u : mode == 57u ? 3u : 1u; zs_gcp = mode == 59u ? 27u : mode == 57u ? 26u : 48u; zs_gpr = mode == 59u ? 6912u : mode == 57u ? 6528u : 6144u;
+ 	if (zs_grid && ((n >> 15) & 0x1ffu || ZSTAMP || (n & 16u) || (n & UINT32_C(0xfe0)) != 4032u)) { zs_grid = 0; zs_g1 = 0; return -22; }   /* (v12: no counters, dense stamps, uncompacted B) */
+ 	{   /* (v8) counter segments: n [17:15] B (MB 4, 6, 8, 12), [20:18] A (MA 1, 2, 4, 8); mode 53, 4032 only */
+@@ -7321,8 +7328,8 @@
+ 		for (uint32_t o = 0x310; o <= 0x330; o += 8) { aa_dw(o, UINT32_C(0xff00)); aa_dw(o + 0x28, 0xffu); }
+ 		for (uint32_t c = 0; c < (zs_g1 ? 1u : 2u); c++) {
+ 			const uint32_t b = 0x58u * c;
+-			aa_dw(b + 0x00, tap0); aa_dw(b + 0x08, s->ring + ZS_SOFF + c * (n / 2u)); aa_dw(b + 0x10, (uint32_t)(uintptr_t)&L[c * 6u]);
+-			aa_dw(b + 0x18, c0); aa_dw(b + 0x1c, zs_g1 ? 2u * n0 : ZS_GBK); aa_dw(b + 0x40, UINT32_C(1) << 10); aa_dw(b + 0x44, 4u | (8u + c) << 7 | c << 11);
++			aa_dw(b + 0x00, tap0); aa_dw(b + 0x08, s->ring + ZS_SOFF + c * (n / 2u)); aa_dw(b + 0x10, (uint32_t)(uintptr_t)&L[c * 6u] | ZS_LMS);
++			aa_dw(b + 0x18, c0); aa_dw(b + 0x1c, zs_g1 ? (zs_1f ? 4u : 2u) * n0 : ZS_GBK); aa_dw(b + 0x40, UINT32_C(1) << 10); aa_dw(b + 0x44, 4u | (8u + c) << 7 | c << 11);
+ 			if (aa_dr(b + 0x00) != tap0 || aa_dr(b + 0x08) != s->ring + ZS_SOFF + c * (n / 2u) || (aa_dr(b + 0x10) & ~3u) != (uint32_t)(uintptr_t)&L[c * 6u] || (aa_dr(0x3a0) & 0xffu)) {
+ 				(void)AA_CALL(ar_aa_dms_stop)(93); return -93;
+ 			}
+@@ -7476,15 +7483,16 @@
+ {
+ 	struct aa_dms *const s = AA_DMS;
+ 	struct aa_lli *const L = zs_Lt;
+-	const uint32_t nu = 2u * s->nblk, un = u + 1u < nu ? u + 1u : 0u, hb = s->n / 2u, m = zs_g1 ? 1u : isb ? 3u : 6u, bs = isb ? 4u * ZS_GBK : 2u * ZS_GBK;
+-	const uint32_t nc = zs_g1 ? 1u : 2u, ct = zs_g1 ? (isb ? s->n / 4u : s->n / 2u) : ZS_GBK;   /* (v13: one LLI, the whole unit) */
++	const uint32_t nu = 2u * s->nblk, un = zs_1f ? (u + 2u < nu ? u + 2u : 0u) : u + 1u < nu ? u + 1u : 0u, hb = s->n / 2u, m = zs_g1 ? 1u : isb ? 3u : 6u, bs = isb ? 4u * ZS_GBK : 2u * ZS_GBK;
++	const uint32_t nc = zs_g1 ? 1u : 2u, ct = zs_g1 ? (isb ? s->n / 4u : s->n / 2u) << zs_1f : ZS_GBK;   /* (v13: one LLI, the whole unit) */
+ 	const uint32_t ub = s->ring + ZS_SLOT * (u / 2u) + ZS_SOFF + (u % 2u) * s->n;
++	if (zs_1f && (u & 1u)) { return; }
+ 	aa_dc(&L[12u * u], 12u * 32u, 0);
+ 	for (uint32_t c = 0; c < nc; c++) {
+ 		for (uint32_t k = 0; k < m; k++) {
+ 			struct aa_lli *const g = &L[(2u * u + c) * 6u + k];
+ 			g->sar = isb ? ZS_BTAP(s) : s->tap; g->dar = ub + c * hb + k * bs; g->ctl = isb ? ZS_GCB : ZS_GCA; g->cth = ct;
+-			g->llp = (uint32_t)(uintptr_t)(k + 1u < m ? &g[1] : &L[(2u * un + c) * 6u]);
++			g->llp = (uint32_t)(uintptr_t)(k + 1u < m ? &g[1] : &L[(2u * un + c) * 6u]) | ZS_LMS;
+ 		}
+ 	}
+ 	aa_dc(&L[12u * u], 12u * 32u, 1);
+@@ -7580,6 +7588,7 @@
+ 	__asm__ volatile("lw %0, 0(%2)\n\tadd %1, %0, zero\n\tcsrr %1, mcycle" : "=&r"(v), "=&r"(ts) : "r"(ae) : "memory");
+ 	__asm__ volatile("lw %0, 0(%2)\n\tadd %1, %0, zero\n\tcsrr %1, mcycle" : "=&r"(c), "=&r"(tc) : "r"(ac) : "memory");
+ 	c &= 0xfffu;
++	if (zs_1f && (u & 1u)) { c = c >= 2016u ? c - 2016u : 0u; }
+ 	if (pr) { const uint32_t ca = zs_sw ? zs_cur : isb, pw = zs_pow(isb ? v & 0xffffu : v >> 16); if (zs_lpe) { zs_glv[!ca] = (zs_glv[!ca] + 4u * pw) >> 1; zs_gpn += 4u; } else { zs_glv[!ca] += pw - (zs_glv[!ca] >> 2); zs_gpn++; } }   /* (v16; v17: swapped, the 32-bit tap is the antenna not in use) */
+ 	/* diagnostic "lag": the slot's distance from the hiccup lattice (A after reads 31 + 30 g, B 15 + 15 g): 0 = on it,
+ 	   else a shortened B group came before the stamp */
+@@ -7650,6 +7659,10 @@
+ 	if (w >= items) { zs_pnext = t0 + 300u; if (v5) { zs_grs(u, 2u); } return 0; }            /* (DAR at the end: the change is under way) */
+ 	const uint32_t rem = items - w, cpr = zs_grid ? zs_gcp : v5 && isb ? zs_bcpr : 25u;   /* (v7: a regular B unit reads slower) */
+ 	const uint32_t rcy = rem * cpr + (zs_cm ? zs_ucr * ZS_CC : 0u), r24 = rem * (zs_grid && !zs_g1 ? 48u : 24u) + (zs_cm ? zs_ucr * ZS_CC : 0u);   /* (v8: + its counters) */
++	if (zs_1f && rcy > ZS_G && rcy < ZS_G + 6000u) {   /* (a copy in progress looks here every 13 us, the window is 10: the next look would be too late) */
++		while (aa_dcyc() - t0 < rcy - ZS_G) { }
++		return AA_CALL(ar_aa_zs_guard)();
++	}
+ 	if (rcy > ZS_G) { zs_pnext = t0 + rcy - ZS_G; if (v5) { zs_grs(u, 3u); } return 0; }
+ 	const uint32_t tend = t0 + rcy + 300u;
+ 	volatile const uint32_t *const e74 = (volatile const uint32_t *)(uintptr_t)(BB + 0xe74);
+@@ -7686,7 +7699,8 @@
+ 		} else if (na != zs_cur) {
+ 			uint32_t c;
+ 			if (zs_lok) { zs_lok = 0; }
+-			do { c = aa_dr(0x1c) & 0xfffu; } while (c + 6u < items && c >= w && (int32_t)(aa_dcyc() - tend) < 0);
++			const uint32_t c1 = zs_1f && (u & 1u) ? items : 0u;
++			do { c = (aa_dr(0x1c) & 0xfffu) - c1; } while (c + 6u < items && c >= w && (int32_t)(aa_dcyc() - tend) < 0);
+ 			*(volatile uint32_t *)(uintptr_t)(BB + 0x208u) = zs_w208 | (na ? 4u : 0u);
+ 			zs_cur = na; zs_swn = 1u; zs_lnl++;
+ 		}
+@@ -7695,7 +7709,12 @@
+ 	if (s->mode == 43u || s->mode == 45u) {
+ 		for (uint32_t p = 0; p < ZS_P; p++) { raw = *e74 >> 16; pb += zs_pow(raw); np++; }
+ 	}
+-	const uint32_t dar2 = aa_dr(0x08), t1 = aa_dcyc();
++	uint32_t dar2 = aa_dr(0x08);
++	if (zs_1f && !(u & 1u)) {   /* (inside an LLI the DMA's FIFO is not flushed at the unit's end: DAR gets there up to 16 reads later) */
++		const uint32_t dn = s->ring + ZS_SLOT * (u / 2u) + ZS_SOFF + n, tw = aa_dcyc();
++		while (dar2 >= s->ring + ZS_SLOT * (u / 2u) && dar2 < dn && aa_dcyc() - tw < 1500u) { dar2 = aa_dr(0x08); }
++	}
++	const uint32_t t1 = aa_dcyc();
+ 	uint32_t u2 = u, w2 = 0, it2 = 0;
+ 	if (v5 && dar2 >= s->ring && dar2 < s->rend) {
+ 		(void)zs_unit(s, dar2, &u2, &w2, &it2);
+@@ -7949,7 +7968,7 @@
+ 			const uint32_t H = ZS_H(s), cb = (zs_chb >> (sb * H)) & ((UINT32_C(1) << H) - 1u);
+ 			uint32_t fo = 0;
+ 			zs_chv = cb | (s->chain == 2u ? 16u : 0u) | (zs_breg ? 8u : 0u) | (zs_cm ? 32u : 0u);
+-			if (zs_sw) { zs_chv |= ((zs_ant >> (sb * H)) & 3u) | 8u; }   /* (v17) bits 0 / 1 the units' antennas, bit 3: by the tap swap (full 16-bit units) */
++			if (zs_sw) { zs_chv |= ((zs_ant >> (sb * H)) & 3u) | 8u | (zs_1f ? 0x80u : 0u); }   /* (v17) bits 0 / 1 the units' antennas, bit 3: by the tap swap (full 16-bit units); bit 7: one LLI a frame, no gap between its units */
+ 			if ((s->mode == 53u || s->mode >= 55u) && !(zs_opt & 16u) && cb) {
+ 				uint8_t *const d0 = (uint8_t *)(uintptr_t)(s->ring + ZS_SLOT * sb + ZS_SOFF);
+ 				const uint32_t hs = s->chain == 2u ? 0u : 2u;

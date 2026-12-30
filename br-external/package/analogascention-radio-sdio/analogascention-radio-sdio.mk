@@ -5,8 +5,8 @@
 ################################################################################
 
 # The analog receiver's radio image for the P1 HD VRXs (AR8030 on SDIO):
-# Open8030 at a commit of its own, not the HD firmware's, plus the patch here.
-# The patch was made and tested on this commit and its Nano VRX profile. Same
+# Open8030 at a commit of its own, not the HD firmware's, plus the patches here.
+# They were made and tested on this commit and its Nano VRX profile. Same
 # compiler and Zephyr as the open8030 package.
 ANALOGASCENTION_RADIO_SDIO_VERSION = 6efc12c99b81750f3dc48fb884157452ae91be36
 ANALOGASCENTION_RADIO_SDIO_SITE ?= https://github.com/gehee/Open8030.git
