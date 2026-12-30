@@ -1,0 +1,167 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] sdio: the reader thread does the writers' work
+
+With the reader at real-time priority a writer at normal priority waited for
+the SDIO host for up to a minute, with the driver's io_mutex held: the reader
+takes the host again as soon as it has let it go, and a decoder's threads have
+the CPUs. Seen as a receiver that hung as it went to ANALOG, 3 starts of 11.
+The writer now gives its frame to the reader thread, which sends it between
+two reads. Hosts whose threads are not real-time work as before.
+
+And once the card is gone the thread sleeps until it is stopped; it went round
+without a pause.
+
+Upstream: not submitted
+Signed-off-by: fpvOS contributors <dev@fpvos.local>
+
+--- a/driver/sdio.c
++++ b/driver/sdio.c
+@@ -30,6 +30,7 @@
+ #include <linux/vmalloc.h>
+ #include <linux/sysfs.h>
+ #include <linux/kthread.h>
++#include <linux/completion.h>
+ #include <linux/sched.h>
+ 
+ #include "arlink_core.h"
+@@ -77,6 +78,11 @@
+ 	struct task_struct *rx_task;
+ 	bool gone;
+ 	bool rt;                        /* the threads' priorities are set */
++	/* A writer's work, done by the reader thread (reader_job()). */
++	int job;                        /* JOB_*: set by the writer, taken by the thread */
++	u32 job_len;
++	int job_ret;
++	struct completion job_done;
+ 	u8 mbox[2];
+ };
+ 
+@@ -323,6 +329,56 @@
+ 	}
+ }
+ 
++/* Called with the host claimed. */
++static int send(struct arlink_sdio *s, u32 n)
++{
++	int r;
++
++	trace(TR_TX, 0, n);
++	r = sdio_memcpy_toio(s->func, 0, s->d->tx_buf, n);
++	trace(TR_TX_DONE, r < 0 ? -r : 0, n);
++	if (!r)
++		WRITE_ONCE(s->tx_room, 0);      /* used up, as stock */
++	else
++		s->d->bus_errors++;             /* the bus itself failed: see arlink_core.h */
++	return r;
++}
++
++/* What a writer asked for. With the host claimed, in the reader thread. */
++enum { JOB_NONE, JOB_SERVICE, JOB_SEND };
++static void do_job(struct arlink_sdio *s)
++{
++	int job = xchg(&s->job, JOB_NONE);
++
++	if (job == JOB_NONE)
++		return;
++	if (job == JOB_SEND)
++		s->job_ret = send(s, s->job_len);
++	else
++		service(s);
++	complete(&s->job_done);
++}
++
++/* The reader thread at real-time priority takes the host again as soon as it
++ * has let it go, and a decoder's threads the CPUs: a writer at normal priority
++ * then waits for the host without end, with the io_mutex held. So the thread
++ * does the writer's work, between two reads. One writer at a time (io_mutex).
++ * Once this returns, the thread does not touch tx_buf any more. */
++static int reader_job(struct arlink_sdio *s, int job, u32 len)
++{
++	reinit_completion(&s->job_done);
++	s->job_len = len;
++	s->job_ret = 0;
++	smp_store_release(&s->job, job);
++	wake_up(&s->rx_wait);
++	while (!wait_for_completion_timeout(&s->job_done, msecs_to_jiffies(POLL_MS))) {
++		/* the card is gone: the thread may be too. Not taken yet: taken back */
++		if (READ_ONCE(s->gone) && xchg(&s->job, JOB_NONE) != JOB_NONE)
++			return -ENODEV;
++	}
++	return s->job_ret;
++}
++
+ /* The reader: what the interrupt noted, read with the host held, and the note
+  * cleared before the host is let go, so the interrupt that follows the chip's
+  * next offer finds it clear. */
+@@ -333,16 +389,23 @@
+ 	while (!kthread_should_stop()) {
+ 		u32 len;
+ 
+-		wait_event_interruptible(s->rx_wait, READ_ONCE(s->rx_len) || kthread_should_stop() ||
+-					 READ_ONCE(s->gone));
++		wait_event_interruptible(s->rx_wait, READ_ONCE(s->rx_len) || READ_ONCE(s->job) ||
++					 kthread_should_stop() || READ_ONCE(s->gone));
+ 		if (kthread_should_stop())
+ 			break;
++		if (READ_ONCE(s->gone)) {               /* only the stop is left to wait for */
++			wait_event_interruptible(s->rx_wait, kthread_should_stop());
++			continue;
++		}
+ 		len = READ_ONCE(s->rx_len);
+-		if (!len || READ_ONCE(s->gone))
++		if (!len && !READ_ONCE(s->job))
+ 			continue;
+ 		sdio_claim_host(s->func);
+-		rx(s, len, s->rx_ns);
+-		WRITE_ONCE(s->rx_len, 0);
++		if (len) {
++			rx(s, len, s->rx_ns);
++			WRITE_ONCE(s->rx_len, 0);
++		}
++		do_job(s);
+ 		sdio_release_host(s->func);
+ 	}
+ 	return 0;
+@@ -372,6 +435,7 @@
+ 	struct arlink_sdio *s = d->bus_priv;
+ 	u32 n = len > BLOCK ? ALIGN(len, BLOCK) : len;
+ 	unsigned long until = jiffies + msecs_to_jiffies(TX_TIMEOUT_MS);
++	bool by_reader = READ_ONCE(s->rt) && current != s->rx_task;
+ 	int r;
+ 
+ 	if (n > len)
+@@ -390,20 +454,18 @@
+ 		}
+ 		wait_event_timeout(s->tx_wait, READ_ONCE(s->tx_room) >= n || READ_ONCE(s->gone),
+ 				   msecs_to_jiffies(POLL_MS));
+-		if (READ_ONCE(s->tx_room) < n) {
++		if (READ_ONCE(s->tx_room) < n && by_reader) {
++			reader_job(s, JOB_SERVICE, 0);
++		} else if (READ_ONCE(s->tx_room) < n) {
+ 			sdio_claim_host(s->func);
+ 			service(s);
+ 			sdio_release_host(s->func);
+ 		}
+ 	}
++	if (by_reader)
++		return reader_job(s, JOB_SEND, n);
+ 	sdio_claim_host(s->func);
+-	trace(TR_TX, 0, n);
+-	r = sdio_memcpy_toio(s->func, 0, d->tx_buf, n);
+-	trace(TR_TX_DONE, r < 0 ? -r : 0, n);
+-	if (!r)
+-		WRITE_ONCE(s->tx_room, 0);      /* used up, as stock */
+-	else
+-		d->bus_errors++;                /* the bus itself failed: see arlink_core.h */
++	r = send(s, n);
+ 	sdio_release_host(s->func);
+ 	return r;
+ }
+@@ -442,6 +504,7 @@
+ 	s->func = func;
+ 	init_waitqueue_head(&s->tx_wait);
+ 	init_waitqueue_head(&s->rx_wait);
++	init_completion(&s->job_done);
+ 	s->rx_task = kthread_run(rx_thread, s, "arlink-sdio-rx");
+ 	if (IS_ERR(s->rx_task)) {
+ 		kfree(s->rx_buf);
