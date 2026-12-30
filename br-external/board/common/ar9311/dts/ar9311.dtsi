@@ -332,6 +332,10 @@
 			interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk150m>, <&mmc_clocks AR9311_CLK_SDMMC0>;
 			clock-names = "biu", "ciu";
+			/* Without it dw_mmc takes the depth from a register it writes
+			 * itself, and gets half as much at every rebind (radio reload).
+			 */
+			fifo-depth = <128>;
 			status = "disabled";
 		};
 
@@ -341,6 +345,7 @@
 			interrupts = <GIC_SPI 49 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk150m>, <&mmc_clocks AR9311_CLK_SDMMC1>;
 			clock-names = "biu", "ciu";
+			fifo-depth = <128>;
 			status = "disabled";
 		};
 
