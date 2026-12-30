@@ -1,0 +1,11 @@
+# DVR > USB Video (fpvos-usb-video): the screen as a USB camera.
+#
+# USB_VIDEO_PACKET: the most a USB microframe (125 us) carries of it: 3072
+# (24.5 MB/s, a picture of 250 KB in about 10 ms), 2048 or 1024. Smaller leaves
+# more of USB to the network and to other devices on the same hub, and each
+# picture takes that much longer.
+USB_VIDEO_PACKET=3072
+# USB_VIDEO_REQUESTS: microframes the kernel keeps queued ahead. A picture waits
+# behind them: 32 is up to 4 ms. Fewer is sooner, but a busy moment can then
+# leave a hole in the stream; 64 is the kernel's own choice.
+USB_VIDEO_REQUESTS=32

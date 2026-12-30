@@ -1,0 +1,9 @@
+config BR2_PACKAGE_FPVOS_UVC
+	bool "fpvos-uvc"
+	depends on BR2_PACKAGE_KESTREL
+	help
+	  DVR > USB Video: the program behind the goggle's USB camera. It
+	  answers the computer for the kernel's UVC gadget function
+	  (CONFIG_USB_CONFIGFS_F_UVC) and passes it kestrel-gnd's
+	  pictures. usr/sbin/fpvos-usb-video, in the board's overlay,
+	  adds the function and runs it.

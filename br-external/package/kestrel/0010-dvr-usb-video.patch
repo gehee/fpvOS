@@ -1,0 +1,1339 @@
+From a2f016152a4b8436bc81dbdbe12825fad8f7a108 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 22:21:11 +0000
+Subject: [PATCH] DVR > USB Video: the screen as a USB camera (VRX Pro)
+
+The screen, video and HUD, for fpvOS's USB camera (fpvos-uvc), beside the
+goggle's own picture. fpvos-uvc connects to /run/kestrel-usb-video.sock only
+while a program on the computer has the camera open; without it nothing is
+composited or encoded.
+
+The composites are the screen recording's: taken after the refresh that
+showed the picture, so the display waits for nothing here. A sampler that
+encodes no video makes them, up to 60 a second; while a screen recording
+runs, its sampler does, and the web view's encoder follows either. Each goes
+through the RK3568's JPEG encoder and out as a picture of its own.
+
+For little delay a picture is sent only against a credit, and it is the
+newest one then: none queues up behind older ones.
+
+The setting (usb_video, off by default) runs fpvOS's fpvos-usb-video, which
+adds the camera to the USB gadget. The row is there only where that is.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Tt97jiPC8AAHMfryFjp5BB
+---
+ CMakeLists.txt                |   6 +-
+ app/main.cpp                  |  17 +++
+ dvr/dvr.cpp                   | 111 ++++++++++++--
+ dvr/dvr.hpp                   |  26 ++++
+ dvr/settings.hpp              |   5 +
+ dvr/usb_video.cpp             | 269 ++++++++++++++++++++++++++++++++++
+ dvr/usb_video.hpp             | 113 ++++++++++++++
+ hal/jpeg_encoder.hpp          |  22 +++
+ hal/rockchip/mpp_jpeg.cpp     |  91 ++++++++++++
+ hal/rockchip/mpp_jpeg.hpp     |  22 +++
+ hud/osd.hpp                   |   1 +
+ hud/osd_menu_rows.cpp         |  22 +++
+ platform/pc.cpp               |   2 +
+ platform/platform.hpp         |   4 +
+ platform/vrx_pro.cpp          |   9 ++
+ tools/test/usb_video_test.cpp | 156 ++++++++++++++++++++
+ ui/menu_caps.hpp              |   1 +
+ ui/menu_rows.cpp              |   5 +
+ ui/menu_rows_tests.cpp        |   2 +
+ 19 files changed, 872 insertions(+), 12 deletions(-)
+ create mode 100644 dvr/usb_video.cpp
+ create mode 100644 dvr/usb_video.hpp
+ create mode 100644 hal/jpeg_encoder.hpp
+ create mode 100644 hal/rockchip/mpp_jpeg.cpp
+ create mode 100644 hal/rockchip/mpp_jpeg.hpp
+ create mode 100644 tools/test/usb_video_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b703d2c..65c8a99 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -147,7 +147,7 @@ kestrel_module(base FOLDERS base DEPS utils
+ set(_hal_srcs hal/ffmpeg/vdec_ffmpeg.cpp hal/frame_length.cpp hal/plane_rules.cpp hal/wifi_ap.cpp
+               hal/rockchip/vop2_frame_length.cpp)
+ if(USE_RKMPP)
+-    list(APPEND _hal_srcs hal/rockchip/vdec_rk.cpp hal/rockchip/mpp_encoder.cpp
++    list(APPEND _hal_srcs hal/rockchip/vdec_rk.cpp hal/rockchip/mpp_encoder.cpp hal/rockchip/mpp_jpeg.cpp
+                           hal/rockchip/rga_compositor.cpp hal/rockchip/rga_strips.cpp)
+ endif()
+ kestrel_module(hal FOLDERS hal DEPS base
+@@ -213,7 +213,7 @@ kestrel_module(platform FOLDERS platform DEPS hal bsp render display system
+     LIBS ${GFX_LIBRARIES} ${DRM_LIBRARIES} ${CAIRO_LIBRARIES})
+ kestrel_module(dvr FOLDERS dvr DEPS platform system
+     SOURCES dvr/camera_track.cpp dvr/rec_tracks.cpp dvr/h264_cfr.cpp dvr/hevc_repair.cpp dvr/dvr.cpp dvr/dvr_sink.cpp dvr/writer.cpp dvr/mp4.cpp
+-            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp)
++            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp dvr/usb_video.cpp)
+ # The UI's model (ui/): the menu, the HUD's data and what it looks like,
+ # engine-independent - no GPU, no toolkit. Two engines draw it, each on its
+ # own GPU path and neither built on the other: the VRX Pro's (hud/, through
+@@ -365,6 +365,8 @@ if(KESTREL_TESTS)
+     kestrel_test(web_dvr_test httpd)
+     # A picture of the screen for the Companion: the pixels, the one picture's states.
+     kestrel_test(screenshot_test dvr)
++    # DVR > USB Video: credits, only the newest picture, buffers always let go.
++    kestrel_test(usb_video_test dvr)
+     # The analog receiver: its menu rows, its channel plan, its side of the
+     # box (a stand-in system: no radio, /sys or /proc) and the kept mode.
+     kestrel_test(analog_rows_test hud)
+diff --git a/app/main.cpp b/app/main.cpp
+index ece8c21..a3f28c6 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -3,6 +3,7 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ 
++#include <algorithm>
+ #include <cstdio>
+ #include <memory>
+ #include <string>
+@@ -241,6 +242,21 @@ int main(int argc, char **argv)
+         g_settings.get(dvr::setting::dvr_dir));
+     dvr_lib::set_dir(g_settings.get(dvr::setting::dvr_dir));
+ 
++    // DVR > USB Video: the screen as a USB camera, while the computer has it
++    // open. The socket is there whatever the setting: fpvos-uvc may outlive a
++    // restart of this program, and connects to it again.
++    dvr::UsbVideo usb_video(platform::make_jpeg_encoder(), dvr::UsbVideo::kSocket,
++                            std::clamp(g_settings.get(dvr::setting::usb_video_kbps), 10000, 190000) * 1000);
++    if (dev && platform::caps().screen_enc && dvr::usb_video::available()) {
++        usb_video.on_want([](bool on) { DvrRecorder::instance().set_usb_watching(on); });
++        DvrRecorder::instance().set_usb_video(&usb_video);
++        usb_video.start();
++        if (g_settings.get(dvr::setting::usb_video)) {
++            const bool screen = dev->has_output();
++            dvr::usb_video::apply(true, screen ? dev->mode().w : 1920, screen ? dev->mode().h : 1080);
++        }
++    }
++
+     // Live video in a browser: http://<goggle>/ on the USB link or WiFi.
+     WebStream::instance().set_radio(&radio_model.radio());
+     wifi_ap_set_page_port(g_settings.get(httpd::setting::web_port));
+@@ -297,6 +313,7 @@ int main(int argc, char **argv)
+ 	bb_watchdog_stop();   // a deliberate exit is not a wedge
+ 	printf("Shutting down threads...\n");
+ 	DvrRecorder::instance().shutdown();
++	usb_video.stop();
+ 	WebStream::instance().stop();
+ 	if (renderer) {
+ 		ret = pthread_join(tid_rend, NULL);
+diff --git a/dvr/dvr.cpp b/dvr/dvr.cpp
+index a959723..fb397ee 100644
+--- a/dvr/dvr.cpp
++++ b/dvr/dvr.cpp
+@@ -180,7 +180,7 @@ int DVR::init(int frm_width, int frm_height) {
+ 		// A file: 60 fps at most (YouTube plays no faster, and drops or
+ 		// repeats frames of anything over), within 1% (a 120.19 Hz screen
+ 		// records every 2nd refresh, not every 3rd).
+-		const double want = to_file ? std::min(enc_fps_cap, 60) * 1.01 : enc_fps_cap;
++		const double want = to_file || compose_only ? std::min(enc_fps_cap, 60) * 1.01 : enc_fps_cap;
+ 		rga_div = (int)std::ceil(hzd / want - 1e-6);
+ 		if (rga_div < 1) rga_div = 1;
+ 		const double fps_d = hzd > 0 ? hzd / rga_div : 60;
+@@ -247,7 +247,9 @@ int DVR::init(int frm_width, int frm_height) {
+ 	// SPS/PPS first, exactly as the FPV path primes its parameter sets.
+ 	if (cam_open() && !screen_enc->header().empty())
+ 		cam_->write_header(screen_enc->header().data(), screen_enc->header().size());
+-	if (!to_file)
++	if (compose_only)
++		printf("DVR: the screen for the USB camera, %dx%d, %.2f a second\n", frm_width, frm_height, screen_fps_exact);
++	else if (!to_file)
+ 		printf("DVR: screen encoder for the web view, %dx%d at %d fps, %d kbit/s\n",
+ 		       frm_width, frm_height, screen_fps, bitrate / 1000);
+ 	else if (leader)
+@@ -328,6 +330,7 @@ void DVR::run_screen_rga() {
+ 		uint32_t last_epoch = 0;
+ 		int lvx = 0, lvy = 0, lvw = 0, lvh = 0;
+ 		int lsx = 0, lsy = 0, lsw = 0, lsh = 0;   // and the part of the picture in it
++		bool usb_behind = false;   // the USB camera does not have the last composite
+ 		// Paused (DvrRecorder::paused): the slots while it lasts are left out
+ 		// of the count, so the file goes on from where it stopped.
+ 		int64_t pause_off = 0, last_raw = -1;
+@@ -343,7 +346,10 @@ void DVR::run_screen_rga() {
+ 				// each on the second refresh it is shown.
+ 				if ((n++ % 32) == 0) {
+ 					int dom = tap.dominant_parity(div);
+-					if (dom >= 0) parity = (dom + 1) % div;
++					// For the USB camera alone, that refresh itself: a
++					// refresh less delay (8 ms at 120 Hz). A picture that
++					// landed on the other one is taken a slot later.
++					if (dom >= 0) parity = (dom + (compose_only ? 0 : 1)) % div;
+ 				}
+ 				if ((int)(seq % div) != parity) continue;
+ 			}
+@@ -378,6 +384,8 @@ void DVR::run_screen_rga() {
+ 			if (same && fresh_wanted()) same = false;
+ 			// So does a screenshot: it needs a composite of its own.
+ 			if (same && shot::box().wanted()) same = false;
++			// And a computer that has just opened the USB camera, or one that had no room for the last picture and now has.
++			if (same && usb_ && (usb_->wants_first() || (usb_behind && usb_->ready(to_file)))) same = false;
+ 			if (same) {
+ 				p.video.reset();
+ 				tap.sample_done();
+@@ -406,6 +414,16 @@ void DVR::run_screen_rga() {
+ 				n_fail++;
+ 				continue;
+ 			}
++			// The USB camera first: it waits for neither a screenshot nor
++			// the encoder below.
++			if (usb_ && usb_->ready(to_file)) {
++				{ std::lock_guard<std::mutex> lk(qm); buf_refs[idx]++; }
++				usb_->offer(this, screen_enc->input_buffer(idx), screen_enc->width(), screen_enc->height(), vb,
++				            [this, idx] { release_buf(idx); });
++				usb_behind = false;
++			} else {
++				usb_behind = true;
++			}
+ 			if (shot::box().wanted()) give_shot(idx);
+ 			blend_hist[us / 250 < 63 ? us / 250 : 63]++;
+ 			if (us > blend_max) blend_max = us;
+@@ -504,6 +522,12 @@ void DVR::run_screen_rga() {
+ 	};
+ 	auto handle = [&](const Shot& s) {
+ 		if (s.idx < 0 && last_written < 0) { if (!leader) hand_on(s.slot); return; }   // nothing to repeat yet
++		if (compose_only) {
++			if (s.idx >= 0) { keep_latest(s.idx); frames++; }
++			last_written = s.slot;
++			hand_on(s.slot);
++			return;
++		}
+ 		// Slots nobody filled (the sampler late, the encoder behind) and
+ 		// unchanged ones are skip frames: the file stays on the slot grid.
+ 		if (last_written >= 0) {
+@@ -565,6 +589,7 @@ void DVR::run_screen_rga() {
+ 	}
+ 	sampling = false;
+ 	if (sampler.joinable()) sampler.join();
++	if (usb_ && !leader) usb_->detach(this);   // done with our inputs
+ 	if (leader) {
+ 		std::lock_guard<std::mutex> lk(leader->follow_m);
+ 		leader->follower = nullptr;
+@@ -598,11 +623,11 @@ void DVR::run_screen_rga() {
+ 		fflush(stdout);
+ 		return;
+ 	}
+-	printf("DVR: %llu frames encoded, %llu skip frames (%d fps). Sampled %llu slots: %llu unchanged, "
++	printf("DVR: %llu frames %s, %llu skip frames (%d fps). Sampled %llu slots: %llu unchanged, "
+ 	       "%llu missed (sampler late, or the picture changing size), %llu with the encoder behind, "
+ 	       "%llu composite failures, %llu "
+ 	       "before anything was on screen. RGA ~%.2f ms median, ~%.2f ms p99, %.2f ms max\n",
+-	       (unsigned long long)frames, (unsigned long long)skips, screen_fps,
++	       (unsigned long long)frames, compose_only ? "composited" : "encoded", (unsigned long long)skips, screen_fps,
+ 	       (unsigned long long)n_slots, (unsigned long long)n_same, (unsigned long long)n_late,
+ 	       (unsigned long long)n_busy, (unsigned long long)n_fail, (unsigned long long)n_nothing,
+ 	       med_i * 0.25, p99_i * 0.25, blend_max / 1000.0);
+@@ -1043,7 +1068,8 @@ bool DvrRecorder::start_recording() {
+ 
+     // One screen sampler at a time: the web view's encoder makes way for a
+     // screen recording, and then follows its sampler (web_reconcile).
+-    if (screen) stop_web();
++    // The USB camera takes the recording's composites.
++    if (screen) { stop_web(); stop_usb(); }
+ 
+     // Everything made from here on - the DVR's thread, the writer's, the
+     // encoder's - is scheduled as an ordinary thread (OrdinaryScheduling).
+@@ -1062,6 +1088,7 @@ bool DvrRecorder::start_recording() {
+     // Measured on the VRX with H.265 at 100: no picture missed, none with the
+     // encoder behind, RGA ~5.3 ms a frame, the live picture ~0.5 ms later.
+     if (screen) dvr->set_fps_cap(settings_->get(dvr::setting::dvr_screen_fps));
++    if (screen) dvr->set_usb_video(usb_);
+     // Room kept on the card while it records, and the recording ended when
+     // the card stops taking it (numbered: a later one is not ended for it).
+     const uint64_t seq = ++seq_next_;
+@@ -1201,7 +1228,7 @@ void DvrRecorder::finish_recording(std::shared_ptr<DVR> dvr, pthread_t tid, cons
+     // A phone still watching gets its own screen encoder back.
+     {
+         std::lock_guard<std::mutex> lk(m_);
+-        if (shut_ || !(web_want_ || shot_want_)) return;
++        if (shut_ || !(web_want_ || shot_want_ || usb_want_)) return;
+     }
+     std::lock_guard<std::mutex> ctl(ctl_);
+     web_reconcile();
+@@ -1287,7 +1314,7 @@ void DvrRecorder::start_web(const std::shared_ptr<DVR>& leader) {
+     web_dvr_ = dvr;
+     web_tid_ = tid;
+     web_leader_ = leader;
+-    if (leader) printf("DVR: web view's encoder follows the screen recording\n");
++    if (leader) printf("DVR: web view's encoder follows the %s\n", leader == usb_dvr_ ? "USB camera's sampler" : "screen recording");
+ }
+ 
+ void DvrRecorder::stop_web() {
+@@ -1302,15 +1329,27 @@ void DvrRecorder::stop_web() {
+ }
+ 
+ void DvrRecorder::web_reconcile() {
+-    bool want, rec_screen, screen_finishing;
++    bool want, usb_want, rec_screen, screen_finishing;
+     std::shared_ptr<DVR> rec;
+     {
+         std::lock_guard<std::mutex> lk(m_);
+         want = (web_want_ || shot_want_) && !shut_;
++        usb_want = usb_want_ && usb_ && !shut_;
+         rec_screen = running_ && rec_screen_;
+         screen_finishing = finishing_ && rec_screen_;
+         rec = dvr_;
+     }
++    // The USB camera's sampler, only while nothing else composites the screen
++    // as often: a screen recording does. The web view's encoder may be
++    // following it, and goes first.
++    if (usb_dvr_ && (!usb_want || rec_screen)) {
++        if (web_leader_ == usb_dvr_) stop_web();
++        stop_usb();
++    }
++    if (usb_want && !rec_screen && !screen_finishing && !usb_dvr_) {
++        stop_web();              // the screen has one sampler
++        start_usb();
++    }
+     if (!want) {
+         stop_web();
+         return;
+@@ -1321,7 +1360,7 @@ void DvrRecorder::web_reconcile() {
+     if (screen_finishing) return;
+     // A screen recording owns the screen's one sampler: the web view's
+     // encoder follows it.
+-    std::shared_ptr<DVR> lead = rec_screen && rec ? rec : nullptr;
++    std::shared_ptr<DVR> lead = rec_screen && rec ? rec : usb_dvr_;
+     if (web_dvr_ && web_leader_ != lead) stop_web();
+     start_web(lead);
+ }
+@@ -1356,6 +1395,56 @@ void DvrRecorder::set_shot_watching(bool on) {
+     }).detach();
+ }
+ 
++void DvrRecorder::start_usb() {
++    int sw = 0, sh = 0, fps = 0;
++    std::atomic<bool>* stop_signal = nullptr;
++    display::Display* disp_dev = nullptr;
++    {
++        std::lock_guard<std::mutex> lk(m_);
++        if (!configured_ || !disp_dev_ || sw_ <= 0 || sh_ <= 0) {
++            printf("DVR: USB camera - the screen is not known yet\n");   // asked again (UsbVideo)
++            return;
++        }
++        fps = fps_; sw = sw_; sh = sh_; stop_signal = stop_; disp_dev = disp_dev_;
++    }
++    OrdinaryScheduling ordinary;
++    auto dvr = std::make_shared<DVR>(*settings_, "", VideoCodec::H264, fps, DvrFormat::FMP4, stop_signal, true, false);
++    dvr->set_display_dev(disp_dev);
++    dvr->set_compose_only();
++    dvr->set_usb_video(usb_);
++    if (dvr->init(sw, sh) != 0) {
++        printf("DVR: USB camera - the screen cannot be composited\n");
++        return;
++    }
++    pthread_t tid;
++    if (pthread_create(&tid, nullptr, DVR::run_dvr_thread, dvr.get()) != 0) {
++        printf("DVR: USB camera - no thread\n");
++        return;
++    }
++    usb_dvr_ = dvr;
++    usb_tid_ = tid;
++}
++
++void DvrRecorder::stop_usb() {
++    if (!usb_dvr_) return;
++    usb_dvr_->stop();
++    pthread_join(usb_tid_, nullptr);
++    usb_dvr_.reset();
++    usb_tid_ = 0;
++}
++
++void DvrRecorder::set_usb_watching(bool on) {
++    {
++        std::lock_guard<std::mutex> lk(m_);
++        if (shut_ || (!on && !usb_want_)) return;
++        usb_want_ = on;
++    }
++    std::thread([this] {
++        std::lock_guard<std::mutex> ctl(ctl_);
++        web_reconcile();
++    }).detach();
++}
++
+ void DvrRecorder::web_retry() {
+     {
+         std::lock_guard<std::mutex> lk(m_);
+@@ -1439,6 +1528,7 @@ void DvrRecorder::shutdown() {
+         std::lock_guard<std::mutex> lk(m_);
+         web_want_ = false;
+         shot_want_ = false;
++        usb_want_ = false;
+         shut_ = true;     // a viewer arriving now starts nothing (the web view stops after us)
+     }
+     stop_recording();
+@@ -1448,4 +1538,5 @@ void DvrRecorder::shutdown() {
+         finished_cv_.wait(lk, [this] { return !finishing_; });
+     }
+     stop_web();
++    stop_usb();
+ }
+diff --git a/dvr/dvr.hpp b/dvr/dvr.hpp
+index afa4023..1e87d21 100644
+--- a/dvr/dvr.hpp
++++ b/dvr/dvr.hpp
+@@ -45,6 +45,7 @@ enum DvrFormat {
+ 
+ #include "dvr/writer.hpp"
+ #include "dvr/recording_target.hpp"
++#include "dvr/usb_video.hpp"
+ 
+ class DVR {
+     private:
+@@ -134,6 +135,11 @@ class DVR {
+         void run_screen_rga();
+         // A screen encoder that writes no file: the web view's (to_file false).
+         bool to_file = true;
++        // The USB camera's screen (set_compose_only): sampled and composited for
++        // usb_ and a follower, nothing encoded here.
++        bool compose_only = false;
++        // Takes the sampler's composites as they are made (set_usb_video).
++        dvr::UsbVideo* usb_ = nullptr;
+         int  enc_bitrate = 0;    // bps, 0: the recording's 16 Mbit/s
+         std::string comment_;    // set_comment()'s
+         std::shared_ptr<dvr::RecInbox> inbox_;   // set_inbox()'s
+@@ -276,6 +282,11 @@ class DVR {
+         // Before init(): take the screen from l's sampler (an RGA recorder
+         // already running) instead of sampling it.
+         void set_leader(DVR* l) { leader = l; }
++        // Before init(), a sampler of its own (not a follower): each composite
++        // also to the USB camera while the computer has it open.
++        void set_usb_video(dvr::UsbVideo* u) { usb_ = u; }
++        // Before init(): only composites, for the USB camera and a follower.
++        void set_compose_only() { compose_only = true; }
+         // Every encoded picture of a screen encoder also to fn (nullptr: none).
+         void set_sink(std::function<bool(const uint8_t*, size_t, int)> fn) {
+             std::lock_guard<std::mutex> lk(sink_m);
+@@ -400,6 +411,15 @@ class DvrRecorder : public RecordingTarget {
+         // screen encoder runs until it has one - its sampler hands the
+         // composite it made to shot::box(). Any thread.
+         void set_shot_watching(bool on);
++        // DVR > USB Video (dvr/usb_video.hpp), once, before anything is recorded.
++        void set_usb_video(dvr::UsbVideo* u) { usb_ = u; }
++        // The computer has the USB camera open: the screen is composited for
++        // it, up to 60 times a second - by a screen recording's sampler while
++        // one runs, else by one that encodes nothing, which the web view's
++        // encoder then follows. Said again, it is set up again if missing. Any
++        // thread.
++        void set_usb_watching(bool on);
++        bool usb_video_failed() const { return usb_ && usb_->failed(); }
+         // Set up the web view's encoder again if it is wanted but missing
+         // (it could not start: the screen not known yet, no encoder).
+         void web_retry();
+@@ -429,6 +449,8 @@ class DvrRecorder : public RecordingTarget {
+         void web_reconcile();
+         void start_web(const std::shared_ptr<DVR>& leader);
+         void stop_web();
++        void start_usb();
++        void stop_usb();
+         void attach_web(DVR* d);
+         WebHooks             web_hooks_;
+         bool                 web_want_ = false;
+@@ -438,6 +460,10 @@ class DvrRecorder : public RecordingTarget {
+         std::shared_ptr<DVR> web_dvr_;
+         std::shared_ptr<DVR> web_leader_;           // the recording web_dvr_ follows, if any
+         pthread_t            web_tid_ = 0;
++        dvr::UsbVideo*       usb_ = nullptr;
++        bool                 usb_want_ = false;     // under m_
++        std::shared_ptr<DVR> usb_dvr_;              // under ctl_
++        pthread_t            usb_tid_ = 0;
+ 
+         std::mutex           ctl_;    // one start or stop at a time (see start_recording)
+         mutable std::mutex   m_;      // the fields below, briefly
+diff --git a/dvr/settings.hpp b/dvr/settings.hpp
+index e332c41..d37597c 100644
+--- a/dvr/settings.hpp
++++ b/dvr/settings.hpp
+@@ -31,5 +31,10 @@ inline constexpr Setting<int> dvr_on_loss{"dvr_on_loss", 0};
+ // The web view's screen encoder: frames a second, and its ceiling, kbps.
+ inline constexpr Setting<int> web_fps{"web_fps", 30};
+ inline constexpr Setting<int> web_kbps{"web_kbps", 5000};
++// DVR > USB Video: the screen as a USB camera (dvr/usb_video.hpp), and what a
++// busy picture is held to, kbps at 60 pictures a second. The default is 250 kB
++// a picture, 10 ms of what USB 2 carries for a camera (24 MB/s).
++inline constexpr Setting<bool> usb_video{"usb_video", false};
++inline constexpr Setting<int> usb_video_kbps{"usb_video_kbps", 120000};
+ 
+ }  // namespace dvr::setting
+diff --git a/dvr/usb_video.cpp b/dvr/usb_video.cpp
+new file mode 100644
+index 0000000..f4639fb
+--- /dev/null
++++ b/dvr/usb_video.cpp
+@@ -0,0 +1,269 @@
++#include "dvr/usb_video.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <cstdio>
++#include <cstring>
++#include <poll.h>
++#include <pthread.h>
++#include <sys/eventfd.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++#include "base/shell.hpp"
++#include "base/time_util.h"
++
++namespace dvr {
++
++namespace {
++// Credits fpvos-uvc may have open at once; it uses two.
++constexpr unsigned kMaxCredits = 4;
++// No picture offered this long while the computer waits: asked for again (the
++// screen not known yet, a recording that failed to start).
++constexpr uint64_t kAskAgainUs = 3000000;
++// fpvos-uvc not reading: it is dead or stuck. It reads at once otherwise.
++constexpr int kSendTimeoutMs = 500;
++}  // namespace
++
++UsbVideo::UsbVideo(std::unique_ptr<hal::JpegEncoder> enc, std::string path, int bitrate_bps, int fps)
++    : enc_(std::move(enc)), path_(std::move(path)), bitrate_(bitrate_bps), fps_(fps) {}
++
++UsbVideo::~UsbVideo() { stop(); }
++
++bool UsbVideo::start() {
++    if (!enc_ || thread_.joinable()) return false;
++    sockaddr_un a = {};
++    a.sun_family = AF_UNIX;
++    if (path_.size() >= sizeof(a.sun_path)) return false;
++    memcpy(a.sun_path, path_.c_str(), path_.size() + 1);
++    listen_ = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++    wake_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
++    ::unlink(path_.c_str());   // an earlier run's
++    if (listen_ < 0 || wake_ < 0 || bind(listen_, (sockaddr*)&a, sizeof a) != 0 ||
++        chmod(path_.c_str(), 0600) != 0 || listen(listen_, 1) != 0) {
++        printf("usb video: %s: %s\n", path_.c_str(), strerror(errno));
++        if (listen_ >= 0) close(listen_);
++        if (wake_ >= 0) close(wake_);
++        listen_ = wake_ = -1;
++        return false;
++    }
++    quit_ = false;
++    thread_ = std::thread([this] { run(); });
++    return true;
++}
++
++void UsbVideo::stop() {
++    if (!thread_.joinable()) return;
++    { std::lock_guard<std::mutex> lk(m_); quit_ = true; }
++    wake();
++    thread_.join();
++    close(listen_);
++    close(wake_);
++    listen_ = wake_ = -1;
++    ::unlink(path_.c_str());
++}
++
++void UsbVideo::wake() {
++    const uint64_t one = 1;
++    if (write(wake_, &one, sizeof one) < 0) { /* full: it is awake */ }
++}
++
++bool UsbVideo::ready(bool one_at_most) const {
++    std::lock_guard<std::mutex> lk(m_);
++    if (one_at_most && (next_.buffer || encoding_)) return false;
++    return client_ >= 0 && credits_ > 0 && !failed_;
++}
++
++bool UsbVideo::wants_first() const {
++    std::lock_guard<std::mutex> lk(m_);
++    return first_ && client_ >= 0 && credits_ > 0 && !failed_;
++}
++
++bool UsbVideo::failed() const {
++    std::lock_guard<std::mutex> lk(m_);
++    return failed_;
++}
++
++void UsbVideo::offer(const void* owner, void* buffer, int w, int h, uint64_t shown_us,
++                     std::function<void()> release) {
++    {
++        std::lock_guard<std::mutex> lk(m_);
++        last_offer_us_ = get_time_us();
++        if (client_ < 0 || !credits_ || failed_ || !buffer) {
++            if (release) release();
++        } else {
++            if (next_.release) next_.release();   // the picture before, not begun: this one is newer
++            next_ = {owner, buffer, w, h, shown_us, std::move(release)};
++            first_ = false;
++        }
++    }
++    wake();
++}
++
++void UsbVideo::detach(const void* owner) {
++    std::unique_lock<std::mutex> lk(m_);
++    if (next_.buffer && next_.owner == owner) {
++        if (next_.release) next_.release();
++        next_ = {};
++    }
++    idle_.wait(lk, [&] { return encoding_ != owner; });
++}
++
++void UsbVideo::drop_client() {
++    {
++        std::lock_guard<std::mutex> lk(m_);
++        if (client_ < 0) return;
++        close(client_);
++        client_ = -1;
++        credits_ = 0;
++        first_ = false;
++        if (next_.release) next_.release();
++        next_ = {};
++    }
++    printf("usb video: the computer closed the camera\n");
++    if (on_want_) on_want_(false);
++}
++
++// The encoder, and the picture out. The buffer is let go before the sending.
++void UsbVideo::send_shot(const Shot& s) {
++    bool ok = true;
++    if (s.w != enc_w_ || s.h != enc_h_) {
++        ok = enc_->init(s.w, s.h, fps_, bitrate_);
++        enc_w_ = ok ? s.w : 0;
++        enc_h_ = ok ? s.h : 0;
++    }
++    const bool usable = ok;
++    Header hd = {kMagic, 0, s.shown_us};
++    out_.clear();
++    if (ok)
++        ok = enc_->encode(s.buffer, [&](const uint8_t* p, size_t n) {
++            // One copy out of the encoder's (uncached) memory.
++            hd.len = (uint32_t)n;
++            out_.resize(sizeof hd + n);
++            memcpy(out_.data(), &hd, sizeof hd);
++            memcpy(out_.data() + sizeof hd, p, n);
++        }) && hd.len;
++    {
++        std::lock_guard<std::mutex> lk(m_);
++        if (s.release) s.release();   // before detach() can return: its owner may go then
++        encoding_ = nullptr;
++        if (!usable) failed_ = true;
++        if (!ok) credits_++;   // nothing went out for it
++    }
++    idle_.notify_all();
++    if (!usable) {
++        printf("usb video: no JPEG encoder here - the camera has no picture\n");
++        drop_client();
++        return;
++    }
++    if (!ok) return;
++    for (size_t at = 0; at < out_.size();) {
++        const ssize_t n = send(client_, out_.data() + at, out_.size() - at, MSG_NOSIGNAL);
++        if (n > 0) { at += (size_t)n; continue; }
++        if (n < 0 && errno == EINTR) continue;
++        drop_client();     // half a picture: only a new connection is in step again
++        return;
++    }
++}
++
++void UsbVideo::run() {
++    pthread_setname_np(pthread_self(), "usb-video");
++    for (;;) {
++        Shot s;
++        bool ask = false;
++        {
++            std::lock_guard<std::mutex> lk(m_);
++            if (quit_) break;
++            if (next_.buffer && credits_ && client_ >= 0) {
++                s = std::move(next_);
++                next_ = {};
++                credits_--;
++                encoding_ = s.owner;
++            } else if (client_ >= 0 && !failed_ && get_time_us() - last_offer_us_ > kAskAgainUs) {
++                last_offer_us_ = get_time_us();
++                ask = true;
++            }
++        }
++        if (s.buffer) send_shot(s);
++        else if (ask && on_want_) on_want_(true);
++
++        pollfd p[3] = {{wake_, POLLIN, 0}, {listen_, POLLIN, 0}, {client_, POLLIN, 0}};
++        // Straight on with a picture that came during the last one.
++        bool more;
++        { std::lock_guard<std::mutex> lk(m_); more = next_.buffer && credits_; }
++        if (poll(p, 3, more ? 0 : 1000) < 0 && errno != EINTR) break;
++        if (p[0].revents) {
++            uint64_t n;
++            if (read(wake_, &n, sizeof n) < 0) { /* nothing in it */ }
++        }
++        if (client_ >= 0 && p[2].revents) {
++            uint8_t b[16];
++            const ssize_t n = recv(client_, b, sizeof b, MSG_DONTWAIT);
++            if (n > 0) {
++                std::lock_guard<std::mutex> lk(m_);
++                credits_ = std::min(credits_ + (unsigned)n, kMaxCredits);
++            } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
++                drop_client();
++            }
++        }
++        if (p[1].revents) {
++            const int fd = accept4(listen_, nullptr, nullptr, SOCK_CLOEXEC);
++            if (fd < 0) continue;
++            drop_client();         // one camera: the newer connection has it
++            const timeval tv = {kSendTimeoutMs / 1000, (kSendTimeoutMs % 1000) * 1000};
++            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
++            {
++                std::lock_guard<std::mutex> lk(m_);
++                client_ = fd;
++                credits_ = 0;
++                first_ = true;
++                last_offer_us_ = get_time_us();
++            }
++            printf("usb video: the computer opened the camera\n");
++            if (on_want_) on_want_(true);
++        }
++    }
++    drop_client();
++    enc_->deinit();
++    enc_w_ = enc_h_ = 0;
++}
++
++namespace usb_video {
++
++static constexpr const char* kHelper = "/usr/sbin/fpvos-usb-video";
++static constexpr const char* kStatus = "/run/fpvos-usb-video.status";
++
++bool available() { return access(kHelper, X_OK) == 0; }
++
++void apply(bool on, int w, int h) {
++    if (!available()) return;
++    std::string cmd = std::string(kHelper) + (on ? " on " + std::to_string(w) + " " + std::to_string(h) : " off");
++    // One at a time and in the order asked: OFF pressed after ON ends OFF.
++    static std::mutex order;
++    static uint64_t asked = 0;
++    uint64_t mine;
++    { std::lock_guard<std::mutex> lk(order); mine = ++asked; }
++    std::thread([cmd, mine] {
++        pthread_setname_np(pthread_self(), "usb-video-set");
++        static std::mutex one;
++        std::lock_guard<std::mutex> lk(one);
++        { std::lock_guard<std::mutex> l(order); if (mine != asked) return; }
++        const int rc = run_shell((cmd + " >/dev/null 2>&1").c_str());
++        printf("usb video: %s: %s\n", cmd.c_str(), rc == 0 ? "ok" : "failed");
++    }).detach();
++}
++
++std::string status() {
++    FILE* f = fopen(kStatus, "re");
++    if (!f) return {};
++    char line[160] = {};
++    if (!fgets(line, sizeof line, f)) line[0] = '\0';
++    fclose(f);
++    line[strcspn(line, "\r\n")] = '\0';
++    return line;
++}
++
++}  // namespace usb_video
++}  // namespace dvr
+diff --git a/dvr/usb_video.hpp b/dvr/usb_video.hpp
+new file mode 100644
+index 0000000..ba79d6d
+--- /dev/null
++++ b/dvr/usb_video.hpp
+@@ -0,0 +1,113 @@
++#pragma once
++// DVR > USB Video: the screen, video and HUD, as a USB camera (UVC) on the
++// computer, beside the receiver's own picture.
++//
++// fpvOS has the USB side: fpvos-usb-video adds the camera to the USB gadget and
++// runs fpvos-uvc, which answers the computer and connects here, to kSocket,
++// while an application there has the camera open. Connected is what "wanted"
++// means: until then nothing is composited, encoded or sent.
++//
++// Made for low delay, end to end:
++// - the picture is a composite the screen recorder's sampler makes after the
++//   display has shown it (DVR::run_screen_rga). The display never waits here;
++// - each picture is a JPEG of its own, encoded beside a recording's encoder;
++// - fpvos-uvc asks for each picture (a byte, a credit) when USB has room for
++//   it. Without a credit pictures are let go, not queued, and of two that come
++//   while one is encoded only the newer is kept: what is sent is always the
++//   latest picture, however slow USB or the computer is.
++//
++// On the socket, to fpvos-uvc: a Header, then len bytes of JPEG, per credit.
++#include <condition_variable>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include "hal/jpeg_encoder.hpp"
++
++namespace dvr {
++
++class UsbVideo {
++public:
++    static constexpr const char* kSocket = "/run/kestrel-usb-video.sock";
++    static constexpr uint32_t kMagic = 0x4a56554bu;   // "KUVJ"
++    struct Header {
++        uint32_t magic;
++        uint32_t len;
++        uint64_t shown_us;   // when the screen showed it, CLOCK_MONOTONIC: fpvos-uvc logs the delay
++    };
++
++    UsbVideo(std::unique_ptr<hal::JpegEncoder> enc, std::string path, int bitrate_bps, int fps = 60);
++    ~UsbVideo();
++    UsbVideo(const UsbVideo&) = delete;
++    UsbVideo& operator=(const UsbVideo&) = delete;
++
++    // Told true when the computer opens the camera (and again every few
++    // seconds while no picture comes), false when it closes it. Must not wait.
++    // Before start().
++    void on_want(std::function<void(bool)> f) { on_want_ = std::move(f); }
++    bool start();
++    void stop();
++
++    // ---- the sampler's ----
++    // A picture would be taken now. one_at_most: and none is held yet - a
++    // recording's sampler needs its other buffers for the recording.
++    bool ready(bool one_at_most = false) const;
++    // The computer has had no picture yet: one is due even of a still screen.
++    bool wants_first() const;
++    // A composite, w x h; release() is called once it is read or let go, on
++    // any thread and under this one's lock: it must not call back here.
++    void offer(const void* owner, void* buffer, int w, int h, uint64_t shown_us, std::function<void()> release);
++    // The owner's buffers are going: back from here, none is held.
++    void detach(const void* owner);
++
++    // The JPEG encoder could not be used, for the menu to say.
++    bool failed() const;
++
++private:
++    struct Shot {
++        const void* owner = nullptr;
++        void* buffer = nullptr;
++        int w = 0, h = 0;
++        uint64_t shown_us = 0;
++        std::function<void()> release;
++    };
++    void run();
++    void wake();
++    void drop_client();
++    void send_shot(const Shot& s);
++
++    std::unique_ptr<hal::JpegEncoder> enc_;
++    const std::string path_;
++    const int bitrate_, fps_;
++    std::function<void(bool)> on_want_;
++    std::thread thread_;
++    int listen_ = -1, wake_ = -1;
++
++    mutable std::mutex m_;
++    std::condition_variable idle_;
++    bool quit_ = false, failed_ = false, first_ = false;
++    int client_ = -1;              // written by the thread alone
++    unsigned credits_ = 0;
++    Shot next_;                    // buffer null: none
++    const void* encoding_ = nullptr;   // whose buffer is being read
++    uint64_t last_offer_us_ = 0;
++
++    int enc_w_ = 0, enc_h_ = 0;    // the thread's
++    std::vector<uint8_t> out_;
++};
++
++// fpvos-usb-video, which adds the camera to the USB gadget and takes it away.
++namespace usb_video {
++bool available();                       // this firmware has it
++// Asks it (on a thread: the gadget is bound again, about a second).
++void apply(bool on, int w, int h);
++// Its status line: starting | waiting <why> | on <w>x<h> | off | failed <why>;
++// "" when it has not run.
++std::string status();
++}  // namespace usb_video
++
++}  // namespace dvr
+diff --git a/hal/jpeg_encoder.hpp b/hal/jpeg_encoder.hpp
+new file mode 100644
+index 0000000..c4847dc
+--- /dev/null
++++ b/hal/jpeg_encoder.hpp
+@@ -0,0 +1,22 @@
++#pragma once
++// HAL: the screen's composites (hal/screen_out.hpp) as JPEGs, each one on its
++// own: what a USB camera sends (dvr/usb_video.hpp).
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++
++namespace hal {
++
++class JpegEncoder {
++public:
++    virtual ~JpegEncoder() = default;
++    // NV12 in, BT.601 full range (what JPEG means by YCbCr). The quality is
++    // steered to bitrate_bps at fps pictures a second.
++    virtual bool init(int width, int height, int fps, int bitrate_bps) = 0;
++    // One of a ScreenEncoder's input buffers (input_buffer()) of that size,
++    // read where it is. sink gets the whole JPEG, once, before this returns.
++    virtual bool encode(void *buffer, const std::function<void(const uint8_t *, size_t)> &sink) = 0;
++    virtual void deinit() = 0;
++};
++
++}  // namespace hal
+diff --git a/hal/rockchip/mpp_jpeg.cpp b/hal/rockchip/mpp_jpeg.cpp
+new file mode 100644
+index 0000000..ef41534
+--- /dev/null
++++ b/hal/rockchip/mpp_jpeg.cpp
+@@ -0,0 +1,91 @@
++#include "hal/rockchip/mpp_jpeg.hpp"
++
++#include <cstdio>
++
++#include <rockchip/rk_mpi.h>
++
++bool MppJpegEncoder::init(int width, int height, int fps, int bitrate_bps) {
++    deinit();
++    MppCtx  ctx = nullptr;
++    MppApi* mpi = nullptr;
++    if (mpp_create(&ctx, &mpi)) {
++        printf("MppJpeg: mpp_create failed\n");
++        return false;
++    }
++    if (mpp_init(ctx, MPP_CTX_ENC, MPP_VIDEO_CodingMJPEG)) {
++        printf("MppJpeg: mpp_init(ENC, MJPEG) failed\n");
++        mpp_destroy(ctx);
++        return false;
++    }
++    MppEncCfg cfg = nullptr;
++    if (mpp_enc_cfg_init(&cfg)) {
++        printf("MppJpeg: mpp_enc_cfg_init failed\n");
++        mpp_destroy(ctx);
++        return false;
++    }
++    mpp_enc_cfg_set_s32(cfg, "prep:width",        width);
++    mpp_enc_cfg_set_s32(cfg, "prep:height",       height);
++    mpp_enc_cfg_set_s32(cfg, "prep:hor_stride",   width);
++    mpp_enc_cfg_set_s32(cfg, "prep:ver_stride",   height);
++    mpp_enc_cfg_set_s32(cfg, "prep:format",       MPP_FMT_YUV420SP);
++    mpp_enc_cfg_set_s32(cfg, "prep:colorrange",   MPP_FRAME_RANGE_JPEG);
++    // Variable: a plain picture is sent at the best quality and is small; only
++    // a busy one is held to the bitrate, which is what USB carries.
++    mpp_enc_cfg_set_s32(cfg, "rc:mode",           MPP_ENC_RC_MODE_VBR);
++    mpp_enc_cfg_set_s32(cfg, "rc:bps_target",     bitrate_bps);
++    mpp_enc_cfg_set_s32(cfg, "rc:bps_max",        bitrate_bps / 16 * 17);
++    mpp_enc_cfg_set_s32(cfg, "rc:bps_min",        bitrate_bps / 16);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_in_flex",    0);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_in_num",     fps);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_in_denorm",  1);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_out_flex",   0);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_out_num",    fps);
++    mpp_enc_cfg_set_s32(cfg, "rc:fps_out_denorm", 1);
++    mpp_enc_cfg_set_s32(cfg, "codec:type",        MPP_VIDEO_CodingMJPEG);
++    mpp_enc_cfg_set_s32(cfg, "jpeg:q_factor",     80);
++    mpp_enc_cfg_set_s32(cfg, "jpeg:qf_max",       92);
++    mpp_enc_cfg_set_s32(cfg, "jpeg:qf_min",       30);
++    const MPP_RET ret = mpi->control(ctx, MPP_ENC_SET_CFG, cfg);
++    mpp_enc_cfg_deinit(cfg);
++    if (ret) {
++        printf("MppJpeg: MPP_ENC_SET_CFG failed (%d)\n", ret);
++        mpp_destroy(ctx);
++        return false;
++    }
++    ctx_ = ctx; mpi_ = mpi; w_ = width; h_ = height;
++    printf("MppJpeg: %dx%d, up to %d kbps at %d fps\n", width, height, bitrate_bps / 1000, fps);
++    return true;
++}
++
++bool MppJpegEncoder::encode(void* mpp_buffer, const std::function<void(const uint8_t*, size_t)>& sink) {
++    if (!ctx_ || !mpp_buffer) return false;
++    MppApi* mpi = (MppApi*)mpi_;
++    MppFrame frame = nullptr;
++    if (mpp_frame_init(&frame)) return false;
++    mpp_frame_set_width(frame, w_);
++    mpp_frame_set_height(frame, h_);
++    mpp_frame_set_hor_stride(frame, w_);
++    mpp_frame_set_ver_stride(frame, h_);
++    mpp_frame_set_fmt(frame, MPP_FMT_YUV420SP);
++    mpp_frame_set_buffer(frame, (MppBuffer)mpp_buffer);
++    mpp_frame_set_eos(frame, 0);
++    const MPP_RET put = mpi->encode_put_frame((MppCtx)ctx_, frame);
++    mpp_frame_deinit(&frame);
++    if (put) return false;
++    // One packet a picture (asking for another would wait for MPP's timeout,
++    // see MppH264Encoder::encode_external).
++    MppPacket packet = nullptr;
++    if (mpi->encode_get_packet((MppCtx)ctx_, &packet) || !packet) return false;
++    const size_t len = mpp_packet_get_length(packet);
++    const uint8_t* p = (const uint8_t*)mpp_packet_get_pos(packet);
++    const bool ok = len && p;
++    if (ok) sink(p, len);
++    mpp_packet_deinit(&packet);
++    return ok;
++}
++
++void MppJpegEncoder::deinit() {
++    if (ctx_) mpp_destroy((MppCtx)ctx_);
++    ctx_ = nullptr;
++    mpi_ = nullptr;
++}
+diff --git a/hal/rockchip/mpp_jpeg.hpp b/hal/rockchip/mpp_jpeg.hpp
+new file mode 100644
+index 0000000..f421b8e
+--- /dev/null
++++ b/hal/rockchip/mpp_jpeg.hpp
+@@ -0,0 +1,22 @@
++#ifndef MPP_JPEG_HPP
++#define MPP_JPEG_HPP
++
++#include "hal/jpeg_encoder.hpp"
++
++// JPEGs from the RK3568's JPEG encoder (the VEPU2) through Rockchip MPP. A
++// block of its own beside the H.264/H.265 one (the RKVENC, mpp_encoder.hpp),
++// so a JPEG takes no time from a recording's encoder.
++class MppJpegEncoder : public hal::JpegEncoder {
++    public:
++        ~MppJpegEncoder() override { deinit(); }
++        bool init(int width, int height, int fps, int bitrate_bps) override;
++        bool encode(void* mpp_buffer, const std::function<void(const uint8_t*, size_t)>& sink) override;
++        void deinit() override;
++
++    private:
++        void* ctx_ = nullptr;   // MppCtx
++        void* mpi_ = nullptr;   // MppApi*
++        int   w_ = 0, h_ = 0;
++};
++
++#endif
+diff --git a/hud/osd.hpp b/hud/osd.hpp
+index 6a3f017..50f00f4 100644
+--- a/hud/osd.hpp
++++ b/hud/osd.hpp
+@@ -707,6 +707,7 @@ class OSD : public display::VideoListener {
+         void prefs_take(const kestrel_ui::UiPreferences& p);
+         kestrel_ui::DisplayCaps disp_caps() const;
+         kestrel_ui::DvrCaps dvr_caps() const;
++        std::string usb_video_said() const;
+         bool menu_show_all_adapters = false;
+         // What the menu asked of the link's parts, shown until each has
+         // carried it out (hud/link_view.hpp).
+diff --git a/hud/osd_menu_rows.cpp b/hud/osd_menu_rows.cpp
+index 6fa5f93..793e05c 100644
+--- a/hud/osd_menu_rows.cpp
++++ b/hud/osd_menu_rows.cpp
+@@ -262,6 +262,15 @@ kestrel_ui::DisplayCaps OSD::disp_caps() const {
+     return caps;
+ }
+ 
++// DVR > USB Video, how it stands: the helper's status line in words.
++std::string OSD::usb_video_said() const {
++    const std::string s = dvr::usb_video::status();
++    if (DvrRecorder::instance().usb_video_failed()) return "This receiver's JPEG encoder does not start: no picture.";
++    if (s.rfind("failed ", 0) == 0) return "USB Video failed: " + s.substr(7) + ".";
++    if (s.rfind("waiting ", 0) == 0) return "Waits for " + s.substr(8) + ".";
++    return {};
++}
++
+ kestrel_ui::DvrCaps OSD::dvr_caps() const {
+     kestrel_ui::DvrCaps caps;
+     // A reading where the screen cannot be recorded: FPV is all there is.
+@@ -269,6 +278,7 @@ kestrel_ui::DvrCaps OSD::dvr_caps() const {
+     // REC starts and stops; the gallery has its own side of the menu.
+     // When Signal Lost: where the analog receiver is (its screen recordings).
+     caps.on_loss = analog_offered();
++    caps.usb_video = platform::caps().screen_enc && dvr::usb_video::available();
+     return caps;
+ }
+ 
+@@ -571,6 +581,11 @@ void OSD::ui_own_controls(kestrel_ui::BackendState& b) {
+         format_card_.update(dvr_tab, dvr_tab && ui_selected_id() == "format_card", kestrel_ui::monotonic_us());
+         format_card_.control(b, kestrel_ui::monotonic_us());
+         usb_storage_.control(b);
++        if (dvr_caps().usb_video) {
++            ReceiverControl& c = setting("usb_video", settings_.get(dvr::setting::usb_video) ? 1 : 0,
++                                         {{0, "OFF"}, {1, "ON"}}, false);
++            if (dvr_tab) c.reason = usb_video_said();
++        }
+     }
+ 
+     // SYSTEM: the build, and the WiFi AP (its name, password and channel the help).
+@@ -767,6 +782,13 @@ bool OSD::ui_own_apply(const std::string& id, int value) {
+         printf("menu: DVR > USB Storage: %s\n", said.c_str());
+         return true;
+     }
++    if (id == "usb_video") {
++        settings_.set(dvr::setting::usb_video, value != 0);
++        const display::Mode m = dev && dev->has_output() ? dev->mode() : display::Mode{};
++        dvr::usb_video::apply(value != 0, m.w > 0 ? m.w : 1920, m.h > 0 ? m.h : 1080);
++        printf("menu: DVR > USB Video: %s\n", value ? "ON" : "OFF");
++        return true;
++    }
+     if (id == "format_card") {
+         if (usb_storage_.active()) throw std::runtime_error(dvr::usb_storage::kRefusal);
+         // Not while recording: that file would be cut off. Not in the air:
+diff --git a/platform/pc.cpp b/platform/pc.cpp
+index e407509..42e5df2 100644
+--- a/platform/pc.cpp
++++ b/platform/pc.cpp
+@@ -41,6 +41,8 @@ std::unique_ptr<hal::ScreenEncoder> make_screen_encoder() {
+     return std::unique_ptr<hal::ScreenEncoder>(new hal::NoScreenEncoder());
+ }
+ 
++std::unique_ptr<hal::JpegEncoder> make_jpeg_encoder() { return nullptr; }
++
+ std::unique_ptr<hal::ScreenCompositor> make_screen_compositor() {
+     return std::unique_ptr<hal::ScreenCompositor>(new hal::NoScreenCompositor());
+ }
+diff --git a/platform/platform.hpp b/platform/platform.hpp
+index 1753e3f..1ce8090 100644
+--- a/platform/platform.hpp
++++ b/platform/platform.hpp
+@@ -18,6 +18,7 @@
+ #include "display/display.hpp"
+ #include "display/hud_layer.hpp"
+ #include "display/video_listener.hpp"
++#include "hal/jpeg_encoder.hpp"
+ #include "hal/screen_out.hpp"
+ #include "hal/strip_joiner.hpp"
+ #include "hal/vdec.hpp"
+@@ -97,5 +98,8 @@ std::unique_ptr<hal::StripJoiner> make_strip_joiner(std::shared_ptr<hal::FrameSi
+ bool screen_compositor_available();
+ std::unique_ptr<hal::ScreenEncoder> make_screen_encoder();
+ std::unique_ptr<hal::ScreenCompositor> make_screen_compositor();
++// JPEGs of the compositor's pictures, for DVR > USB Video; nullptr where the
++// box has no encoder for them.
++std::unique_ptr<hal::JpegEncoder> make_jpeg_encoder();
+ 
+ }  // namespace platform
+diff --git a/platform/vrx_pro.cpp b/platform/vrx_pro.cpp
+index efa14a4..7a77205 100644
+--- a/platform/vrx_pro.cpp
++++ b/platform/vrx_pro.cpp
+@@ -2,6 +2,7 @@
+ // MPP's decoder and screen encoder, RGA's compositor.
+ #include "hal/ffmpeg/vdec_ffmpeg.hpp"
+ #include "hal/rockchip/mpp_encoder.hpp"
++#include "hal/rockchip/mpp_jpeg.hpp"
+ #include "hal/rockchip/rga_compositor.hpp"
+ #include "hal/rockchip/rga_strips.hpp"
+ #include "hal/rockchip/vdec_rk.hpp"
+@@ -52,6 +53,14 @@ std::unique_ptr<hal::ScreenEncoder> make_screen_encoder() {
+ #endif
+ }
+ 
++std::unique_ptr<hal::JpegEncoder> make_jpeg_encoder() {
++#if KESTREL_SCREEN_ENC
++    return std::unique_ptr<hal::JpegEncoder>(new MppJpegEncoder());
++#else
++    return nullptr;
++#endif
++}
++
+ std::unique_ptr<hal::ScreenCompositor> make_screen_compositor() {
+ #if KESTREL_SCREEN_ENC
+     return std::unique_ptr<hal::ScreenCompositor>(new RgaCompositor());
+diff --git a/tools/test/usb_video_test.cpp b/tools/test/usb_video_test.cpp
+new file mode 100644
+index 0000000..c721d9b
+--- /dev/null
++++ b/tools/test/usb_video_test.cpp
+@@ -0,0 +1,156 @@
++// DVR > USB Video's hand-over to fpvos-uvc (dvr/usb_video.hpp), with a stand-in
++// JPEG encoder and this test as fpvos-uvc: nothing without a credit, the newest
++// picture of those that came meanwhile, and every buffer let go exactly once -
++// before detach() returns, whatever the computer does.
++#include "dvr/usb_video.hpp"
++
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++using namespace std::chrono_literals;
++
++static void check(bool ok, const char* what) {
++    if (!ok) { fprintf(stderr, "FAIL: %s\n", what); exit(1); }
++}
++template <class F> static bool soon(F f) {
++    for (int i = 0; i < 400; i++) { if (f()) return true; std::this_thread::sleep_for(5ms); }
++    return false;
++}
++
++static std::atomic<int> g_encode_ms{0};
++static std::atomic<bool> g_no_encoder{false};
++struct FakeJpeg : hal::JpegEncoder {
++    int w = 0;
++    bool init(int width, int, int, int) override { w = width; return !g_no_encoder; }
++    bool encode(void* b, const std::function<void(const uint8_t*, size_t)>& sink) override {
++        std::this_thread::sleep_for(std::chrono::milliseconds(g_encode_ms));
++        std::vector<uint8_t> j(300000, *static_cast<uint8_t*>(b));   // more than a socket holds
++        sink(j.data(), j.size());
++        return true;
++    }
++    void deinit() override {}
++};
++
++static int dial(const std::string& path) {
++    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
++    sockaddr_un a = {};
++    a.sun_family = AF_UNIX;
++    strcpy(a.sun_path, path.c_str());
++    const timeval tv = {3, 0};
++    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
++    check(connect(fd, (sockaddr*)&a, sizeof a) == 0, "connect");
++    return fd;
++}
++static void credit(int fd, int n = 1) { check(write(fd, "cccc", (size_t)n) == n, "credit"); }
++// The picture's first byte: which one it is. -1: the connection ended.
++static int picture(int fd) {
++    dvr::UsbVideo::Header h;
++    if (recv(fd, &h, sizeof h, MSG_WAITALL) != (ssize_t)sizeof h) return -1;
++    check(h.magic == dvr::UsbVideo::kMagic && h.len == 300000 && h.shown_us == 77, "header");
++    std::vector<uint8_t> j(h.len);
++    check(recv(fd, j.data(), h.len, MSG_WAITALL) == (ssize_t)h.len, "body");
++    check(j.front() == j.back(), "one picture's bytes");
++    return j[0];
++}
++static bool quiet(int fd) {
++    uint8_t b;
++    std::this_thread::sleep_for(60ms);
++    return recv(fd, &b, 1, MSG_DONTWAIT) < 0;
++}
++
++int main() {
++    const std::string path = "/tmp/usb_video_test." + std::to_string(getpid());
++    dvr::UsbVideo u(std::unique_ptr<hal::JpegEncoder>(new FakeJpeg), path, 1000);
++    std::atomic<int> want{-1}, held{0};
++    u.on_want([&](bool on) { want = on; });
++    check(u.start(), "start");
++    static uint8_t pic[8] = {0, 1, 2, 3, 4, 5, 6, 7};
++    int me = 0, other = 0;
++    auto offer = [&](int i, const void* owner) {
++        held++;
++        u.offer(owner, &pic[i], 1920, 1080, 77, [&] { held--; });
++    };
++
++    check(!u.ready(), "no computer: nothing wanted");
++    offer(1, &me);
++    check(held == 0, "no computer: let go at once");
++
++    int fd = dial(path);
++    check(soon([&] { return want == 1; }), "connected: wanted");
++    offer(1, &me);
++    check(held == 0 && quiet(fd), "no credit: let go, nothing sent");
++
++    credit(fd);
++    check(soon([&] { return u.wants_first(); }), "a first picture is due");
++    offer(2, &me);
++    check(picture(fd) == 2, "the picture");
++    check(!u.wants_first(), "the first one is out");
++    check(soon([&] { return held == 0; }) && !u.ready(), "let go, the credit used");
++
++    // Two credits; three pictures while the first is encoded: the last of them.
++    g_encode_ms = 80;
++    credit(fd, 2);
++    check(soon([&] { return u.ready(); }), "credits");
++    std::this_thread::sleep_for(20ms);
++    offer(3, &me);
++    std::this_thread::sleep_for(30ms);
++    check(u.ready() && !u.ready(true), "one held: no second from a recording");
++    offer(4, &me); offer(5, &me); offer(6, &me);
++    check(held == 2, "one being read, the newest behind it");
++    check(picture(fd) == 3 && picture(fd) == 6, "the newest, not the queue");
++    check(quiet(fd) && held == 0, "no more");
++
++    // detach() during an encode, and with one waiting.
++    credit(fd, 2);
++    check(soon([&] { return u.ready(); }), "credits");
++    std::this_thread::sleep_for(20ms);
++    offer(1, &me);
++    std::this_thread::sleep_for(30ms);
++    offer(2, &me);
++    u.detach(&other);
++    check(held == 2, "another's detach leaves them");
++    u.detach(&me);
++    check(held == 0, "none held once detach() is back");
++    check(picture(fd) == 1, "the one being read goes out");
++
++    // The computer goes with a picture on its way; it comes back.
++    offer(3, &me);
++    close(fd);
++    check(soon([&] { return want == 0; }), "closed: not wanted");
++    check(soon([&] { return held == 0; }), "closed: all let go");
++    g_encode_ms = 0;
++    fd = dial(path);
++    credit(fd);
++    check(soon([&] { return want == 1 && u.wants_first(); }), "again");
++    offer(4, &me);
++    check(picture(fd) == 4, "again, the picture");
++
++    // Not reading: given up, not waited for for ever.
++    credit(fd, 4);
++    check(soon([&] { return u.ready(); }), "credits");
++    for (int i = 0; i < 100 && want == 1; i++) { offer(5, &me); std::this_thread::sleep_for(20ms); }
++    check(want == 0 && held == 0, "one that does not read is dropped");
++    close(fd);
++
++    // No encoder: said, and the connection closed.
++    g_no_encoder = true;
++    dvr::UsbVideo n(std::unique_ptr<hal::JpegEncoder>(new FakeJpeg), path + "n", 1000);
++    check(n.start(), "start");
++    fd = dial(path + "n");
++    credit(fd);
++    check(soon([&] { return n.ready(); }), "credit");
++    held++;
++    n.offer(&me, &pic[1], 1280, 720, 77, [&] { held--; });
++    check(picture(fd) == -1 && n.failed() && !n.ready() && held == 0, "no encoder: closed and said");
++    n.stop();
++    u.stop();
++    check(access(path.c_str(), F_OK) != 0, "the socket goes");
++    puts("PASS: usb video hands over the newest picture per credit and lets every buffer go");
++    return 0;
++}
+diff --git a/ui/menu_caps.hpp b/ui/menu_caps.hpp
+index b80dad8..ae8c457 100644
+--- a/ui/menu_caps.hpp
++++ b/ui/menu_caps.hpp
+@@ -73,6 +73,7 @@ struct DvrCaps {
+     bool gallery = false;        // a Gallery row, where the gallery is opened from the menu
+     bool whole_card = false;     // Format erases the whole SD card, not the recordings partition
+     bool on_loss = false;        // When Signal Lost: a screen recording paused while no picture comes
++    bool usb_video = false;      // USB Video: the screen as a USB camera
+ };
+ // The analog receiver (the VRX Pro's AnalogAscention), where it is installed.
+ // While it is on, the air unit's blade holds its tabs: VIDEO its picture,
+diff --git a/ui/menu_rows.cpp b/ui/menu_rows.cpp
+index 002fc76..cb83b76 100644
+--- a/ui/menu_rows.cpp
++++ b/ui/menu_rows.cpp
+@@ -500,6 +500,11 @@ std::vector<MenuRow> dvr_rows(const DvrCaps& caps, const UiPreferences& p) {
+           "while it is on. Eject it on the computer, then turn it off. Off again after a restart."
+         : "The recordings partition as a USB drive on your computer: copy or delete recordings there. Nothing "
+           "records while it is on. Eject it on the computer, then turn it off. Off again after a restart."));
++    if (caps.usb_video)
++        rows.push_back(external("usb_video", "USB Video",
++            "The screen, video and HUD, as a USB camera on your computer (OBS, QuickTime, the Camera app), beside "
++            "this picture. It takes no work until the computer opens it. The USB connection drops for a moment when "
++            "this changes."));
+     rows.push_back(caps.whole_card
+         ? external("format_card", "Format SD Card", "Erases the whole SD card and makes it one exFAT partition for recordings. Settings and pairing "
+                                                         "are kept. Enter, then Enter again within 5 s.")
+diff --git a/ui/menu_rows_tests.cpp b/ui/menu_rows_tests.cpp
+index 42b42e3..a40bc5b 100644
+--- a/ui/menu_rows_tests.cpp
++++ b/ui/menu_rows_tests.cpp
+@@ -280,6 +280,8 @@ int main() {
+         check(!find(dvr_rows(dvr), "dvr_source")->editable, "Source a reading without the screen");
+         dvr.screen_source = true;
+         check(find(dvr_rows(dvr), "dvr_source")->editable, "Source a choice with the screen");
++        dvr.usb_video = true;
++        check(names(dvr_rows(dvr)) == "Source, Record on Arm, Folder, Space Left, USB Storage, USB Video, Format DVR", "USB Video under USB Storage, where the receiver has it");
+         DvrCaps ascent{false, true, true, true};
+         check(names(dvr_rows(ascent)) == "Source, Recording, Record on Arm, Gallery, Folder, Space Left, USB Storage, Format SD Card", "DVR on the AR9311s");
+         {

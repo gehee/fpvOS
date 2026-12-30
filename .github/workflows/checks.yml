@@ -29,6 +29,7 @@ jobs:
                    br-external/board/ascent-vrx-pro/post-build.sh \
                    $(git ls-files 'br-external/board/ascent-vrx-pro/rootfs-overlay/etc/init.d/*') \
                    br-external/board/ascent-vrx-pro/rootfs-overlay/usr/sbin/fpvos-wifi \
+                   br-external/board/ascent-vrx-pro/rootfs-overlay/usr/sbin/fpvos-usb-video \
                    br-external/board/ascent-vrx-pro/rootfs-overlay/usr/sbin/fpvos-format-dvr \
                    br-external/board/ascent-vrx-pro/rootfs-overlay/root/bb-restart.sh \
                    br-external/board/ascent-vrx-pro/rootfs-overlay/ar8030soc/bb_only.sh \
@@ -140,6 +141,8 @@ jobs:
           python3 br-external/board/ascent-vrx-pro/tests/test_busybox.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_factory.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_usbgadget.py -v
+          python3 br-external/board/ascent-vrx-pro/tests/test_usbvideo.py -v
+          cc -Wall -Wextra -Werror -o /tmp/fpvos-uvc br-external/package/fpvos-uvc/src/fpvos-uvc.c
           python3 br-external/board/ascent-vrx-pro/tests/test_post_build.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_sd_image.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_extract_firmware.py -v

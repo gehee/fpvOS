@@ -1,0 +1,246 @@
+#!/bin/sh
+# DVR > USB Video: the screen, video and HUD, as a USB camera on the computer,
+# beside the goggle's own picture.
+#
+# A UVC function is added to the goggle's USB gadget, next to the USB network
+# and the updater's serial port (S30usbgadget), and fpvos-uvc answers for it.
+# The computer sees USB drop for a moment as it is added and as it goes. Off,
+# the gadget is S30usbgadget's and nothing else.
+#
+#   on W H  the camera, its pictures W x H (the screen's mode); returns at once
+#   off     no camera; returns at once
+#   status  the one status line
+#
+# The status, in /run/fpvos-usb-video.status, one line:
+#   starting | waiting <what for> | on <w>x<h> | off | failed <why>
+# kestrel-gnd reads it (dvr/usb_video.hpp), and says "on" again when it starts:
+# nothing here is saved. What is asked for is in /run/fpvos-usb-video.want; one
+# worker, holding /run/fpvos-usb-video.lock on fd 8, makes it so and stays while
+# the camera is there.
+#
+# The kernel keeps the whole gadget off USB until fpvos-uvc has opened the
+# camera, and takes it off again if fpvos-uvc ends. So fpvos-uvc is started
+# before the gadget is bound, started again if it ends, and if it keeps ending
+# the camera is taken out: the updater's port must not depend on it.
+#
+# USB Storage and the radio bridge change the same gadget: while either is on,
+# the camera is neither added nor taken out.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+run=/run/fpvos-usb-video
+status=$run.status
+want=$run.want
+lock=$run.lock
+func=uvc.usb0
+gadgets=/sys/kernel/config/usb_gadget
+storage_lock=/run/fpvos-usb-storage.lock
+socket=/run/kestrel-usb-video.sock
+log=/var/log/fpvos-uvc.log
+[ ! -r /etc/default/fpvos-usb-video ] || . /etc/default/fpvos-usb-video
+: "${USB_VIDEO_PACKET:=3072}" "${USB_VIDEO_REQUESTS:=32}"
+
+said=
+say() {
+	[ "$*" != "$said" ] || return 0
+	said=$*
+	echo "$*" > "$status.new" && mv "$status.new" "$status"
+}
+
+# The gadget bound to a controller: its configfs directory.
+gadget() {
+	for g in "$gadgets"/*; do
+		[ -s "$g/UDC" ] && [ -n "$(cat "$g/UDC")" ] && { echo "$g"; return 0; }
+	done
+	return 1
+}
+config_of() { ls -d "$1"/configs/*.* 2>/dev/null | head -n1; }
+
+# The usb0 addresses, kept across the gadget's re-enumeration.
+usb0_addresses() { ip -o -4 address show dev usb0 2>/dev/null | awk '{ print $4 }'; }
+usb0_restore() {
+	i=0
+	while [ ! -e /sys/class/net/usb0 ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+	for a in $1; do ip address replace "$a" dev usb0 2>/dev/null; done
+	ip link set usb0 up 2>/dev/null
+}
+
+# The gadget unbound, the camera linked in (1) or out (0), and bound again.
+# Bound again whatever happened between: USB stays reachable.
+rebind() {
+	g=$1 add=$2
+	udc=$(cat "$g/UDC") config=$(config_of "$g") rc=0
+	[ -n "$udc" ] && [ -n "$config" ] || return 1
+	addresses=$(usb0_addresses)
+	echo "" > "$g/UDC" 2>/dev/null
+	if [ "$add" = 1 ]; then
+		ln -s "$g/functions/$func" "$config/$func" 2>/dev/null || rc=1
+	else
+		rm -f "$config/$func"
+	fi
+	if ! echo "$udc" > "$g/UDC" 2>/dev/null; then
+		# The controller has no room for the camera (endpoints).
+		rc=1
+		rm -f "$config/$func"
+		echo "$udc" > "$g/UDC" 2>/dev/null
+	fi
+	usb0_restore "$addresses"
+	return $rc
+}
+
+# The function's directory: one format, Motion JPEG, one size, 60 or 30 a
+# second. 1 byte a pixel is the most a picture takes (fpvos-uvc's buffers).
+create() {
+	f=$1 w=$2 h=$3
+	mkdir "$f" 2>/dev/null || return 1
+	echo "$USB_VIDEO_PACKET" > "$f/streaming_maxpacket"
+	echo 1 > "$f/streaming_interval"
+	[ ! -w "$f/uvc_num_request" ] || echo "$USB_VIDEO_REQUESTS" > "$f/uvc_num_request"
+	[ ! -w "$f/function_name" ] || echo "fpvOS goggle" > "$f/function_name"
+	# No brightness, no exposure: nothing for the computer to set.
+	printf '0\n0\n' > "$f/control/processing/default/bmControls" 2>/dev/null
+	printf '0\n0\n0\n' > "$f/control/terminal/camera/default/bmControls" 2>/dev/null
+	s=$f/streaming
+	mkdir -p "$s/mjpeg/m/f" "$s/header/h" "$f/control/header/h" || return 1
+	echo "$w" > "$s/mjpeg/m/f/wWidth"
+	echo "$h" > "$s/mjpeg/m/f/wHeight"
+	echo $((w * h)) > "$s/mjpeg/m/f/dwMaxVideoFrameBufferSize"
+	echo $((USB_VIDEO_PACKET * 8000 * 8)) > "$s/mjpeg/m/f/dwMaxBitRate"
+	echo $((USB_VIDEO_PACKET * 8000)) > "$s/mjpeg/m/f/dwMinBitRate"
+	echo 166666 > "$s/mjpeg/m/f/dwDefaultFrameInterval"
+	printf '166666\n333333\n' > "$s/mjpeg/m/f/dwFrameInterval"
+	ln -s "$s/mjpeg/m" "$s/header/h/m" || return 1
+	for speed in fs hs ss; do
+		ln -s "$s/header/h" "$s/class/$speed/h" || return 1
+	done
+	for speed in fs ss; do
+		ln -s "$f/control/header/h" "$f/control/class/$speed/h" || return 1
+	done
+}
+
+# configfs: the links, then the directories made here, children first.
+destroy() {
+	f=$1
+	[ -d "$f" ] || return 0
+	rm -f "$f"/control/class/fs/h "$f"/control/class/ss/h "$f"/streaming/class/?s/h "$f/streaming/header/h/m"
+	for d in streaming/header/h streaming/mjpeg/m/f streaming/mjpeg/m control/header/h; do
+		[ ! -d "$f/$d" ] || rmdir "$f/$d" 2>/dev/null
+	done
+	rmdir "$f" 2>/dev/null
+}
+
+# Free to change the gadget: not USB Storage's (its lock is then held, on fd 7,
+# so that it does not start in the middle either), and not the bridge's, which
+# has the other functions out until it ends.
+claim() {
+	exec 7>>"$storage_lock"
+	if ! flock -n 7; then
+		exec 7>&-
+		busy="USB Storage to be turned off"
+		return 1
+	fi
+	for l in "$1"/configs/*/ffs.*; do
+		[ -L "$l" ] || continue
+		exec 7>&-
+		busy="the radio's USB bridge to end"
+		return 1
+	done
+	return 0
+}
+release() { exec 7>&-; }
+
+daemon=
+daemon_start() {
+	started=$(cut -d. -f1 /proc/uptime)
+	fpvos-uvc "$g/functions/$func" "$socket" >> "$log" 2>&1 7>&- 8>&- &
+	daemon=$!
+}
+daemon_stop() {
+	[ -n "$daemon" ] || return 0
+	kill "$daemon" 2>/dev/null
+	wait "$daemon" 2>/dev/null
+	daemon=
+}
+# Ended: started again, but not for ever.
+daemon_check() {
+	[ -n "$daemon" ] && ! kill -0 "$daemon" 2>/dev/null || return 0
+	wait "$daemon" 2>/dev/null
+	daemon=
+	if [ $(($(cut -d. -f1 /proc/uptime) - started)) -lt 10 ]; then quick=$((quick + 1)); else quick=1; fi
+	if [ "$quick" -lt 3 ]; then daemon_start; else failed="its program keeps ending"; fi
+}
+
+# The gadget as it should be: with the camera, W H, or without. Sets have, and
+# failed when the camera cannot be.
+change() {
+	daemon_stop
+	[ ! -L "$(config_of "$g")/$func" ] || rebind "$g" 0
+	destroy "$g/functions/$func"
+	have=
+	[ -n "$1" ] || return 0
+	say starting
+	quick=0
+	if ! create "$g/functions/$func" "${1% *}" "${1#* }"; then
+		failed="this firmware's kernel has no USB camera"
+	else
+		daemon_start
+		if rebind "$g" 1; then
+			have=$1
+			return 0
+		fi
+		failed="USB has no room for the camera"
+	fi
+	daemon_stop
+	destroy "$g/functions/$func"
+}
+
+worker() {
+	# One that is just ending is waited for.
+	flock -w 5 8 2>/dev/null || exit 1
+	stop='' have='' failed=''
+	trap 'stop=1' TERM INT HUP
+	[ ! -s "$log" ] || mv -f "$log" "$log.prev"
+	# One an earlier worker left behind is taken out first.
+	for d in "$gadgets"/*/functions/"$func"; do [ ! -d "$d" ] || have=left; done
+	while :; do
+		daemon_check
+		ask=
+		[ -n "$stop$failed" ] || ask=$(cat "$want" 2>/dev/null)
+		if [ "$ask" != "$have" ]; then
+			if ! g=$(gadget); then
+				say "waiting USB to be ready"
+			elif ! claim "$g"; then
+				say "waiting $busy"
+			else
+				change "$ask"
+				release
+			fi
+		fi
+		if [ -z "$have" ] && { [ -z "$ask" ] || [ -n "$failed" ]; }; then
+			if [ -n "$failed" ]; then say "failed $failed"; else say off; fi
+			break
+		fi
+		[ "$ask" != "$have" ] || say "on ${have% *}x${have#* }"
+		# Told to end while the gadget is another's: left as it is.
+		[ -z "$stop" ] || [ "$ask" = "$have" ] || break
+		sleep 1 7>&- 8>&- &
+		wait $! 2>/dev/null
+	done
+	daemon_stop
+}
+
+case "${1:-}" in
+	on)
+		case "${2:-}x${3:-}" in *[!0-9x]* | x* | *x | *x*x*) echo "Usage: $0 on W H" >&2; exit 2 ;; esac
+		echo "$2 $3" > "$want.new" && mv "$want.new" "$want"
+		exec 8>>"$lock"
+		setsid "$0" worker </dev/null >/dev/null 2>&1 &
+		;;
+	off)
+		# Its worker sees it; one is started for a camera left without.
+		rm -f "$want"
+		exec 8>>"$lock"
+		setsid "$0" worker </dev/null >/dev/null 2>&1 &
+		;;
+	status) if [ -s "$status" ]; then cat "$status"; else echo off; fi ;;
+	worker) worker ;;
+	*) echo "Usage: $0 {on W H|off|status}" >&2; exit 2 ;;
+esac
