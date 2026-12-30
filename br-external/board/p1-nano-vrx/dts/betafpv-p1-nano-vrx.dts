@@ -249,15 +249,19 @@
 	firmware-name = "artosyn/p1-goggle-chagall.bin";
 };
 
+/* Radio phase 12: middle of the phases that read without an error at 50 and
+ * 100 MHz (8 to 15; 3 and 7 fail at 100).
+ */
 &mmc_clocks {
 	status = "okay";
-	artosyn,clock-config = <0x87 2>, <0x80 0>;
+	artosyn,clock-config = <0x87 12>, <0x80 0>;
 };
-/* AR8030 on SDIO. */
+/* AR8030 on SDIO: 50 MHz, or 100 with dw_mci-artosyn's sdio_overclock. */
 &mmc0 {
 	status = "okay";
 	clock-frequency = <100000000>;
 	max-frequency = <50000000>;
+	artosyn,sdio-overclock-hz = <100000000>;
 	bus-width = <4>;
 	cap-sd-highspeed;
 	cap-sdio-irq;
