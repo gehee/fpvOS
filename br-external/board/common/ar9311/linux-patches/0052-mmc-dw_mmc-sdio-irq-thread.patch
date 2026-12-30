@@ -1,0 +1,47 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] mmc: dw_mmc: a board can ask for the SDIO interrupt thread
+
+dw_mmc hands SDIO interrupts to a work item, run by a shared kworker at
+normal priority. Where real-time threads take most of the CPU it waits for
+them: a P1 Nano VRX decoding the analog receiver's 30 MB/s stream lost
+11 to 17 % of it. With "artosyn,sdio-irq-thread" in the host's node the SDIO
+core's own thread (ksdioirqd) takes them, whose priority the function's driver
+can set. Without the property nothing changes.
+
+Upstream: not submitted
+Signed-off-by: fpvOS contributors <dev@fpvos.local>
+
+--- a/drivers/mmc/host/dw_mmc.c
++++ b/drivers/mmc/host/dw_mmc.c
+@@ -2918,7 +2918,13 @@
+ 			mci_writel(host, RINTSTS,
+ 				   SDMMC_INT_SDIO(slot->sdio_id));
+ 			__dw_mci_enable_sdio_irq(slot, 0);
+-			sdio_signal_irq(slot->mmc);
++			if (slot->mmc->caps2 & MMC_CAP2_SDIO_IRQ_NOTHREAD) {
++				sdio_signal_irq(slot->mmc);
++			} else {
++				slot->mmc->sdio_irq_pending = true;
++				if (slot->mmc->sdio_irq_thread)
++					wake_up_process(slot->mmc->sdio_irq_thread);
++			}
+ 		}
+ 
+ 	}
+@@ -2995,8 +3001,14 @@
+ 	if (!mmc->f_max)
+ 		mmc->f_max = DW_MCI_FREQ_MAX;
+ 
+-	/* Process SDIO IRQs through the sdio_irq_work. */
+-	if (mmc->caps & MMC_CAP_SDIO_IRQ)
++	/*
++	 * Process SDIO IRQs through the sdio_irq_work, a shared kworker at
++	 * normal priority. Where real-time threads take most of the CPU that
++	 * one waits for them, and a board can ask for the SDIO core's own
++	 * interrupt thread instead, which has a priority of its own.
++	 */
++	if ((mmc->caps & MMC_CAP_SDIO_IRQ) &&
++	    !device_property_read_bool(host->dev, "artosyn,sdio-irq-thread"))
+ 		mmc->caps2 |= MMC_CAP2_SDIO_IRQ_NOTHREAD;
+ 
+ 	return 0;
