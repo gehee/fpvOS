@@ -1,0 +1,11 @@
+config BR2_PACKAGE_ANALOGASCENTION_RADIO_SDIO
+	bool "analogascention-radio-sdio"
+	depends on BR2_HOSTARCH = "x86_64" || BR2_HOSTARCH = "aarch64" # prebuilt RISC-V compiler
+	help
+	  The analog receiver's radio image for the BETAFPV P1 HD VRXs,
+	  whose AR8030 is on SDIO: Open8030 with the angle stream of
+	  PandoraOS's radio firmware, built from source. Installed as
+	  /lib/firmware/analogascention-sdio.img; kestrel-gnd loads it
+	  into the radio's RAM while RADIO > Receiver is ANALOG. It
+	  offers that only where the device tree allows the radio's
+	  SDIO at 100 MHz (artosyn,sdio-overclock-hz).
