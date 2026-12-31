@@ -4,10 +4,8 @@ The VRX Pro's screen, video and HUD, as a USB camera on the computer, beside
 the goggle's own HDMI picture. OBS, QuickTime, the Camera app and anything else
 that takes a webcam can show or record it, with no driver.
 
-> **Hardly tried on a goggle yet: bench only.** On a VRX Pro the camera worked on
-> a computer, and the first version restarted the goggle when an air unit's
-> picture came in (the JPEG encoder read past its picture; fixed, the fix not yet
-> tried). The rest was tested in a virtual machine (see
+> **Tested on a VRX Pro** with an Ascent Lite+ and a Windows computer: the
+> camera and live video together. The rest was tested in a virtual machine (see
 > [What was tested](#what-was-tested)). The delays below are estimates until
 > they are [measured](#measuring-the-delay).
 
@@ -116,6 +114,8 @@ from a stand-in for the JPEG encoder. Linux's own webcam driver was the computer
   with the camera on; the gadget bound again by another program;
 - off again: the gadget as before, the network's address kept.
 
-**Only a goggle can tell:** whether its device tree has the JPEG encoder on and
-how fast it is, whether the USB controller has the endpoints and buffers for it,
-Windows and macOS, and every delay above.
+On a VRX Pro, with an Ascent Lite+ and a Windows computer: the camera works, and
+live video with it on.
+
+**Not checked yet:** how fast the JPEG encoder is, the camera together with USB
+Storage, macOS, the updater with the camera on, and every delay above.
