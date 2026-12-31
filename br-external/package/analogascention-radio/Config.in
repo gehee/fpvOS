@@ -9,3 +9,16 @@ config BR2_PACKAGE_ANALOGASCENTION_RADIO
 	  (the two-antenna pair stream, for kestrel-gnd's experimental
 	  RADIO > Antennas FUSION). Selected by
 	  BR2_PACKAGE_ANALOGASCENTION.
+
+config BR2_PACKAGE_ANALOGASCENTION_RADIO_SDIO
+	bool "analog radio image for an AR8030 on SDIO"
+	depends on BR2_PACKAGE_ANALOGASCENTION_RADIO
+	help
+	  Instead of the images above, which talk USB, the one for the
+	  BETAFPV P1 ground units (HD VRX, VR04 goggles), whose AR8030 is
+	  on SDIO: firmware/open8030-analog-dmadiv.patch with
+	  open8030-analog-sdio.patch on top. Installed as
+	  /lib/firmware/analogascention-sdio.img; kestrel-gnd loads it
+	  into the radio's RAM while RADIO > Receiver is ANALOG. It
+	  offers that only where the device tree allows the radio's SDIO
+	  at 100 MHz (artosyn,sdio-overclock-hz).
