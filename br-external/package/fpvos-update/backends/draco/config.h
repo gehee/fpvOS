@@ -12,18 +12,7 @@
     "HGL_AirPro_V1.0.0B02", "HGL_GndPro_V2.0.0B02", \
     "HGLRC_PRO_V2.0.0B03", "HGLRC_VRXPro_V2.0.0B04", "HGLRC_VRXPro_V2.0.0B05"
 #define SD_LABEL "Draco"
-#define SD_REQUIRE_EMPTY_GPT1 1
-/* No stock image carries a GPT and artosyn_upgrade erases both copies, so a
- * freshly flashed unit has a blank gpt0: seed the factory record into it. */
-#define SD_SEED_FACTORY_GPT 1
+/* A unit flashed with stock can have no table in either slot; an install
+ * then starts by writing the factory one (gpt-factory.h). */
+#define SD_FACTORY_GPT 1
 #define SD_KERNEL_MATCH_BYTES sizeof(P1_KERNEL_NAME)
-
-/* Verified tester GPT: 127 MiB logical disk; extra zero-filled page. */
-#define SD_GPT_BYTES 0x5000
-#define SD_BACKUP_LBA 0x3f7ff
-#define SD_LAST_USABLE_LBA 0x3f7de
-/* Retail units also ship the 128 MiB geometry (the SteadyDigital header):
- * the GPT is factory-written once and no OTA image carries one, so the
- * preflight accepts either. Last usable is backup - 0x21 in both. */
-#define SD_ALT_BACKUP_LBA 0x3ffff
-#define SD_ALT_LAST_USABLE_LBA 0x3ffde

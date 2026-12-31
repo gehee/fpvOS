@@ -56,15 +56,31 @@ bank is below) and keeps the other bank selected while writing, so a power cut
 during the install still boots what ran before. Factory calibration, the
 environment, U-Boot and the stock bank are never written.
 
-Every unit ships with the A/B GPT; nothing is converted. It is stock's own
-table: one record at the start of `gpt0` (`gpt1` is erased), sized for the
-128 MiB NAND, with a vendor table after it up to 0x4800. For each pair env,
+Every unit ships with the A/B GPT; nothing is converted. For each pair env,
 uboot, kernel, dtb and userapp the boot chain starts the member with attribute
 bit 47, and a slot change moves all five pairs together, so bank B boots
-`env1`/`uboot1` (stock copies). The updater rewrites that record in place,
-like the vendor's own flip, keeping the vendor table; `layout.h` accepts only
-this exact table with one whole bank selected. The power must stay on during
-that one block rewrite (there is no second record).
+`env1`/`uboot1` (stock copies).
+
+The table has two slots, `gpt0` (0x100000) and `gpt1` (0x140000). A unit ships
+with one record in `gpt0` and `gpt1` erased. Every stock update writes the
+other slot with the generation + 1 and erases the one it leaves, so a unit
+updated once has its only record in `gpt1`. That is stock's own code
+(`libar_ota`, `libar_gpt`, the same in the SteadyDigital's and the Draco's
+V2.0.0B03). The Draco's SPL, from its code (V2.0.0B03), boots the valid record
+with the higher generation, `gpt0` on a tie, takes a slot's first good block,
+and stops when a slot cannot be read; the SteadyDigital's SPL is taken to be
+the same, not read. The disk size in the header (last LBA 0x3f7ff or 0x3ffff) is
+what the software that wrote it saw: both occur on the Draco, so it does not
+tell the units apart, and nothing else in the table does.
+
+The updater reads both slots by the SPL's rule; `layout.h` accepts only the
+stock table with one whole bank selected, in either slot's form. To switch the
+bank it never erases the booted record before a newer one is written and read
+back: from `gpt1` it writes `gpt0` and then erases `gpt1`; from `gpt0` it goes
+by way of `gpt1`. It always ends with one record in `gpt0`, as shipped, because
+fpvOS up to 2026.12.beta2 reads only that. A power cut between two writes boots
+the old or the new selection. One in the middle of a page can still leave a
+page ECC cannot correct, which stops the SPL, so the power must stay on.
 
 The main root is mounted where it lies in its bank's `userappN`: the recovery `init`
 puts UBI's block device (`ubiblock`) under the bundle volume and a loop device

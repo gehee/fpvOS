@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef FPVOS_DRACO_GPT_FACTORY_H
 #define FPVOS_DRACO_GPT_FACTORY_H
-/* The GPT record retail Draco units ship with, carved from a full flash dump
- * (restore/draco_vrx_flash_full.bin at 0x100000, bank A selection). Its first
- * 0xB00 bytes carry everything but zeros - protective MBR, header, the 14
- * entries; the rest of the 0x5000 record is zero. No stock OTA image carries a
- * GPT and artosyn_upgrade erases gpt0/gpt1, so a freshly flashed unit boots
- * stock on a blank table; p1_gpt_seed() restores this one so the installer's
- * preflight has the record it checks. */
+#define SD_FACTORY_GPT_BYTES 0x5000
+/* The GPT record a retail Draco ships with, carved from a full flash dump of
+ * one (0x100000, bank A selected). Its first 0xB00 bytes carry everything but
+ * zeros - protective MBR, header, the 14 entries; the rest, to 0x5000, is zero.
+ * A record made up with zero GUIDs and no protective MBR stopped a unit at
+ * boot, so p1_select_bank() starts from this one where neither slot holds a
+ * table, and changes only the bank and the two CRCs. */
 static const unsigned char sd_factory_gpt[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,

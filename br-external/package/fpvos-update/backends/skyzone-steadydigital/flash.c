@@ -37,100 +37,176 @@ static int writable(int readonly, unsigned number)
     return fd;
 }
 
-/* Writes data (SD_GPT_BYTES) over the first gpt0 block and reads it back. */
-static int write_record(int fd, const unsigned char *data)
+/* Opens SLOT's partition: gpt0/gpt1 under stock, both in "boot-state" under
+ * fpvOS. *offset is the slot's first good block, where the SPL and stock's
+ * updater look for the record. */
+static int gpt_open(unsigned slot, int writing, loff_t *offset)
 {
-    struct erase_info_user erase = {.start=0,.length=0x20000};
-    unsigned char check[SD_GPT_BYTES];
-    /* MTD character writes are synchronous; mtdchar has no fsync method. */
-    return ioctl(fd,MEMERASE,&erase) || write_exact(fd,data,SD_GPT_BYTES,0) ||
-           p1_read_checked(fd,check,sizeof(check),0) || memcmp(check,data,SD_GPT_BYTES);
+    unsigned number;
+    int stock = p1_stock();
+    if (stock < 0) return -1;
+    int fd = p1_mtd(stock ? (slot ? "gpt1" : "gpt0") : "boot-state",
+                    stock ? 0x100000+slot*SD_GPT_SLOT : 0x100000,
+                    stock ? SD_GPT_SLOT : 2*SD_GPT_SLOT,&number);
+    if (fd >= 0 && writing) { int ro = fd; fd = writable(ro,number); close(ro); }
+    if (fd < 0) return -1;
+    loff_t start = stock ? 0 : slot*SD_GPT_SLOT;
+    for (*offset = start; *offset < start+SD_GPT_SLOT; *offset += SD_GPT_BLOCK) {
+        int bad = ioctl(fd,MEMGETBADBLOCK,offset);
+        if (bad < 0) break;
+        if (!bad) return fd;
+    }
+    fprintf(stderr,"GPT slot %u: no usable block\n",slot);
+    close(fd);
+    return -1;
 }
 
-#ifdef SD_SEED_FACTORY_GPT
-/* A stock flash can leave the GPT area in either of two states the preflight
- * rejects: blank (ertosyn erased it and no stock image carries a table), or
- * carrying artosyn's own record in gpt1, which SD_REQUIRE_EMPTY_GPT1 wants at
- * 0xFF. Seed the factory record (gpt-factory.h, included ahead of this file by
- * the board) when gpt0 is blank or its record does not validate, and erase
- * gpt1 whenever it is not already empty. */
-int p1_gpt_seed(void)
+/* Both slots' records as they are, the slot the SPL boots and the bank it
+ * selects. Refused, with the reason first on stderr (what the receiver
+ * reports), when a slot cannot be read or the booted one is not the expected
+ * table. With no table in either slot, SD_NO_SLOT and the bank stock runs from,
+ * on a board whose factory table is known. Reads only. */
+int p1_gpt_read(unsigned char records[2][AR9311_GPT_BYTES], unsigned *slot, unsigned *bank)
 {
-    unsigned char rec[SD_GPT_BYTES];
-    unsigned number, other;
-    int ro = p1_mtd("gpt0",0x100000,0x40000,&number);
-    if (ro < 0) return 0;
-    int blank = 1, invalid = 0;
-    if (p1_read_checked(ro,rec,sizeof(rec),0)) { close(ro); return 0; }
-    for (size_t i = 0; i < sizeof(rec) && blank; i++)
-        if (rec[i] != 0xff) { blank = 0; invalid = !sd_layout(rec,NULL); }
-    if (blank || invalid) {
-        int fd = writable(ro,number); close(ro);
+    for (unsigned i = 0; i < 2; i++) {
+        loff_t offset;
+        int fd = gpt_open(i,0,&offset);
         if (fd < 0) return -1;
-        memset(rec,0,sizeof(rec));
-        memcpy(rec,sd_factory_gpt,sizeof(sd_factory_gpt));
-        int rc = write_record(fd,rec);
+        int rc = p1_read_checked(fd,records[i],AR9311_GPT_BYTES,offset);
         close(fd);
-        if (rc) { fprintf(stderr,SD_LABEL ": the factory GPT could not be written; keep the unit powered\n"); return -1; }
-        printf(SD_LABEL ": seeded the factory GPT%s\n", blank ? "" : " over a record that did not validate");
+        if (rc) { fprintf(stderr,"GPT slot %u: uncorrectable ECC error\n",i); return -1; }
     }
-    else close(ro);
-    int g1 = p1_mtd("gpt1",0x140000,0x40000,&other);
-    if (g1 < 0) return -1;
-    int fd1 = writable(g1,other); close(g1);
-    if (fd1 < 0) return -1;
+#ifdef SD_FACTORY_GPT
+    /* The boot chain starts stock without a table too: the bank is then the
+     * one it runs from, which only a running stock can tell. */
+    if (sd_blank(records[0]) && sd_blank(records[1]) && p1_stock() == 1 && !p1_running_bank(bank)) {
+        *slot = SD_NO_SLOT;
+        return 0;
+    }
+#endif
+    char why[96];
+    if (sd_layout(records,slot,bank,why,sizeof(why))) return 0;
+    fprintf(stderr,"%s\n",why);
+    return -1;
+}
+
+static int erase_slot(int fd, loff_t offset)
+{
+    struct erase_info_user erase = {.start=offset,.length=SD_GPT_BLOCK};
     unsigned char page[2048];
-    int dirty = 0;
-    for (off_t off = 0; off < 0x40000 && !dirty; off += sizeof(page)) {
-        if (p1_read_checked(fd1,page,sizeof(page),off)) { dirty = 1; break; }
-        for (size_t i = 0; i < sizeof(page) && !dirty; i++)
-            if (page[i] != 0xff) dirty = 1;
+    if (ioctl(fd,MEMERASE,&erase)) return -1;
+    for (unsigned at = 0; at < SD_GPT_BLOCK; at += sizeof(page)) {
+        if (p1_read_checked(fd,page,sizeof(page),offset+at)) return -1;
+        for (size_t i = 0; i < sizeof(page); i++) if (page[i] != 0xff) return -1;
     }
-    if (dirty) {
-        struct erase_info_user erase = {.length=0x20000};
-        for (unsigned blk = 0; blk < 2; blk++) {
-            erase.start = blk*0x20000;
-            if (ioctl(fd1,MEMERASE,&erase)) { close(fd1); return -1; }
-        }
-        printf(SD_LABEL ": erased the leftover gpt1 record\n");
-    }
-    close(fd1);
     return 0;
+}
+
+/* Writes BLOCK over SLOT and reads it back, or with NULL only erases it. A
+ * failed write leaves the slot erased. */
+static int slot_write(unsigned slot, const unsigned char *block)
+{
+    loff_t offset;
+    int fd = gpt_open(slot,1,&offset);
+    if (fd < 0) return -1;
+    /* MTD character writes are synchronous; mtdchar has no fsync method. */
+    int rc = erase_slot(fd,offset);
+    for (unsigned at = 0; block && !rc && at < SD_GPT_BLOCK; at += 2048) {
+        unsigned char check[2048];
+        unsigned blank = 1;
+        for (unsigned i = 0; i < 2048; i++) blank &= block[at+i] == 0xff;
+        rc = (!blank && write_exact(fd,block+at,2048,offset+at)) ||
+             p1_read_checked(fd,check,2048,offset+at) || memcmp(check,block+at,2048);
+    }
+    if (rc && erase_slot(fd,offset))
+        fprintf(stderr,SD_LABEL ": GPT slot %u cannot be written or erased; keep the unit powered: it may not boot\n",slot);
+    close(fd);
+    return rc ? -1 : 0;
+}
+
+#ifdef SD_FACTORY_GPT
+/* A unit with no table: the factory record goes to gpt0, selecting BANK (the
+ * one stock runs from), and gpt1 is erased, as shipped. An install does this
+ * before it writes the other bank, so a power cut from then on boots stock by
+ * a table and not by what the boot chain does without one. A failed write
+ * leaves gpt0 erased again. */
+static int factory_table(unsigned bank)
+{
+    unsigned char records[2][AR9311_GPT_BYTES];
+    unsigned slot, current;
+    unsigned char *block = malloc(SD_GPT_BLOCK);
+    if (!block) return -1;
+    memset(block,0xff,SD_GPT_BLOCK);
+    memset(block,0,SD_FACTORY_GPT_BYTES);
+    memcpy(block,sd_factory_gpt,sizeof(sd_factory_gpt));
+    sd_make_record(block,0,0,bank,sd_generation(block));
+    int rc = !ar9311_gpt_valid(block,0) || !sd_entries(block,&current) || current != bank ||
+             slot_write(0,block) || p1_gpt_read(records,&slot,&current) || slot || current != bank;
+    free(block);
+    if (rc) return -1;
+    /* All of gpt1: the zeros can fill it, and fpvOS up to 2026.12.beta2 wants
+     * every page of it erased. What is left there does not stop the boot. */
+    loff_t offset;
+    int fd = gpt_open(1,1,&offset);
+    if (fd >= 0) {
+        for (loff_t end = (offset/SD_GPT_SLOT+1)*SD_GPT_SLOT; offset < end; offset += SD_GPT_BLOCK)
+            if (!ioctl(fd,MEMGETBADBLOCK,&offset)) erase_slot(fd,offset);
+        close(fd);
+    }
+    return p1_gpt_read(records,&slot,&current) || slot || current != bank ? -1 : 0;
 }
 #endif
 
+/* The booted record is never erased before another valid one with a higher
+ * generation has been written and read back, so a power cut at any point leaves
+ * a valid table: the old selection or the new one. (A cut in the middle of a
+ * page can still leave that page unreadable, which stops the SPL: keep the
+ * power on, as for stock's own updater.)
+ *
+ * The switch ends as a unit ships, one record in gpt0 and gpt1 erased,
+ * whichever slot stock left it in: fpvOS up to 2026.12.beta2 reads gpt0 only,
+ * so an older recovery or a downgrade still finds the table. From gpt0 it
+ * therefore goes by way of gpt1. The rest of the record's block (stock keeps
+ * a table after the record) carries over byte for byte. */
 int p1_select_bank(unsigned bank)
 {
-    unsigned char now[SD_GPT_BYTES], next[SD_GPT_BYTES];
-    unsigned current, number;
-    if (bank > 1 || p1_gpt_read(now) || !sd_layout(now,&current)) return -1;
+    unsigned char records[2][AR9311_GPT_BYTES];
+    unsigned slot, current;
+    char why[96];
+    if (bank > 1 || p1_gpt_read(records,&slot,&current)) return -1;
+#ifdef SD_FACTORY_GPT
+    if (slot == SD_NO_SLOT && factory_table(current)) return -1;
+    if (slot == SD_NO_SLOT && p1_gpt_read(records,&slot,&current)) return -1;
+#endif
     if (current == bank) return 0;
-    memcpy(next,now,sizeof(next));
-    sd_set_bank(next,bank);
-    if (!sd_layout(next,&current) || current != bank) return -1;
+    unsigned from = slot, generation = sd_generation(records[slot]);
+    if (generation >= UINT32_MAX-1) return -1;
 
-    int stock = p1_stock();
-    if (stock < 0) return -1;
-    int ro = p1_mtd(stock ? "gpt0" : "boot-state",0x100000,stock ? 0x40000 : 0x80000,&number);
-    if (ro < 0) return -1;
-    int fd = writable(ro,number); close(ro);
-    if (fd < 0) return -1;
-    /* The rewrite keeps only the record and the vendor table after it, so the
-     * rest of the block must hold nothing. */
-    unsigned char *rest = malloc(0x20000-SD_GPT_BYTES);
-    loff_t offset = 0;
-    int rc = !rest || ioctl(fd,MEMGETBADBLOCK,&offset) ||
-             p1_read_checked(fd,rest,0x20000-SD_GPT_BYTES,SD_GPT_BYTES);
-    for (size_t i = 0; !rc && i < 0x20000-SD_GPT_BYTES; i++) if (rest[i] != 0xff) rc = -1;
-    free(rest);
-    /* This is the vendor's own slot flip: the one record is rewritten in place
-     * (gpt1 is erased and unused). Between the erase and the last page the
-     * unit has no valid table, so power must stay on until this returns. A
-     * failed write is erased and the previous record put back. */
-    if (!rc && (rc = write_record(fd,next)) && write_record(fd,now))
-        fprintf(stderr,SD_LABEL ": the GPT could not be written back; keep the unit powered: it may not boot\n");
-    close(fd);
-    if (!rc) rc = p1_gpt_read(now) || !sd_layout(now,&current) || current != bank;
+    unsigned char *now = malloc(2*SD_GPT_BLOCK), *next = now ? now+SD_GPT_BLOCK : NULL;
+    loff_t offset;
+    int fd = now ? gpt_open(slot,0,&offset) : -1;
+    int rc = fd < 0 || p1_read_checked(fd,now,SD_GPT_BLOCK,offset) || memcmp(now,records[slot],AR9311_GPT_BYTES);
+    if (fd >= 0) close(fd);
+
+    if (!rc && !slot) {
+        memcpy(next,now,SD_GPT_BLOCK);
+        sd_make_record(next,0,1,bank,++generation);
+        memcpy(records[1],next,AR9311_GPT_BYTES);
+        rc = !sd_layout(records,&slot,&current,why,sizeof(why)) || slot != 1 || current != bank ||
+             slot_write(1,next) || p1_gpt_read(records,&slot,&current) || slot != 1 || current != bank;
+    }
+    if (!rc) {
+        memcpy(next,now,SD_GPT_BLOCK);
+        sd_make_record(next,from,0,bank,++generation);
+        memcpy(records[0],next,AR9311_GPT_BYTES);
+        rc = !sd_layout(records,&slot,&current,why,sizeof(why)) || slot || current != bank;
+        /* gpt1 selects the bank by itself until gpt0 is whole again; if gpt0
+         * cannot be written, what gpt1 says is what counts. */
+        if (!rc && !slot_write(0,next) && !p1_gpt_read(records,&slot,&current) && !slot && current == bank)
+            slot_write(1,NULL);
+    }
+    free(now);
+    if (!rc) rc = p1_gpt_read(records,&slot,&current) || current != bank;
     return rc ? -1 : 0;
 }
 

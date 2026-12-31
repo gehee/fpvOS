@@ -81,13 +81,23 @@ NAND; it is not a RAM-only boot and must not be written directly to raw MTD.
 (`images/kernel-recovery.img`) the flasher boots through the HID loader, from
 the shared AR9311 recovery script.
 
-The backend validates the measured Draco layout: 128 MiB NAND, 128 KiB erase,
-2 KiB pages, 128-byte OOB, GPT backup LBA 0x3f7ff / last usable 0x3f7de - or
-the 128 MiB retail variant's 0x3ffff / 0x3ffde, the factory GPT being written
-once and carried by no OTA image - erased gpt1, and coherent bit-47 selection
-across the five bank pairs. It preserves the extra page through 0x5000 when
-rewriting gpt0. Unknown layouts are rejected. The GPT rewrite is not
-power-fail atomic.
+The backend validates the Draco layout: 128 MiB NAND, 128 KiB erase, 2 KiB
+pages, 128-byte OOB, and coherent bit-47 selection across the five bank pairs,
+from the record the SPL boots in `gpt0` or `gpt1`: a stock update moves it to
+the other slot. The bank switch and its power-cut behaviour are the
+SteadyDigital's (`../skyzone-steadydigital/README.md`); what follows the record
+in its block (one measured unit has a zero page to 0x5000) is kept. Unknown
+layouts are rejected.
+
+A unit flashed with stock (`artosyn_upgrade`, a USB burn tool) can have no table
+in either slot: `gpt0` erased, `gpt1` erased or all zeros. Stock starts without
+one. Installed from stock, the bank to keep is then the one stock runs from
+(`ubi.mtd=` on its command line). The preflight writes nothing. The install,
+before it touches the other bank, writes the factory record of a retail unit
+(`backends/draco/gpt-factory.h`) to `gpt0`, selecting stock's bank: only the
+bank and the two CRCs differ from it. If that write is cut by a power loss the
+slot is no longer blank and an install is refused until stock is flashed again. The USB recovery cannot
+tell which bank stock runs from and refuses such a unit: install from stock.
 
 Installation preserves the stock kernel/DTB/root bank, writes and reads back
 the custom bank, then changes selection. Neither bank number is permanently
