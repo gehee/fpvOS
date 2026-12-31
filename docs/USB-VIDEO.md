@@ -4,7 +4,10 @@ The VRX Pro's screen, video and HUD, as a USB camera on the computer, beside
 the goggle's own HDMI picture. OBS, QuickTime, the Camera app and anything else
 that takes a webcam can show or record it, with no driver.
 
-> **Not yet tried on a goggle.** It was tested in a virtual machine (see
+> **Hardly tried on a goggle yet: bench only.** On a VRX Pro the camera worked on
+> a computer, and the first version restarted the goggle when an air unit's
+> picture came in (the JPEG encoder read past its picture; fixed, the fix not yet
+> tried). The rest was tested in a virtual machine (see
 > [What was tested](#what-was-tested)). The delays below are estimates until
 > they are [measured](#measuring-the-delay).
 

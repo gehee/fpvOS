@@ -1,4 +1,4 @@
-From a2f016152a4b8436bc81dbdbe12825fad8f7a108 Mon Sep 17 00:00:00 2001
+From 38b9f836218a63ccd11b9d2aacb67b6effe172bf Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 22:21:11 +0000
 Subject: [PATCH] DVR > USB Video: the screen as a USB camera (VRX Pro)
@@ -30,7 +30,8 @@ Claude-Session: https://claude.ai/code/session_01Tt97jiPC8AAHMfryFjp5BB
  dvr/settings.hpp              |   5 +
  dvr/usb_video.cpp             | 269 ++++++++++++++++++++++++++++++++++
  dvr/usb_video.hpp             | 113 ++++++++++++++
- hal/jpeg_encoder.hpp          |  22 +++
+ hal/jpeg_encoder.hpp          |  31 ++++
+ hal/rockchip/mpp_encoder.cpp  |   4 +-
  hal/rockchip/mpp_jpeg.cpp     |  91 ++++++++++++
  hal/rockchip/mpp_jpeg.hpp     |  22 +++
  hud/osd.hpp                   |   1 +
@@ -38,11 +39,11 @@ Claude-Session: https://claude.ai/code/session_01Tt97jiPC8AAHMfryFjp5BB
  platform/pc.cpp               |   2 +
  platform/platform.hpp         |   4 +
  platform/vrx_pro.cpp          |   9 ++
- tools/test/usb_video_test.cpp | 156 ++++++++++++++++++++
+ tools/test/usb_video_test.cpp | 162 ++++++++++++++++++++
  ui/menu_caps.hpp              |   1 +
  ui/menu_rows.cpp              |   5 +
  ui/menu_rows_tests.cpp        |   2 +
- 19 files changed, 872 insertions(+), 12 deletions(-)
+ 20 files changed, 890 insertions(+), 13 deletions(-)
  create mode 100644 dvr/usb_video.cpp
  create mode 100644 dvr/usb_video.hpp
  create mode 100644 hal/jpeg_encoder.hpp
@@ -856,10 +857,10 @@ index 0000000..ba79d6d
 +}  // namespace dvr
 diff --git a/hal/jpeg_encoder.hpp b/hal/jpeg_encoder.hpp
 new file mode 100644
-index 0000000..c4847dc
+index 0000000..1db785a
 --- /dev/null
 +++ b/hal/jpeg_encoder.hpp
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,31 @@
 +#pragma once
 +// HAL: the screen's composites (hal/screen_out.hpp) as JPEGs, each one on its
 +// own: what a USB camera sends (dvr/usb_video.hpp).
@@ -868,6 +869,15 @@ index 0000000..c4847dc
 +#include <functional>
 +
 +namespace hal {
++
++// The memory such a composite has to have. The RK3568's JPEG encoder reads whole
++// 16-line blocks and leaves out of the JPEG what is past the picture: of a
++// 1080-line one it reads 1088. Memory that ends with the picture is a page
++// fault on every encode, and the reset after a fault cuts the RGA's bus too
++// (one power domain): an RGA interrupt just then stopped the kernel.
++constexpr size_t jpeg_input_size(int width, int height) {
++    return (size_t)width * (((size_t)height + 15) & ~(size_t)15) * 3 / 2;
++}
 +
 +class JpegEncoder {
 +public:
@@ -882,6 +892,27 @@ index 0000000..c4847dc
 +};
 +
 +}  // namespace hal
+diff --git a/hal/rockchip/mpp_encoder.cpp b/hal/rockchip/mpp_encoder.cpp
+index 5349c67..341b6e0 100644
+--- a/hal/rockchip/mpp_encoder.cpp
++++ b/hal/rockchip/mpp_encoder.cpp
+@@ -1,5 +1,6 @@
+ #include "hal/rockchip/mpp_encoder.hpp"
+ #include "base/video_codec.hpp"
++#include "hal/jpeg_encoder.hpp"
+ 
+ // The RK3568 VEPU, reachable only through Rockchip MPP. Built only with
+ // KESTREL_HAL=rockchip; other builds get the HAL's no-encoder stand-in.
+@@ -104,7 +105,8 @@ bool MppH264Encoder::init(int width, int height, int fps, int bitrate_bps, bool
+         if (pkt) mpp_packet_deinit(&pkt);
+     }
+ 
+-    frame_size_ = (size_t)w_ * h_ * 3 / 2;    // NV12
++    // NV12, with room for the JPEG encoder, which reads these buffers too.
++    frame_size_ = hal::jpeg_input_size(w_, h_);
+     MppBufferGroup grp = nullptr;
+     if (mpp_buffer_group_get_internal(&grp, MPP_BUFFER_TYPE_ION)) {
+         printf("MppEnc: buffer group alloc failed\n");
 diff --git a/hal/rockchip/mpp_jpeg.cpp b/hal/rockchip/mpp_jpeg.cpp
 new file mode 100644
 index 0000000..ef41534
@@ -1136,10 +1167,10 @@ index efa14a4..7a77205 100644
      return std::unique_ptr<hal::ScreenCompositor>(new RgaCompositor());
 diff --git a/tools/test/usb_video_test.cpp b/tools/test/usb_video_test.cpp
 new file mode 100644
-index 0000000..c721d9b
+index 0000000..6c6ae7f
 --- /dev/null
 +++ b/tools/test/usb_video_test.cpp
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,162 @@
 +// DVR > USB Video's hand-over to fpvos-uvc (dvr/usb_video.hpp), with a stand-in
 +// JPEG encoder and this test as fpvos-uvc: nothing without a credit, the newest
 +// picture of those that came meanwhile, and every buffer let go exactly once -
@@ -1205,6 +1236,12 @@ index 0000000..c721d9b
 +    std::this_thread::sleep_for(60ms);
 +    return recv(fd, &b, 1, MSG_DONTWAIT) < 0;
 +}
++
++// What the RK3568's JPEG encoder reads of NV12 whose chroma starts right after
++// its lines: 16-line blocks of both.
++static_assert(hal::jpeg_input_size(1920, 1080) >= 1920 * 1080 + 1920 * 1088 / 2, "1080 lines: read as 1088");
++static_assert(hal::jpeg_input_size(1920, 1080) >= 1920 * 1088, "and so is the luma");
++static_assert(hal::jpeg_input_size(1280, 720) == 1280 * 720 * 3 / 2, "720 lines are whole blocks");
 +
 +int main() {
 +    const std::string path = "/tmp/usb_video_test." + std::to_string(getpid());
