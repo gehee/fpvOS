@@ -158,6 +158,10 @@ if [ -x "$TARGET/usr/sbin/fpvos-update-service" ]; then
         sed -i 's|^::shutdown:/etc/init.d/rcK|::shutdown:/usr/sbin/fpvos-usb shutdown\n&|' "$TARGET/etc/inittab"
 fi
 
+# The fan's speed follows the temperature (rootfs-overlay/usr/sbin/fpvos-fan).
+grep -q fpvos-fan "$TARGET/etc/inittab" 2>/dev/null || [ ! -f "$TARGET/etc/inittab" ] ||
+    sed -i 's|^# Stuff to do for the 3-finger salute|::respawn:/usr/sbin/fpvos-fan\n\n&|' "$TARGET/etc/inittab"
+
 if [ ! -d "$VENDOR" ]; then
     echo ">>> vendor runtime absent - building blob-free."
     echo ">>>   supply it with: scripts/extract-ascent-vrx-pro-firmware.py"
