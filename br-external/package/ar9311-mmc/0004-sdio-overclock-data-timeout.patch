@@ -1,0 +1,56 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] mmc: a short data timeout at the overclocked SDIO rate
+
+A read that never ended stopped the analog receiver's stream for 0.18 s, the
+longest the controller counts. 10 ms while the bus runs at the overclocked
+rate; every other rate and host as before.
+
+Upstream: not submitted
+Signed-off-by: fpvOS contributors <dev@fpvos.local>
+
+--- a/modules/dw_mci-artosyn.c
++++ b/modules/dw_mci-artosyn.c
+@@ -19,6 +19,17 @@
+ module_param(sdio_overclock, bool, 0644);
+ MODULE_PARM_DESC(sdio_overclock, "Run SDIO at the board's artosyn,sdio-overclock-hz (default off)");
+ 
++/*
++ * The SD core allows an SDIO card a second to send its data, more than the
++ * controller can count: 168 ms at 100 MHz, and dw_mmc's timer 10 ms on top.
++ * Now and then a read at that rate never ends, and the stream stands still
++ * for all of it. The AR8030 only offers what it has ready to send, so a read
++ * that has waited this long is lost already.
++ */
++static unsigned int sdio_overclock_timeout_ms = 10;
++module_param(sdio_overclock_timeout_ms, uint, 0644);
++MODULE_PARM_DESC(sdio_overclock_timeout_ms, "Data timeout at the overclocked SDIO rate in ms, 0: the SD core's (default 10)");
++
+ struct ar_dwmmc {
+ 	u32 overclock_hz;
+ };
+@@ -45,7 +56,25 @@
+ 		host->slot->clock = priv->overclock_hz;
+ }
+ 
++/* dw_mmc's own setting, but for the limit while the bus is overclocked. */
++static void ar_dwmmc_set_data_timeout(struct dw_mci *host, unsigned int timeout_ns)
++{
++	struct ar_dwmmc *priv = host->priv;
++	unsigned int limit_ms = READ_ONCE(sdio_overclock_timeout_ms);
++	u32 div = (mci_readl(host, CLKDIV) & 0xff) * 2;
++	u64 clks;
++
++	if (limit_ms && priv->overclock_hz && host->slot->clock == priv->overclock_hz)
++		timeout_ns = min_t(u64, timeout_ns, (u64)limit_ms * NSEC_PER_MSEC);
++	clks = DIV_ROUND_UP_ULL((u64)timeout_ns * host->bus_hz, NSEC_PER_SEC);
++	clks = DIV_ROUND_UP_ULL(clks, div ?: 1);
++	if (!clks || clks > 0xffffff)
++		clks = 0xffffff;
++	mci_writel(host, TMOUT, (u32)clks << 8 | 0xff);
++}
++
+ static const struct dw_mci_drv_data ar_dwmmc_drv_data = {
++	.set_data_timeout = ar_dwmmc_set_data_timeout,
+ 	.parse_dt = ar_dwmmc_parse_dt,
+ 	.set_ios = ar_dwmmc_set_ios,
+ };
