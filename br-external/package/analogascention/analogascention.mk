@@ -32,6 +32,8 @@ ANALOGASCENTION_MAKE_OPTS += \
 	MPP_LIB=$(STAGING_DIR)/usr/lib
 endif
 
+# (Without the application: the source only, analogascention-radio builds from it.)
+ifeq ($(BR2_PACKAGE_ANALOGASCENTION_APP),y)
 define ANALOGASCENTION_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) \
 		CROSS="$(TARGET_CROSS)" \
@@ -54,5 +56,6 @@ endef
 define ANALOGASCENTION_INSTALL_INIT_SYSV
 	$(INSTALL) -D -m 0755 $(@D)/packaging/fpvos/S75analogascention $(TARGET_DIR)/etc/init.d/S75analogascention
 endef
+endif
 
 $(eval $(generic-package))
