@@ -85,8 +85,9 @@ fi
 
 # kestrel-air runs the Lite (482), the Lite+ (472) and the Nexus X5 (4722), as
 # told apart by the stock board script (fpv_run_by_type.sh); any other board
-# keeps stock.
+# keeps stock. The board version says where a Nexus X5's camera is wired.
 export KA_BOARD_TYPE=$board_type
+export KA_BOARD_VER=$board_ver
 case $board_type in
 482|472|4722) ours=1 ;;
 *) ours=0; echo "air: board type $board_type is not a Lite, Lite+ or Nexus X5" ;;

@@ -87,6 +87,25 @@ if ! grep -q 'ch1_mv -ge 1800' "$f"; then
 	} > "$WORK/by_type.new"
 	cat "$WORK/by_type.new" > "$f"
 fi
+# Its board version, 17 with both of gpio56 and gpio57 high, else 16, as stock
+# 18.21.17's fpv_run_cx482.sh reads it (get_board_ver) in the same place: the
+# camera is wired by it (kestrel-air's camera/wiring.h, KA_BOARD_VER).
+# 18.21.10 says 16 on every board. The Lite and Lite+ keep that.
+f=$WORK/fpv/fpv/fpv_run_cx482.sh
+if ! grep -q 'get_board_ver' "$f"; then
+	n=$(grep -n '^echo in > /sys/class/gpio/gpio57/direction' "$f" | head -n 1 | cut -d: -f1)
+	[ -n "$n" ] || die "fpv_run_cx482.sh: no gpio57 set up to read the Nexus X5's board version after"
+	{
+		head -n "$n" "$f"
+		printf '%s\n' '# fpvOS: the Nexus X5 board version, as stock 18.21.17 (get_board_ver)' \
+			'if [ "$board_type" = 4722 ] && [ "$(cat /sys/class/gpio/gpio56/value)" = 1 ] &&' \
+			'   [ "$(cat /sys/class/gpio/gpio57/value)" = 1 ]; then' \
+			'	board_ver=17' \
+			'fi'
+		tail -n +$((n + 1)) "$f"
+	} > "$WORK/run-ver.new"
+	cat "$WORK/run-ver.new" > "$f"
+fi
 radio=$WORK/fpv/fpv/boot_ar8030
 [ -f "$radio/bb_config_sky_cx4722.json" ] ||
 	"$BOARD/nexus-x5-radio.py" "$radio/bb_config_sky_cx472.json" "$radio/bb_config_sky_cx4722.json"
