@@ -183,7 +183,7 @@ units flies with any of these receivers and goggles, whatever the brand.
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | screen, up to 1080p60 or 720p60 |
 | Skyzone | **SteadyDigital** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
-| HGLRC | **Draco A2 Pro Air** (experimental, A2 camera only) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
+| HGLRC | **Draco A2 Pro Air** (experimental, A2 or A1 Lite camera) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
 | | **Draco VRX** (experimental) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 
 The Ascent VRX, the P1 units, the SteadyDigital and the Dracos are built on Artosyn's

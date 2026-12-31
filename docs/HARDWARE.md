@@ -82,7 +82,8 @@ the page offers when it's needed.
 - **Ascent Nexus X5 / X5S:** a flight controller and an air unit on one board. The
   computer sees the air unit with the USB board's switch on VTX; replug it after
   switching.
-- **Draco A2 Pro Air:** only with the A2 camera. The A1 camera is not supported yet.
+- **Draco A2 Pro Air:** with the A2 camera. The camera of the Draco A1 Lite works on it too, tried by
+  one tester. The Draco A1 Pro air unit itself is untested.
 
 **BETAFPV P1 AIO:** the P1 Air's board on NOR flash, with the P1 Air's camera,
 radio, video modes and features.
