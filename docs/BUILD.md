@@ -416,6 +416,67 @@ the settings before an install and gives them back to the same unit
 afterwards (`gtpro-settings`); another tool has to do the same.
 `br-external/board/ascent-gt-pro/check-bank.py` checks the images offline.
 
+## The DJI Goggles 3
+
+Experimental, and not a release. The goggles keep DJI's Android system: what this
+builds is a mod for [TinkerGlass](https://github.com/tinkerglass-org/tinkerglass),
+which receives fpvOS video with the goggles' own radio. While a session runs, the mod
+loads its programs into that radio's RAM; it writes no DJI firmware. It is for DJI
+firmware 01.00.1600 (platform `zv902`) only.
+
+```sh
+./build.sh dji-goggles-3          # -> output/dji-goggles-3/images/fpvos-dji-goggles-3-<version>-g<commit>.zip
+./build.sh dji-goggles-3 config   # only fetch the sources
+./build.sh dji-goggles-3 publish  # push the last build to the mod's repository
+```
+
+There is no Buildroot in it, so the submodule and the vendor blobs are not needed.
+It needs Docker and about 6 GB of disk, on x86-64 or arm64. On arm64 (an Apple Silicon Mac)
+Docker emulates the Android compiler, which Google publishes for x86-64 only. With
+Colima, the tree has to be in a folder it shares, your home by default.
+
+**What it is made of**, all pinned in
+[`scripts/tinkerglass-mod/pins.mk`](../scripts/tinkerglass-mod/pins.mk):
+
+- kestrel-gnd, for the HUD, the menus, the pages and the AR games: the ones of the AR9311 receivers,
+  built as a library (`KESTREL_HAL=goggles3`, `app/goggles.h`).
+- fpvOS's copy of [bkleiner's mod](https://github.com/bkleiner/tinkerglass-mod-fpvos),
+  for the Open8030 radio, the video, the session and the way back to DJI. One file,
+  `service/fpvos_kestrel.c`, joins it to kestrel-gnd.
+- TinkerGlass's packer, checker and mod SDK.
+
+[`scripts/tinkerglass-mod.sh`](../scripts/tinkerglass-mod.sh) drives the UI through its
+simulator on the build computer, packs the ZIP, runs the mod's host tests and
+TinkerGlass's static check for the Goggles 3, and puts the ZIP in `images/` only if all of
+them pass. Beside it are its SHA-256, a `.pins` file (what it was built from) and the
+licences. Whoever passes a ZIP on has to offer its source too: the commits in `.pins`.
+
+Each build is also committed to a local clone of the mod's repository
+(`output/dji-goggles-3/builds`), on a branch of its own, `builds`. Only `publish`
+pushes it, and only a build from the pinned sites.
+
+To build a fork or a local checkout, set its site and pin (a commit, tag or branch;
+only what is committed is built):
+
+```sh
+TINKERGLASS_MOD_SITE=~/src/fpvOS_tinkerglass_mod TINKERGLASS_MOD_PIN=my-branch ./build.sh dji-goggles-3
+```
+
+`KESTREL_GOGGLES_SITE`, `KESTREL_GOGGLES_PIN`, `TINKERGLASS_SITE` and `TINKERGLASS_PIN` do
+the same for the other two.
+
+**The mod transmits** on 5.8 GHz: the replies an air unit needs to send its video. The
+build refuses a mod without the transmit power limits (`include/fpvos_tx_pwr.h`,
+`service/fpvos_tx_cal.c`). They hold the power to a regional and a calibrated limit,
+and cut it back for heat and duty cycle.
+
+**The app has to be new enough.** TinkerGlass installs a ZIP only if the app's mod SDK
+is the same major version as the ZIP's and not older (`sdk` in `.pins`).
+
+What is checked is the build. Earlier builds have run on one pair of goggles, on the
+bench. How to install it, what the risks are and what is open to work on:
+[the mod's README and CONTRIBUTING](https://github.com/gehee/fpvOS_tinkerglass_mod).
+
 ## Troubleshooting
 
 - **`vendor blobs missing`** — run `extract-ascent-vrx-pro-firmware.py` (step 2); it prints what

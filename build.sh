@@ -19,6 +19,7 @@
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh draco-air-source [config|all|recovery] # HGLRC Draco A2 Pro Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
+#   ./build.sh dji-goggles-3 [config|all|publish] # DJI Goggles 3: a TinkerGlass mod ZIP (experimental; needs Docker, not Buildroot)
 #
 # Prerequisites:
 #   - the Buildroot submodule is checked out (git clone --recurse-submodules,
@@ -29,6 +30,15 @@ set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 BR="$ROOT/buildroot"
 EXT="$ROOT/br-external"
+
+# The DJI Goggles 3 keep DJI's system: their build is a TinkerGlass mod, made in
+# Docker without Buildroot, in ./output/dji-goggles-3.
+if [ "${1:-}" = dji-goggles-3 ]; then
+    case "${2:-all}" in
+      config|all|publish) exec "$ROOT/scripts/tinkerglass-mod.sh" dji-goggles-3 "${2:-all}" ;;
+      *) echo "usage: $0 dji-goggles-3 [config|all|publish]" >&2; exit 1 ;;
+    esac
+fi
 
 # The Buildroot submodule is pinned to the version in br-external/BUILDROOT_VERSION.
 if [ ! -f "$BR/Makefile" ]; then
@@ -246,5 +256,5 @@ case "${1:-all}" in
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT"
     make -C "$ASCENT_VRX_PRO_OUT" fpvos-bootchain-rebuild
     "$ROOT/boot/mk-sd-image.sh" ;;
-  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|ascent-f401 [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
+  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|ascent-f401 [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]|dji-goggles-3 [config|all|publish]}" >&2; exit 1 ;;
 esac

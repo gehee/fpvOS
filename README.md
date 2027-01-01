@@ -169,11 +169,12 @@ as before.** Step by step: **[docs/INSTALL.md](docs/INSTALL.md)**.
 ## Hardware support
 
 The [Companion](https://gehee.github.io/fpvOS_companion/#flasher) has the latest
-firmware for every device below, except the Draco A2 Pro Air, which no release
-has an image for yet.
+firmware for every device below, except the Draco A2 Pro Air and the DJI Goggles 3,
+which no release has an image for yet.
 
 **Everything on fpvOS links with everything else on fpvOS:** any of these air
-units flies with any of these receivers and goggles, whatever the brand.
+units flies with any of these receivers and goggles, whatever the brand. The DJI
+Goggles 3 are the exception: they do not pair with the Ascent GT Pro 4W yet.
 
 | Brand | Device | Role | Install | On fpvOS |
 |---|---|---|---|---|
@@ -191,6 +192,7 @@ units flies with any of these receivers and goggles, whatever the brand.
 | Skyzone | **SteadyDigital** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 | HGLRC | **Draco A2 Pro Air** (experimental, A2 or A1 Lite camera) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
 | | **Draco VRX** (experimental) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
+| DJI | **Goggles 3** (experimental) | goggles | no release: a [TinkerGlass](https://github.com/tinkerglass-org/tinkerglass) mod to [build yourself](docs/BUILD.md#the-dji-goggles-3) | bench only, not flown; keeps DJI's system |
 
 The Ascent VRX, the P1 units, the SteadyDigital and the Dracos are built on Artosyn's
 AR9311: fpvOS runs its own Linux 6.18 on them, with Wave5 hardware decoding and
