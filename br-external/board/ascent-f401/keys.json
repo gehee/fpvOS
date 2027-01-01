@@ -1,0 +1,112 @@
+{
+ "live_path": "i2c",
+ "i2c": {
+  "bus": 1,
+  "device": "/dev/i2c-1",
+  "slave_address_7bit": "0x54",
+  "bus_selection": "fpv_sys_get_prj_type(): board 401 -> prj_type 1 -> /dev/i2c-1; board 485 (VRX) -> prj_type 2 -> /dev/i2c-3. Do NOT copy the VRX i2c-3 bus.",
+  "protocol": "I2C_RDWR (0x707): write 1 byte register 0, then read 2 bytes big-endian. Voltage mV = ((raw >> 4) & 0xff) * 12.9 (12-bit ADC result, top 8 bits kept, 3.3 V full scale). 10 samples, trimmed mean (drop min/max).",
+  "tolerance_mv": 89,
+  "table": [
+   {
+    "code": 3,
+    "voltage_mv": 1200,
+    "name": "right"
+   },
+   {
+    "code": 2,
+    "voltage_mv": 1000,
+    "name": "left"
+   },
+   {
+    "code": 0,
+    "voltage_mv": 800,
+    "name": "up"
+   },
+   {
+    "code": 1,
+    "voltage_mv": 1600,
+    "name": "down"
+   },
+   {
+    "code": 4,
+    "voltage_mv": 1400,
+    "name": "ok"
+   },
+   {
+    "code": 5,
+    "voltage_mv": 1800,
+    "name": "match"
+   },
+   {
+    "code": 6,
+    "voltage_mv": 400,
+    "name": "rec"
+   },
+   {
+    "code": 7,
+    "voltage_mv": 600,
+    "name": "esc"
+   }
+  ]
+ },
+ "match_key": {
+  "code": 5,
+  "voltage_mv": 1800,
+  "note": "Code 5 (match/bind) does not go through the normal key path; it sets a flag the match thread polls to run pairing."
+ },
+ "dead_adc_path": {
+  "status": "Dead code in the stock build: no callers. Only the I2C key thread is started. Do not use the SoC-ADC ladder (ch 0) for keys.",
+  "adc_channel": 0,
+  "tolerance_mv": 79,
+  "table": [
+   {
+    "code": 3,
+    "voltage_mv": 1120,
+    "name": "right"
+   },
+   {
+    "code": 2,
+    "voltage_mv": 915,
+    "name": "left"
+   },
+   {
+    "code": 0,
+    "voltage_mv": 705,
+    "name": "up"
+   },
+   {
+    "code": 1,
+    "voltage_mv": 1525,
+    "name": "down"
+   },
+   {
+    "code": 4,
+    "voltage_mv": 1320,
+    "name": "ok"
+   },
+   {
+    "code": 5,
+    "voltage_mv": 1725,
+    "name": "match"
+   },
+   {
+    "code": 6,
+    "voltage_mv": 290,
+    "name": "rec"
+   },
+   {
+    "code": 7,
+    "voltage_mv": 500,
+    "name": "esc"
+   }
+  ]
+ },
+ "gpio_match_key": {
+  "gpio": 2,
+  "active": "low",
+  "note": "check_bb_match_gpio_key reads GPIO2 (ar_hal_gpio_get_value(2)). Only used when prj_type == 2 (VRX). Not used on CX10 (prj_type 1); the CX10 match key is the ADC ladder value 1800 mV."
+ },
+ "fpvos_note": "The reader is userspace (kestrel-gnd gnd401 block) over /dev/i2c-1: reg-0 2-byte read, 12.9 mV/LSB scaling, 8-entry table with an 89 mV window. Do not reuse the VRX i2c3 front-panel ADC binding or the P1 ADC key ladder.",
+ "source": "Stock 18.21.17 userspace analysis (board 401). Values only; no stock binary addresses."
+}

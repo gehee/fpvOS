@@ -1,0 +1,547 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/* Caddx Ascent Goggles CX10 / F401 V2.0 (AR9311), board 401 / Gnd401.
+ *
+ * Experimental board target: see ../README.md for what is verified
+ * and what is not (in particular, a clean in-tree build's colours
+ * are still garbled; this DTB itself runs daily on the CX10 with a
+ * third-party kernel/rootfs base). Wiring is derived from stock
+ * 18.21.17 evidence, structured after board/ascent-vrx (Gnd485).
+ *
+ * Verified sources:
+ * - Stock 18.21.17 NAND layout: kernel 0xb40000/6 MiB,
+ *   dtb 0x1140000/384 KiB, userapp0 0x11a0000/21 MiB,
+ *   userapp1 0x26a0000/21 MiB, boot-protected 0-0xb40000. The live
+ *   GPT has been read on hardware (GPT0 generation 1, active bank
+ *   userapp0).
+ * - Stock boot scripts: LCD GPIOs, PWM5 backlight, 1920x1080.
+ * - Stock DTB: i2c4 is "okay" on CX10, "disabled" on VRX; no panel /
+ *   LT9611 / HDMI bridge node in either tree.
+ *
+ * DO NOT COPY from the reference boards:
+ * - No LT9611 HDMI bridge (VRX). CX10 has no HDMI output. Display is
+ *   16-bit BT.1120 parallel VO -> GM8827C (TTL-to-LVDS) -> LCD; the
+ *   SoC DSI host is NOT used (stock boot log: vo_init_bt1120).
+ * - No QY45043A0 panel (P1 goggles). Different panel, different bridge.
+ * - No P1 radio reset GPIO23. CX10's radio reset is GPIO3, confirmed by
+ *   stock run.sh / sdio_cfg.sh / loop_boot_ar8030_sdio.sh (it happens to
+ *   match VRX's number, but it was read from CX10 scripts, not copied).
+ * - No VRX supply-fit coefficients (board 485) on &soc_temp. Stock CX10
+ *   has no battery fit table at all (battery is SoC ADC ch 1, mV direct
+ *   via HAL); the CX10 supply uses its own measured divider ratio
+ *   instead. See &soc_temp below.
+ */
+
+/dts-v1/;
+#include "ar9311.dtsi"
+
+/ {
+	model = "Caddx Ascent Goggles F401 V2.0 (CX10)";
+	compatible = "caddx,ascent-f401", "artosyn,proxima-9311";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:1152000n8";
+		bootargs = "console=ttyS0,1152000 earlycon loglevel=7 mem=256M rdinit=/init";
+	};
+
+	/* Stock reserves the upper 256 MiB for codec DMA; the preflight
+	 * tree used the same 256 MiB Linux window, and upstream VRX does
+	 * the same. NOTE: the stock DTB memory reg is 1 GiB (0x40000000,
+	 * identical in the VRX stock DTB -- a shared-template value),
+	 * while the UART boot log says DRAM 512 MiB. */
+	memory@20000000 {
+		device_type = "memory";
+		reg = <0 0x20000000 0 0x10000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Preserve the secure-firmware range declared by the stock DT. */
+		atf@23400000 {
+			reg = <0 0x23400000 0 0x00c00000>;
+			no-map;
+		};
+
+		ramoops@2ff00000 {
+			compatible = "ramoops";
+			reg = <0 0x2ff00000 0 0x00100000>;
+			record-size = <0x20000>;
+			console-size = <0x40000>;
+			pmsg-size = <0x20000>;
+			no-map;
+		};
+
+		/* Stock CX10 media MMZ: upper 256 MiB of physical DRAM,
+		 * outside mem=256M Linux RAM. Only the codec owns this pool. */
+		codec_memory: codec-memory@30000000 {
+			compatible = "shared-dma-pool";
+			reg = <0 0x30000000 0 0x10000000>;
+			no-map;
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+};
+
+/* Both CPUs via PSCI, as on the VRX (same SoC family); the stock
+ * CX10 DTB uses "ar-spin-table" for cpu0 and "psci" for cpu1. */
+&cpu0 {
+	enable-method = "psci";
+};
+
+&cpu1 {
+	enable-method = "psci";
+};
+
+&ge2d {
+	status = "okay";
+};
+
+/* SoC temperature and supply (ar9311_temp driver, hwmon
+ * temp1_input and in0_input). The supply is SAR ADC channel 1
+ * (stock CX10 battery channel, mV direct via the stock HAL; no
+ * stock fit table exists, and the VRX vin-fit is board-485
+ * specific and must not be copied). The divider ratio was
+ * measured on hardware against a multimeter: an earlier ratio
+ * of 14771 permille read 7.865 V where the supply measured
+ * 8.102 V, so 14771 * 8.102 / 7.865 = 15216 permille. That
+ * calibration was taken through a userspace SAR ADC reader, not
+ * through this driver's hwmon path, so treat the ratio as
+ * approximate until in0_input is checked against a meter on
+ * this DT; the menu voltage offset covers residual error.
+ * &adc below stays disabled so this driver is the SAR ADC's
+ * only sampler, as on the VRX: the two windows overlap at
+ * 0xa108000 and nothing else on this board uses the IIO ADC
+ * (the keys are the I2C-1 0x54 ladder).
+ * NOTE: the driver computes T = (code * 5320 - 1373400) / 10000,
+ * but the CX10 stock fit is temp_C = code * 0.532 - 136.76, about
+ * 0.58 degrees C higher; that offset lives in the driver. */
+&soc_temp {
+	status = "okay";
+	artosyn,vin-channel = <1>;
+	artosyn,vin-ratio-permille = <15216>;
+};
+
+&vpu {
+	status = "okay";
+	memory-region = <&codec_memory>;
+	/* Decoder firmware: /lib/firmware/artosyn/chagall.bin. The blob
+	 * extracted from CX10 stock 18.21.17 (998,144 bytes, SHA-256
+	 * 99bc74cd...fd8ac) is byte-identical to the VRX blob, verified
+	 * by extraction and comparison, so the defconfig uses the
+	 * existing ASCENT_17_5_15 firmware profile; no vendor binary is
+	 * in this tree. */
+};
+
+/* i2c4 is "okay" on CX10 and "disabled" on VRX — the only difference
+ * between the two stock DTBs (full decompiled diff, 907 lines each).
+ * Stock run.sh answers what hangs on it: an LCD bias IC at 0x3e,
+ * registers 0x00/0x01 set to 0x14 for VPOS 6.0 V / VNEG -6.0 V,
+ * accessed from userspace with i2cget/i2cset. There is no kernel
+ * child node for it in the stock DTB, so none is added here either.
+ *
+ * NOTE: the shared ar9311.dtsi defines only i2c0/i2c1/i2c3, so i2c4
+ * is defined here in the board DTS (address 0x1208000, IRQ 36). No
+ * resets property: stock has none, and asserting the peripheral
+ * reset here measurably slowed boot. */
+&soc {
+	i2c4: i2c@1208000 {
+		compatible = "snps,designware-i2c";
+		reg = <0 0x01208000 0 0x2000>;
+		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clk150m>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clock-frequency = <400000>;
+		i2c-sda-hold-time-ns = <300>;
+		i2c-sda-falling-time-ns = <300>;
+		i2c-scl-falling-time-ns = <300>;
+	};
+};
+
+&i2c4 {
+	status = "okay";
+
+	/* GM8827C TTL-to-LVDS bridge: NO I2C child node. Stock i2cdetect
+	 * on i2c4 shows 0x3e (LCD bias, known) and 0x39 (unknown).
+	 * Force-sending the full stock GM8827C init table to 0x39 on
+	 * hardware ACKed every write but read back all zero, the ID
+	 * register stayed 0x0000 and the picture did not change, so
+	 * 0x39 is not the bridge (or its read protocol differs) and
+	 * bridge I2C init is not required for a normal picture: the
+	 * third-party build that displays normally on this hardware
+	 * has no bridge node and sends no init, and neither does the
+	 * stock DTB. 	 * built in but unbound until the real bus/address is
+	 * identified. PDWN is driven by S45 (GPIO20, see &gpio). */
+};
+
+/* Front-panel keys (see ../keys.json): the 8-key ladder is read from
+ * a front-panel ADC at 7-bit address 0x54 on I2C bus 1 (not i2c3:
+ * the VRX uses i2c-3, the CX10 i2c-1). Protocol: write reg 0, read
+ * 2 bytes big-endian; mV = ((raw >> 4) & 0xff) * 12.9. No node is
+ * declared: the reader is userspace (kestrel-gnd's gnd401 block,
+ * via /dev/i2c-1). The SoC-ADC key ladder (ADC ch 0) is dead code
+ * in the stock build and must not be used.
+ *
+ * The battery-backed clock is an external PCF8563 at 0x51 on this
+ * bus (verified on hardware: it keeps time across power-off; the
+ * SoC RTC below never ticks). */
+&i2c1 {
+	status = "okay";
+	clock-frequency = <400000>;
+	i2c-sda-hold-time-ns = <300>;
+	i2c-sda-falling-time-ns = <300>;
+	i2c-scl-falling-time-ns = <300>;
+
+	rtc@51 {
+		compatible = "nxp,pcf8563";
+		reg = <0x51>;
+	};
+};
+
+&i2c3 {
+	status = "okay";
+	clock-frequency = <400000>;
+	i2c-sda-hold-time-ns = <300>;
+	i2c-sda-falling-time-ns = <300>;
+	i2c-scl-falling-time-ns = <300>;
+};
+
+&qspi {
+	status = "okay";
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-max-frequency = <150000000>;
+		partitions {
+			/* Offsets verified against the CX10 stock image inventory
+			 * (model_id 1, 18.21.17). The fpvos/vendor-rootfs split
+			 * mirrors VRX: userapp0 keeps stock (read-only here),
+			 * userapp1 is the fpvOS slot. GPT, not this table, decides
+			 * which slot is active on a given unit; the preflight
+			 * checker exists to confirm that before any install. */
+			compatible = "fpvos,ar9311-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			partition@0 {
+				label = "boot-protected";
+				reg = <0x0 0xb40000>;
+				read-only;
+			};
+			partition@b40000 {
+				label = "kernel";
+				reg = <0xb40000 0x600000>;
+			};
+			partition@1140000 {
+				label = "dtb";
+				reg = <0x1140000 0x60000>;
+			};
+			partition@11a0000 {
+				label = "vendor-rootfs";
+				reg = <0x11a0000 0x1500000>;
+				read-only;
+			};
+			partition@26a0000 {
+				label = "fpvos";
+				reg = <0x26a0000 0x1500000>;
+			};
+			/* Tail boundaries below mirror the VRX layout.
+			 * NOTE: the stock DTB lists four qspi children in
+			 * both the CX10 and VRX stock trees -- a
+			 * shared-template value, not CX10-specific
+			 * evidence. This DTS follows upstream VRX (single
+			 * flash@0 spi-nand). */
+			partition@3ba0000 {
+				label = "vendor-data";
+				reg = <0x3ba0000 0x2c00000>;
+				read-only;
+			};
+			partition@67a0000 {
+				label = "fpv_data";
+				reg = <0x67a0000 0x1600000>;
+			};
+			partition@7da0000 {
+				label = "vendor-tail";
+				reg = <0x7da0000 0x260000>;
+				read-only;
+			};
+		};
+	};
+};
+
+/* The SoC RTC never ticks on the CX10; the PCF8563 on i2c1 above
+ * is the battery clock. Keep the SoC block off so rtc0 is the
+ * PCF8563. */
+&rtc {
+	status = "disabled";
+};
+
+/* LCD power sequencing is replayed by
+ * rootfs-overlay/etc/init.d/S45ascent-f401-panel in stock order
+ * (bias i2c4 0x3e, VCC_EN 19, VS_EN 17, RST 109, STBYB 107, PWM5
+ * backlight, PDWN GPIO20). The sequenced pins and the LCD straps
+ * UPDN 105 / SHLR 106 / ROM 108 (stock levels 0/0/1) must NOT be
+ * gpio-hogged: a hog claims the line in-kernel, the script's sysfs
+ * export then fails EBUSY and the panel stays unpowered. Only the
+ * USB role pins are hogged below. */
+&gpio {
+	status = "okay";
+
+	/* GM8827C bridge power-down: the stock normal-boot script
+	 * drives GPIO20 to 1 as GM8827C_PDWN after backlight setup,
+	 * and the third-party build that displays normally does the
+	 * same, so S45 drives GPIO20. A stock clean-mode script
+	 * labels GPIO68 with the same name; that conflict is recorded
+	 * here and GPIO68 is not driven. No hog on either pin. */
+
+	/* USB role, from stock run.sh (same as VRX): GPIO9 = 1 selects
+	 * device mode, GPIO10 = 0 selects debug (not AR8032). */
+	usb-device-hog {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb-device-mode";
+	};
+	usb-debug-hog {
+		gpio-hog;
+		gpios = <10 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "usb-debug-select";
+	};
+};
+
+/* Radio power and reset, confirmed by three stock scripts
+ * (run.sh, sdio_cfg.sh, loop_boot_ar8030_sdio.sh):
+ * GPIO12 (GPIOA_12, SIO_3V31V8_EN) = radio 3V3 enable,
+ * GPIO3 (GPIOA_3, ar8032_rst) = radio reset, toggled 0 -> 1 by
+ * sdio_cfg.sh and by loop_boot on reload failure. */
+/ {
+/* GPIO41 high from early boot, feeding the GPIO12 radio rail:
+ * taken from the third-party CX10 build that displays normally.
+ * There is no stock CX10 evidence for GPIO41 (it matches the VRX
+ * wiring); kept because this DTB's daily-use base has it, and
+ * flagged here as unverified for the CX10. */
+radio_power: regulator-radio-power {
+	compatible = "regulator-fixed";
+	regulator-name = "radio-power";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	gpio = <&gpio 41 GPIO_ACTIVE_HIGH>;
+	enable-active-high;
+	regulator-boot-on;
+	regulator-always-on;
+	startup-delay-us = <100000>;
+};
+
+radio_vmmc: regulator-radio-vmmc {
+	compatible = "regulator-fixed";
+	regulator-name = "radio-3v3";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	vin-supply = <&radio_power>;
+	gpio = <&gpio 12 GPIO_ACTIVE_HIGH>;
+	enable-active-high;
+	regulator-boot-on;
+	regulator-always-on;
+	startup-delay-us = <100000>;
+};
+
+radio_pwrseq: radio-pwrseq {
+	compatible = "artosyn,ar8030-pwrseq";
+	reset-gpios = <&gpio 3 GPIO_ACTIVE_LOW>;
+};
+
+/* Radio SDIO IO voltage (vqmmc), GPIO35: the stock DTB's
+ * regulator-vqmmc-sdmmc0 is a regulator-gpio on this pin (3.3 V,
+ * state 1) and stock mmc0 vqmmc-supply points at it; without this
+ * node SDIO init fails and there is no /dev/arlink0. mmc0 has
+ * no-1-8-v, so a single 3.3 V state is enough. */
+radio_vqmmc: regulator-radio-vqmmc {
+	compatible = "regulator-gpio";
+	regulator-name = "radio-vqmmc";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-always-on;
+	gpios = <&gpio 35 GPIO_ACTIVE_HIGH>;
+	gpios-states = <1>;
+	states = <3300000 1>;
+};
+
+/* DVR microSD power, from stock run.sh: GPIO14 (SD1_WP_SDIO1_PWREN)
+ * and GPIO36 (SDIO1_IOVCC_SW), both driven to 1. Same numbers as
+ * VRX's sd_vmmc/sd_vqmmc. */
+sd_vmmc: regulator-sd-vmmc {
+	compatible = "regulator-fixed";
+	regulator-name = "sd-3v3";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	gpio = <&gpio 14 GPIO_ACTIVE_HIGH>;
+	enable-active-high;
+	regulator-boot-on;
+	regulator-always-on;
+};
+
+sd_vqmmc: regulator-sd-vqmmc {
+	compatible = "regulator-gpio";
+	regulator-name = "sd-vqmmc";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-always-on;
+	gpios = <&gpio 36 GPIO_ACTIVE_HIGH>;
+	gpios-states = <1>;
+	states = <3300000 1>;
+};
+};
+
+&mmc_clocks {
+	status = "okay";
+	artosyn,clock-config = <0x87 2>, <0x80 0>;
+};
+
+/* SDIO radio on mmc0, as on VRX (artosyn_sdio.ko, boot_ar8030_sdio.sh
+ * and sdio_cfg.sh are byte-identical between VRX and CX10 stock).
+ * Reset GPIO3 and 3V3 enable GPIO12 are confirmed by stock run.sh,
+ * sdio_cfg.sh and loop_boot_ar8030_sdio.sh — they happen to match
+ * VRX, but they were read from CX10 scripts, not copied from VRX. */
+&mmc0 {
+	status = "okay";
+	clock-frequency = <100000000>;
+	max-frequency = <50000000>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	broken-cd;
+	no-mmc;
+	no-sd;
+	no-1-8-v;
+	vmmc-supply = <&radio_vmmc>;
+	vqmmc-supply = <&radio_vqmmc>;
+	mmc-pwrseq = <&radio_pwrseq>;
+};
+
+/* DVR microSD (stock: up to 256 GB). Power from run.sh: GPIO14 +
+ * GPIO36, same numbers as VRX. */
+&mmc1 {
+	status = "okay";
+	clock-frequency = <100000000>;
+	max-frequency = <50000000>;
+	card-detect-delay = <200>;
+	vmmc-supply = <&sd_vmmc>;
+	vqmmc-supply = <&sd_vqmmc>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	disable-wp;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+};
+
+&usb {
+	status = "okay";
+	dr_mode = "peripheral";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+/* Display output: 16-bit BT.1120 parallel (DVP), NOT MIPI-DSI.
+ * Evidence: stock boot log "vo_init_bt1120" (1920x1080 for board
+ * 401); the stock UI's board-401 branch never calls the DSI API;
+ * stock timing fields are hactive 1920, Hpw 280, vactive 1080,
+ * Vpw 45 (fp/bp 0), i.e. raster total 2200x1125 at 148.5 MHz.
+ * The GM8827C stays in the path as TTL/BT.1120-to-LVDS bridge.
+ * Profile "ascent-f401-bt1120" is implemented by kernel patch
+ * 0049 in ../linux-patches: BT.1120 raster, output CSC off,
+ * dither, and DPI/DVP/PLL register encodings from the third-party
+ * CX10 kernel (target frequencies 594/297 MHz verified from
+ * stock; the encodings are not literal in stock binaries).
+ * &dsi is disabled: no vo->dsi endpoint exists on this board.
+ * The panel node is a fixed-mode DPI panel (the driver
+ * substitutes the 2200x1125 Hpw280/Vpw45 raster). LCD rails /
+ * bias / backlight sequencing is replayed by
+ * rootfs-overlay/etc/init.d/S45ascent-f401-panel. */
+&soc {
+	/* MIPI TX PLL block shared with the (disabled) DSI host at
+	 * 0x08850000. The BT.1120 profile programs it via this syscon
+	 * to derive the 297 MHz 2x pixel clock while &dsi stays off.
+	 * Register encodings unverified (see kernel patch 0049). */
+	mipi_tx_pll: syscon@8850000 {
+		compatible = "artosyn,ar9311-mipi-tx-pll", "syscon";
+		reg = <0 0x08850000 0 0x1000>;
+	};
+};
+
+&vo {
+	status = "okay";
+	artosyn,display-profile = "ascent-f401-bt1120";
+	artosyn,pll-syscon = <&mipi_tx_pll>;
+	port {
+		vo_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
+};
+
+&dsi {
+	status = "disabled";
+};
+
+/ {
+	panel: panel {
+		compatible = "caddx,ascent-f401-bt1120";
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&vo_out>;
+			};
+		};
+	};
+};
+
+/* Backlight: PWM channel 5, period 20000 ns, duty 19000 ns (95%,
+ * stock "max bright"). Upstream pwm0 is the stock pwmchip0 (same
+ * reg), so channel 5 is the stock backlight channel. Levels
+ * mirror the P1 pattern (0-10), default 10; S45 also re-asserts
+ * the level and has a direct PWM-sysfs fallback. */
+&pwm0 {
+	status = "okay";
+};
+
+/* SAR ADC block (artosyn,adc): deliberately disabled. The CX10
+ * supply (SoC ADC ch 1) is sampled by ar9311_temp through
+ * &soc_temp above, whose window overlaps this block's at
+ * 0xa108000; enabling both would put two drivers on the same
+ * ADC. The keys are NOT on this ADC (I2C-1 0x54 front-panel
+ * ADC), so no adc-keys node either, and no vin-divider node:
+ * the divider lives in &soc_temp's vin-ratio-permille. */
+&adc {
+	status = "disabled";
+};
+
+/ {
+	panel_backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm0 5 20000>;
+		brightness-levels = <0 1900 3800 5700 7600 9500 11400 13300 15200 17100 19000>;
+		default-brightness-level = <0>;
+	};
+};
+
+/* Head tracking / AV-in are out of scope for this board target:
+ * stock has an MPU6509 on spi1 (CS GPIO65, IRQ GPIO70) and an
+ * ADV7280 AV-in chip whose interrupt stock also labels GPIO65;
+ * that conflict is unresolved and no node is declared for either.
+ */
