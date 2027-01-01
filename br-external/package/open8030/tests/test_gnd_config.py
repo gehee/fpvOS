@@ -63,7 +63,6 @@ class Files(unittest.TestCase):
         expected = {
             'p1gnd_defconfig': (['betafpv'], True),
             'p1goggle_defconfig': (['betafpv'], True),
-            'ascentf401_defconfig': (['caddx'], False),
             'ascentvrx_defconfig': (['caddx'], True),
             'ascentf401_defconfig': (['caddx'], True),
             'ascentvrxpro_defconfig': (['caddx'], True),

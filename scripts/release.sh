@@ -71,7 +71,7 @@
 # carries it.
 set -e
 
-VERSION=${1:?usage: release.sh VERSION   (e.g. 2026.09.alpha1)}
+VERSION=${1:?usage: release.sh VERSION   (e.g. 2027.1.beta1)}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # Known-good stock firmware, as recorded in extract-ascent-vrx-pro-firmware.py.
 export FPVOS_FIRMWARE_SHA256=${FPVOS_FIRMWARE_SHA256:-833dc686a71e8e834096bdd97d8fc1392eee550e04bd219d1d6e04dd435a7997}
@@ -85,11 +85,11 @@ KESTREL_SITE=${KESTREL_SITE:-$(sed -n 's/^KESTREL_SITE ?= //p' "$KESTREL_MK")}
 DRY=${DRY_RUN:-0}
 
 # --- 0. which kestrel, and is this version free ----------------------------
-# Year.month of the release, then what it is: 2026.09.alpha1, 2026.10,
-# 2026.10.1 for a fix to it.
+# Year.month of the release, then what it is: 2026.12.alpha1, 2027.1.beta1,
+# 2027.1, 2027.1.1 for a fix to it.
 case "$VERSION" in
-    20[0-9][0-9].[01][0-9]|20[0-9][0-9].[01][0-9].*) ;;
-    *) echo "VERSION should look like 2026.09 or 2026.09.alpha1 (got '$VERSION')" >&2; exit 1 ;;
+    20[0-9][0-9].[1-9]|20[0-9][0-9].[1-9].*|20[0-9][0-9].[01][0-9]|20[0-9][0-9].[01][0-9].*) ;;
+    *) echo "VERSION should look like 2027.1 or 2027.1.beta1 (got '$VERSION')" >&2; exit 1 ;;
 esac
 if [ -n "$KESTREL_COMMIT" ]; then
     KCOMMIT=$KESTREL_COMMIT

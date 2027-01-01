@@ -1,7 +1,7 @@
 # The AR9311 receivers' kestrel-gnd runtimes, as scripts/native-runtime.sh
-# builds them (scripts/native-runtime/Dockerfile, environment 620c142a636c):
+# builds them (scripts/native-runtime/Dockerfile, environment 3f1390f9c2dd):
 # board, sha256, kestrel-gnd (KESTREL_PIN), ar_libre (AR_LIBRE_VERSION).
 # kestrel-native refuses any other file, and a line whose pins are not the
 # tree's. After moving either pin, rebuild both and put their sums here.
-ascent    ef2483c50f3d1545cfa27027ed4e4d8a42d17a2a3ba3d23da33fe3e6b3cd96a1  d442355ed55ff835b737aab77ae547261b9a4649  c1606a7791bd22491ba9c033655da28636c83c12
-p1goggle  7e8716aa19a448715a953760a76ad0d88de8854af38996243216404bd55fc96e  d442355ed55ff835b737aab77ae547261b9a4649  c1606a7791bd22491ba9c033655da28636c83c12
+ascent    9664b2a1c3e340cc254914e147908b36e7a30d0a0031f88cf3ede2fafbc08b99  d489804e16d9eecbb66360a1311278beb5245e44  c1606a7791bd22491ba9c033655da28636c83c12
+p1goggle  0a87a9fc4d1fce63b8bb6d2e83d144a4d49db6301018964d49b5fbe43c0a6125  d489804e16d9eecbb66360a1311278beb5245e44  c1606a7791bd22491ba9c033655da28636c83c12
