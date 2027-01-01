@@ -105,7 +105,7 @@ int draco_lite_air_select_bank(unsigned bank)
         rc = ioctl(fd,MEMERASE,&erase) || write_exact(fd,padded,sizeof(padded),offset) ||
              draco_lite_air_read_checked(fd,check,sizeof(check),offset) || memcmp(check,next,sizeof(next));
         if (rc && erase_again(fd,&erase,offset))
-            fprintf(stderr,"Draco-air: GPT record %u is still unreadable after a failed write; keep the unit powered: it may not boot\n",slot);
+            fprintf(stderr,"Draco Lite Air: GPT record %u is still unreadable after a failed write; keep the unit powered: it may not boot\n",slot);
     }
     close(fd);
     if (!rc) rc = draco_lite_air_gpt_read(records) || !draco_lite_air_layout(records,&selected,&current) || current != bank;

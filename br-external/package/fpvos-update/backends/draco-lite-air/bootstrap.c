@@ -40,6 +40,6 @@ int fpvos_bootstrap_main(int argc, char **argv)
         unsetenv("FPVOS_BOOTSTRAP_HOOK");
         execl(busybox,busybox,"sh",script,work,argv[3],(char *)NULL);
     } else return 2;
-    perror("Draco-air bootstrap exec");
+    perror("Draco Lite Air bootstrap exec");
     return 1;
 }

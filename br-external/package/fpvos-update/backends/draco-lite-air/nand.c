@@ -176,15 +176,15 @@ static int target_bank(unsigned *target)
     switch (ar9311_install_bank(stock_runtime,active,held,target)) {
     case AR9311_CHOSEN: break;
     case AR9311_UNUSABLE:
-        fprintf(stderr,"Draco-air: bank %u's bundle volume cannot be used; nothing was changed%s\n",*target,
+        fprintf(stderr,"Draco Lite Air: bank %u's bundle volume cannot be used; nothing was changed%s\n",*target,
                 *target == active && !stock_runtime ? " (it holds the booted fpvOS: boot into update mode)" : "");
         return -1;
     default:
-        fprintf(stderr,"Draco-air: booted bank %u holds neither fpvOS nor an intact stock system; "
+        fprintf(stderr,"Draco Lite Air: booted bank %u holds neither fpvOS nor an intact stock system; "
                 "which bank keeps stock cannot be told, so nothing was changed\n",active);
         return -1;
     }
-    fprintf(stderr,"Draco-air: booted bank %u; installing on bank %u, bank %u keeps %s\n",active,*target,
+    fprintf(stderr,"Draco Lite Air: booted bank %u; installing on bank %u, bank %u keeps %s\n",active,*target,
             *target ^ 1,holding(&held[*target ^ 1]));
     return 0;
 }
@@ -195,7 +195,7 @@ static int stock_bank(unsigned *bank)
     unsigned active; int stock_runtime; struct ar9311_bank held[2];
     if (banks(&stock_runtime,&active,held)) return -1;
     if (ar9311_stock_bank(stock_runtime,active,held,bank) != AR9311_CHOSEN) {
-        fprintf(stderr,"Draco-air: neither bank holds an intact stock system; there is no stock bank to select\n");
+        fprintf(stderr,"Draco Lite Air: neither bank holds an intact stock system; there is no stock bank to select\n");
         return -1;
     }
     return 0;
@@ -270,7 +270,7 @@ static int boot(void)
     /* The root comes from the bank SPL booted, and must match its kernel and DTB. */
     if (!rc && draco_lite_air_active_bank(&bank)) rc = -1;
     else if (!rc && installed_read_mounted(bank,sha,&crc)) {
-        fprintf(stderr,"Draco-air: no install record for bank %u\n",bank);
+        fprintf(stderr,"Draco Lite Air: no install record for bank %u\n",bank);
         rc = -1;
     }
     sync();
@@ -287,7 +287,7 @@ static int boot(void)
     if (draco_lite_air_exact(fd,header,sizeof(header),0) || fpvos_get_le32(header+16) > capacity ||
         !fpvos_bundle_header_valid(header,fpvos_get_le32(header+16)) ||
         fpvos_get_le32(header+88) || fpvos_get_le32(header+508) != crc) {
-        fprintf(stderr,"Draco-air: bank %u's bundle volume does not hold the bundle installed there\n",bank);
+        fprintf(stderr,"Draco Lite Air: bank %u's bundle volume does not hold the bundle installed there\n",bank);
         goto done;
     }
     uint32_t kernel = fpvos_get_le32(FPVOS_BUNDLE_ENTRY(header,0)+32),
@@ -415,7 +415,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1],"release") && argc == 2) { rc = draco_lite_air_stock() == 0 ? draco_lite_air_root_release() : -1; goto done; }
     if (draco_lite_air_preflight()) goto done;
     if (!strcmp(argv[1],"preflight") && argc == 2) {
-        puts("Draco-air NAND layout verified; stock bank and factory contents preserved"); rc = 0;
+        puts("Draco Lite Air NAND layout verified; stock bank and factory contents preserved"); rc = 0;
     } else if (!strcmp(argv[1],"install") && argc == 3) {
         if (!regular(DRACO_LITE_AIR_WORK "/clean")) goto done;
         hold_signals();

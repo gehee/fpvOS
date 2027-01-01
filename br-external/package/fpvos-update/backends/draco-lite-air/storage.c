@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Draco-air fixed-layout UBI storage, either bank. Factory contents are never written;
+/* Draco Lite Air fixed-layout UBI storage, either bank. Factory contents are never written;
  * which bank an install may write is decided in nand.c. */
 #define _GNU_SOURCE
 #include "draco-lite-air.h"
@@ -237,7 +237,7 @@ int draco_lite_air_preflight(void)
         draco_lite_air_read("/proc/device-tree/model",model,sizeof(model));
         if (uname(&u)) strcpy(u.release,"?");
         fprintf(stderr,"unknown runtime: %s, kernel %s\n",model,u.release);
-        fprintf(stderr,"Unrecognized Draco-air runtime\n");
+        fprintf(stderr,"Unrecognized Draco Lite Air runtime\n");
         return -1;
     }
     unsigned char gpt[2][AR9311_GPT_BYTES];
@@ -285,7 +285,7 @@ static int volume(int data, unsigned bank, int writing, char node[64])
     char path[256],text[128];
     snprintf(path,sizeof(path),"/sys/class/ubi/ubi%d/ro_mode",ubi);
     if (draco_lite_air_read(path,text,sizeof(text)) || strcmp(text,"0")) return -1;
-    /* Both usrdata and usr_data occur on Draco-air units. The MTD geometry above
+    /* Both usrdata and usr_data occur on Draco Lite Air units. The MTD geometry above
      * identifies the settings partition; keep the volume-name allowlist narrow. */
     snprintf(path,sizeof(path),"/sys/class/ubi/ubi%d_0/name",ubi);
     if (draco_lite_air_read(path,text,sizeof(text)) ||
@@ -409,7 +409,7 @@ static int flash_root_mounted(void)
 int draco_lite_air_root_release(void)
 {
     if (flash_root_mounted()) {
-        fprintf(stderr,"Draco-air: a root from flash is mounted (or /proc/mounts unreadable); nothing released\n");
+        fprintf(stderr,"Draco Lite Air: a root from flash is mounted (or /proc/mounts unreadable); nothing released\n");
         return -1;
     }
     DIR *d = opendir("/sys/block");
@@ -438,7 +438,7 @@ int draco_lite_air_root_release(void)
             else if (errno == EBUSY) usleep(20000);
             else break;
         }
-        if (!removed) { fprintf(stderr,"Draco-air: ubiblock%u_%u stays held\n",a,b); rc = -1; }
+        if (!removed) { fprintf(stderr,"Draco Lite Air: ubiblock%u_%u stays held\n",a,b); rc = -1; }
         if (fd >= 0) close(fd);
     }
     closedir(d);

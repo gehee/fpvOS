@@ -273,7 +273,12 @@
 };
 &mmc_clocks {
 	status = "okay";
-	artosyn,clock-config = <0x87 2>, <0x80 0>;
+	/* The hardware-validated working SEL/CFG pair (ml-kernel BOARD-CONFIG.md:
+	 * clk_sel=0x87 clk_cfg=0x02, the shipped modprobe config's values for both
+	 * controllers). The default 0x80/phase 0 is the stock-faithful diff value,
+	 * but this board's radio sits on mmc1, and 0x87/0x02 is the pair every
+	 * validated enumeration ran with. */
+	artosyn,clock-config = <0x87 2>, <0x87 2>;
 };
 &mmc0 {
 	status = "disabled";
