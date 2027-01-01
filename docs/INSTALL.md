@@ -181,9 +181,14 @@ and gives your computer an address from 192.168.3.200-209:
 ssh root@192.168.3.1      # password: root
 ```
 
-SSH is only on the USB link. It does not answer over the goggle's WiFi access
-point - the goggle drops SSH and anything for the USB link's address coming in
+SSH is only on the USB link. It does not answer over the goggle's WiFi, its own
+network or one it joined - the goggle drops SSH and anything for the USB link's address coming in
 over WiFi - so the default password is not reachable by anyone nearby.
+
+To use SSH over a network the goggle joined, turn on **Configuration › Wi-Fi ›
+SSH over Wi-Fi** in the fpvOS Companion and paste your public key (the line in
+your `.pub` file). Only that key gets in there, no password does, and the
+goggle's own network never has it.
 
 **The air unit** (fpvOS image) answers at **192.168.2.1**, every fpvOS air
 unit, with 192.168.2.200-209 for your computer, once its USB is in network

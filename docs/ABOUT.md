@@ -111,7 +111,6 @@ without such great systems to build on.
 chose, so improvements flow back to everyone. Bundled fonts keep their own
 licenses, shipped next to them: Chakra Petch under the SIL OFL, DejaVu under
 the Bitstream Vera license. The idle-screen background
-(`etc/kestrel/background.png` and `background.mp4` in the rootfs overlay) was
-generated for fpvOS with Google Gemini; it contains no third-party footage and
-ships under the same terms as the rest of the repository. The proprietary
+(`etc/kestrel/background.png` in the rootfs overlay) was generated for fpvOS
+with Google Gemini; it contains no third-party material and ships under the same terms as the rest of the repository. The proprietary
 files `extract-ascent-vrx-pro-firmware.py` fetches are **not** covered by this license.

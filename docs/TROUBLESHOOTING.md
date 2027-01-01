@@ -96,7 +96,8 @@ won't link anyway, bind it again from the menu.
 | No **VIDEO** tab | It shows only while an air unit is linked. |
 | **Max Bitrate** is dimmed and reads *FPVOS AIR ONLY* | The cap is a command the fpvOS air image understands; a stock air unit ignores it. |
 | The clock is wrong | It shows UTC until you set your location: **SYSTEM › Where you fly** (Country and Timezone), or open the WiFi view and press **use this phone's** time zone. |
-| The WiFi network isn't there | **SYSTEM › WiFi AP** is off after every boot, and the setting isn't remembered. Switch it on, with the external antenna plugged in. |
+| The WiFi network isn't there | Set **SYSTEM › WiFi** to **ACCESS POINT**, with the external antenna plugged in. Left on, it is on again after a boot, some seconds after the picture. |
+| The goggle doesn't join a network | The **WiFi** row says why. *Network not found*: check the name, capitals too, that it is on 2.4 GHz (many hotspots start on 5 GHz; an iPhone's needs **Maximize Compatibility**), and the antenna. *Wrong password*: set it again in the Companion, **Configuration › Wi-Fi**. |
 | Can't open the page | Connect to `fpvOS-XXXX` (password `12345678` unless you changed it) and open `http://192.168.4.1`. |
 | A setting went somewhere strange | Delete `/etc/kestrel/kestrel-gnd.yaml` to get the defaults back (see [Settings files](GUIDE.md#settings-files)), or flash the card again. |
 | A new **Screen Mode** gives a blank screen | Wait 15 seconds: it goes back by itself unless you press **OK** to keep it. |

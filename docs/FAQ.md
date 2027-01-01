@@ -56,7 +56,7 @@ first, then [Discord](https://discord.gg/CXhNKYFF2v).
 |---|---|---|
 | Video, binding, channels, power, link stats | ✅ | ✅ |
 | Camera settings (EV, white balance, 3D DNR, rotation, video modes) | ✅ | ✅ |
-| Canopy HUD, Betaflight OSD, themes, DVR, gallery, WiFi AP | ✅ | ✅ |
+| Canopy HUD, Betaflight OSD, themes, DVR, gallery, WiFi | ✅ | ✅ |
 | Pictures decoded as their slices arrive | ✅ | ✅ |
 | Latency on the HUD | estimated for the air side | measured end to end, capture to screen, by the radio's clock |
 | Stats screen | goggle-side stages | every stage, the air unit's encoder and radio included |

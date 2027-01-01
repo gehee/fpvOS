@@ -1,0 +1,21 @@
+#!/bin/sh
+# udhcpc's script for the network the goggle joined (fpvos-wifi join): the
+# address, and nothing else - no default route, no DNS. 192.168.3.x is the USB
+# link's, so an address in it is not taken.
+RUN=/run/fpvos-wifi
+case "$1" in
+    bound|renew)
+        case "$ip" in
+            192.168.3.*) echo usb-address > "$RUN/join"; exit 0 ;;
+        esac
+        ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up &&
+            echo "joined $ip" > "$RUN/join.new" && mv "$RUN/join.new" "$RUN/join"
+        /usr/sbin/fpvos-wifi ssh   # if it is wanted: on this address
+        ;;
+    deconfig)
+        ifconfig "$interface" 0.0.0.0 up
+        # Lost after it was had: kestrel says it is joining again.
+        ! grep -q ^joined "$RUN/join" 2>/dev/null || echo joining > "$RUN/join"
+        /usr/sbin/fpvos-wifi ssh   # none without an address
+        ;;
+esac

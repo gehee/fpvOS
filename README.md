@@ -214,7 +214,7 @@ fpvOS is **beta** software, and it runs the video link you fly by.
   Bench-test it, then fly line-of-sight or over open ground until you trust it.
 - **RF compliance is your responsibility.** Check your country's rules for 5 GHz
   video transmitters.
-- **The VRX Pro's WiFi access point is 2.4 GHz,** off at every boot. Switched on, it sits
+- **The VRX Pro's WiFi is 2.4 GHz,** off until you switch it on, and then on at every boot. It sits
   next to a 2.4 GHz RC link: plug in an external antenna and range-test first.
 - **No warranty.** Provided as is, at your own risk: sections 15 and 16 of the
   [GPLv3](LICENSE).

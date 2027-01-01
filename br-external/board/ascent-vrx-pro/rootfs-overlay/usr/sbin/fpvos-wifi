@@ -1,23 +1,27 @@
 #!/bin/sh
-# fpvos-wifi - the goggle's WiFi access point.    start | stop | status
+# fpvos-wifi - the goggle's WiFi.    start | join | stop | status | ssh
+#
+# start: its own access point. join: into a network that is there already (a
+# phone's hotspot, a router, another goggle's access point). One at a time, the
+# chip has one radio: each stops the other first.
 #
 # The VRX Pro carries a Realtek RTL8188FU-family USB WiFi chip (0bda:f179),
 # powered by GPIO 105 and off unless something turns it on. Its driver is the
 # kernel's own rtl8xxxu, which has access-point mode for the RTL8188F from 6.12
 # (the stock firmware's binary RTL8189FU.ko only loads into the stock kernel).
 #
-# kestrel's SYSTEM > WiFi AP menu item runs this whenever it is toggled, and
-# the AP stays up for that session only: nothing starts it at boot (/run, where
-# its state lives, is empty after every boot), so it is always off after a
-# reboot. It is a 2.4 GHz transmitter sitting next to the RC link.
+# kestrel's SYSTEM > WiFi menu item and the Companion's Wi-Fi page run this, and
+# kestrel keeps what it was last set to (/etc/fpvos/wifi-on) and runs this again
+# after a boot where it was left on; nothing else starts it. It is a 2.4 GHz
+# transmitter sitting next to the RC link.
 #
-# Network: SSID fpvOS-XXXX (the chip's MAC), WPA2 with the passphrase 12345678 -
+# The AP's network: SSID fpvOS-XXXX (the chip's MAC), WPA2 with the passphrase 12345678 -
 # the shortest WPA2 allows, and what stock uses. It keeps nobody out and is not
 # meant to: this is an open platform on the pilot's own bench. Both live in
 # /etc/fpvos/wifi-ap, written the first time the AP starts, and can be edited
 # there. The goggle is 192.168.4.1 and hands out .100-.120.
 #
-# SSH is not reachable over this network, so the published root password is
+# SSH is not reachable over the goggle's own network, so the published root password is
 # not a way in for anyone who joins the AP. dropbear listens on the USB link's
 # address only (see /etc/default/dropbear), but that alone does not keep it off
 # WiFi: Linux delivers a packet for any of the goggle's addresses on whichever
@@ -32,10 +36,31 @@
 # Channel: 1, 6 or 11, whichever is quietest in a scan taken just before the AP
 # starts. hostapd's own automatic selection (channel=0) cannot work here - this
 # driver reports no survey data - so the choice is made from the scan instead.
+#
+# Joining: the network's SSID= and PASSPHRASE= are in /etc/fpvos/wifi-join,
+# written by kestrel (OPEN=1: one without a password, joined only if that is
+# said). wpa_supplicant keeps the link and finds the network again when it was
+# lost; udhcpc gets the address. The goggle uses the network for itself and its
+# neighbours alone: no default route and no DNS, so nothing on it reaches the
+# internet. guard() holds here as on the AP. A network that hands out
+# 192.168.3.x cannot be used: that is the USB link's. $RUN/join says how it
+# went: "joining", "joined ADDRESS", or what was wrong (join_failed's words).
+#
+# SSH over a joined network: only if /etc/fpvos/wifi-ssh says ON=1 and holds a
+# public key (KEY=, written by kestrel from the Companion's page), and never on
+# the access point. It is a second dropbear, on the address the network gave
+# and no other, that takes that key alone: no password (-s), and not the keys
+# of /root/.ssh either (-D). The one on the USB link, with its published
+# password, stays behind guard()'s rules; the exception to them is for this
+# address's port 22. `ssh` puts it as it should be now: the lease script runs
+# it when the address comes, changes or goes, kestrel when the setting does.
+# $RUN/ssh is the address it answers on.
 
 GPIO=105
 MOD=rtl8xxxu
 IDENT=/etc/fpvos/wifi-ap
+JOIN=/etc/fpvos/wifi-join
+SSH=/etc/fpvos/wifi-ssh
 RUN=/run/fpvos-wifi
 ADDR=192.168.4.1
 
@@ -47,6 +72,19 @@ log() { echo "fpvos-wifi: $*"; }
 our_udhcpd() {
     for p in $(pidof udhcpd); do
         grep -q "$RUN/udhcpd.conf" /proc/$p/cmdline 2>/dev/null && echo $p
+    done
+}
+
+# The same of what joining runs, by our own file in its command line.
+our_client() {
+    for p in $(pidof wpa_supplicant) $(pidof udhcpc); do
+        grep -q -e "$RUN/wpa.conf" -e fpvos-wifi-lease /proc/$p/cmdline 2>/dev/null && echo $p
+    done
+}
+
+our_sshd() {
+    for p in $(pidof dropbear); do
+        grep -q "$RUN/ssh-keys" /proc/$p/cmdline 2>/dev/null && echo $p
     done
 }
 
@@ -75,11 +113,11 @@ power() {
     echo "$1" > /sys/class/gpio/gpio$GPIO/value
 }
 
-# A KEY= line of /etc/fpvos/wifi-ap, as text: everything after the first
+# A KEY= line of /etc/fpvos/wifi-ap (or $2), as text: everything after the first
 # "KEY=" to the end of the line, as kestrel reads it for its menu and QR code.
 # The file is never sourced as shell, so a name with spaces or a passphrase
 # with $ or ` in it is taken as written, not run.
-ident_key() { sed -n "s/^$1=//p" "$IDENT" 2>/dev/null | head -n 1; }
+ident_key() { sed -n "s/^$1=//p" "${2:-$IDENT}" 2>/dev/null | head -n 1; }
 
 # What WPA2 and hostapd can use: an SSID of 1-32 bytes with no control
 # characters, a passphrase of 8-63 printable ASCII characters.
@@ -141,20 +179,76 @@ pick_channel() {
         }'
 }
 
+# One public key, as in a .pub file, without options before it.
+key_ok() {
+    case "$1" in
+        "ssh-ed25519 AAAA"*|"ssh-rsa AAAA"*|"ecdsa-sha2-nistp"[235][825][146]" AAAA"*) ;;
+        *) return 1 ;;
+    esac
+    [ -z "$(printf '%s' "${1#* }" | tr -d 'A-Za-z0-9+/=')" ]
+}
+
+# The exception to guard()'s rules, and whoever is logged in with it, gone.
+ssh_close() {
+    was=$(cat "$RUN/ssh" 2>/dev/null)
+    if [ -n "$was" ]; then
+        while iptables -D INPUT -i wlan0 -d "$was" -p tcp --dport 22 -j ACCEPT 2>/dev/null; do :; done
+    fi
+    c=$(our_sshd)
+    [ -z "$c" ] || kill $c 2>/dev/null
+    rm -rf "$RUN/ssh" "$RUN/ssh-keys" "$RUN/dropbear.pid"
+}
+
+ssh_wifi() {
+    at=$(sed -n 's/^joined //p' "$RUN/join" 2>/dev/null); key=$(ident_key KEY "$SSH")
+    if [ -n "$at" ] && [ "$(cat "$RUN/ssh" 2>/dev/null)" = "$at" ] && [ "$(ident_key ON "$SSH")" = 1 ] &&
+        [ "$(cat "$RUN/ssh-keys/authorized_keys" 2>/dev/null)" = "$key" ] && [ -n "$(our_sshd)" ]; then return 0; fi
+    ssh_close
+    [ -n "$at" ] && [ "$(ident_key ON "$SSH")" = 1 ] || return 0
+    case "$at" in 192.168.3.*) return 1 ;; esac
+    key_ok "$key" || { log "$SSH: no usable public key; no SSH over WiFi"; return 1; }
+    (umask 077; mkdir -p "$RUN/ssh-keys" && printf '%s\n' "$key" > "$RUN/ssh-keys/authorized_keys")
+    # -P: its own pid file. Without one it takes /var/run/dropbear.pid from the
+    # USB link's dropbear and deletes it when it goes: S50dropbear then stops
+    # nothing, or this one.
+    dropbear -R -s -D "$RUN/ssh-keys" -P "$RUN/dropbear.pid" -p "$at:22" ||
+        { log "SSH over WiFi did not start"; ssh_close; return 1; }
+    echo "$at" > "$RUN/ssh"
+    iptables -I INPUT -i wlan0 -d "$at" -p tcp --dport 22 -j ACCEPT || { log "SSH over WiFi: iptables failed"; ssh_close; return 1; }
+    log "SSH on $at, for the key set"
+}
+
+# The chip on, its driver in, and wlan0 guarded before it first comes up. The
+# chip's firmware does not always start (rtl8xxxu: "probe ... failed with error
+# -11", seen after a boot), and does the next time it is switched on: three tries.
+radio_on() {
+    try=1
+    while :; do
+        mkdir -p "$RUN"
+        power 1
+        grep -q "^$MOD " /proc/modules || modprobe $MOD || { log "modprobe $MOD failed"; power 0; return 1; }
+        i=0
+        while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 50 ]; do usleep 100000; i=$((i + 1)); done
+        [ ! -e /sys/class/net/wlan0 ] || break
+        log "wlan0 never appeared (try $try of 3)"
+        stop
+        [ $try -lt 3 ] || return 1
+        try=$((try + 1))
+        usleep 1000000
+    done
+    mkdir -p "$RUN"
+    guard || { log "cannot keep WiFi off SSH and the USB link (iptables, IPv6); not starting it"; stop; return 1; }
+    ifconfig wlan0 up
+}
+
 start() {
     if running; then log "already running"; return 0; fi
     command -v hostapd >/dev/null || { log "hostapd missing from this image"; return 1; }
-    mkdir -p "$RUN"
-
-    power 1
-    grep -q "^$MOD " /proc/modules || modprobe $MOD || { log "modprobe $MOD failed"; power 0; return 1; }
-    i=0
-    while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 50 ]; do usleep 100000; i=$((i + 1)); done
-    [ -e /sys/class/net/wlan0 ] || { log "wlan0 never appeared"; stop; return 1; }
-
-    guard || { log "cannot keep the AP off SSH and the USB link (iptables, IPv6); not starting it"; stop; return 1; }
+    rm -f "$RUN/join"
+    [ -z "$(our_client)" ] || stop
+    ssh_close
+    radio_on || return 1
     identity
-    ifconfig wlan0 up
     ch=$(pick_channel)
     [ -n "$ch" ] || ch=6
 
@@ -207,7 +301,71 @@ EOF
     log "on: $SSID, channel $ch, $ADDR"
 }
 
+# Not joined: everything off again, and why for kestrel to say.
+join_failed() {
+    stop
+    log "$2"
+    mkdir -p "$RUN"; echo "$1" > "$RUN/join"
+    return 1
+}
+
+# wpa_supplicant's file: the name as hex, so that any name can be in it; the
+# passphrase between quotes, of which it takes the last as the end.
+wpa_conf() {
+    echo "network={"
+    echo "    ssid=$(printf '%s' "$1" | hexdump -v -e '1/1 "%02x"')"
+    echo "    scan_ssid=1"
+    if [ "$3" = 1 ]; then
+        echo "    key_mgmt=NONE"
+    else
+        echo "    key_mgmt=WPA-PSK"
+        printf '    psk="%s"\n' "$2"
+    fi
+    echo "}"
+}
+
+join() {
+    command -v wpa_supplicant >/dev/null || { log "wpa_supplicant missing from this image"; return 1; }
+    ssid=$(ident_key SSID "$JOIN"); pass=$(ident_key PASSPHRASE "$JOIN"); open=$(ident_key OPEN "$JOIN")
+    ssid_ok "$ssid" || { join_failed no-name "$JOIN: no usable SSID (1-32 bytes)"; return 1; }
+    [ "$open" = 1 ] || passphrase_ok "$pass" ||
+        { join_failed no-password "$JOIN: no usable PASSPHRASE (8-63 printable ASCII)"; return 1; }
+    if running || [ -n "$(our_client)" ]; then stop; fi
+    radio_on || { join_failed no-radio "the WiFi chip did not start"; return 1; }
+    echo joining > "$RUN/join"
+
+    (umask 077; wpa_conf "$ssid" "$pass" "$open" > "$RUN/wpa.conf")
+    # Its log names the network and the access point: root's alone, as the
+    # password's file is, and gone with stop.
+    rm -f "$RUN/wpa.log"
+    (umask 077; wpa_supplicant -B -i wlan0 -D nl80211 -c "$RUN/wpa.conf" -f "$RUN/wpa.log") ||
+        { join_failed no-radio "wpa_supplicant did not start"; return 1; }
+    i=0
+    while ! grep -q CTRL-EVENT-CONNECTED "$RUN/wpa.log"; do
+        if grep -q -e reason=WRONG_KEY -e "pre-shared key may be incorrect" "$RUN/wpa.log"; then
+            join_failed wrong-password "the network refused the password"; return 1
+        fi
+        [ $i -lt 200 ] || { join_failed not-found "the network was not found, or did not let the goggle in"; return 1; }
+        usleep 100000; i=$((i + 1))
+    done
+
+    # -n: gives up without an address; with one it stays in the background and
+    # renews. fpvos-wifi-lease sets the address and says it in $RUN/join.
+    udhcpc -n -i wlan0 -s /usr/sbin/fpvos-wifi-lease -x hostname:fpvOS -t 5 -T 2 > /dev/null 2>&1 ||
+        { join_failed no-address "the network gave no address"; return 1; }
+    case "$(cat "$RUN/join")" in
+        joined*) log "joined: $(cut -d ' ' -f 2 "$RUN/join")" ;;
+        *) join_failed usb-address "the network's addresses are the USB link's (192.168.3.x)"; return 1 ;;
+    esac
+}
+
 stop() {
+    c=$(our_client)
+    [ -z "$c" ] || kill $c 2>/dev/null
+    i=0
+    while [ -n "$(our_client)" ] && [ $i -lt 20 ]; do usleep 100000; i=$((i + 1)); done
+    ssh_close
+    rm -f "$RUN/join" "$RUN/wpa.conf" "$RUN/wpa.log"
     # hostapd takes a moment to tear the AP down; unload the driver only once
     # it has gone (up to 2 s), not out from under it.
     if [ -f "$RUN/hostapd.pid" ]; then
@@ -231,6 +389,8 @@ stop() {
 status() {
     if running; then
         echo "on $(ident_key SSID) $(cat "$RUN/state" 2>/dev/null)"
+    elif [ -s "$RUN/join" ]; then
+        cat "$RUN/join"
     else
         echo "off"
     fi
@@ -238,7 +398,9 @@ status() {
 
 case "$1" in
     start)  start ;;
+    join)   join ;;
     stop)   stop ;;
     status) status ;;
-    *) echo "usage: $0 {start|stop|status}" >&2; exit 1 ;;
+    ssh)    ssh_wifi ;;
+    *) echo "usage: $0 {start|join|stop|status|ssh}" >&2; exit 1 ;;
 esac
