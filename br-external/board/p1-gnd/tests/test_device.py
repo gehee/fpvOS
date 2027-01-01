@@ -152,6 +152,8 @@ class Trees(unittest.TestCase):
                     found[int(base, 16)] = re.search(r'resets = <&periph_reset (\d+)>;', body)
         self.assertIn(0x1200000, found)
         for base, reset in found.items():
+            if base == 0x1208000:
+                continue  # ascent-f401's i2c4: stock has no reset there, and the board DTS records that asserting the peripheral reset measurably slowed boot
             # the vendor trees' numbers: 0x10 for the controller at 0x01200000, one more each 0x2000
             self.assertIsNotNone(reset, hex(base))
             self.assertEqual(int(reset.group(1)), 16 + (base - 0x1200000) // 0x2000, hex(base))
