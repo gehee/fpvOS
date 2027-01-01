@@ -206,7 +206,9 @@ slices, with intra refresh: a band of CTU rows sweeps the picture every 17 frame
 come only when the receiver asks for one (the Wave5 control of
 `0019-media-wave5-hevc-intra-refresh.patch`, its band kept at 2 rows or more by
 `0027-media-wave5-intra-refresh-band.patch`; strips refresh by columns,
-`0028-media-wave5-intra-refresh-columns.patch`). A receiver's 720p request
+`0028-media-wave5-intra-refresh-columns.patch`). A kestrel-air that knows
+`0053-media-wave5-intra-refresh-scattered.patch` refreshes a ninth of the 64x64
+blocks in every picture instead, spread over it. A receiver's 720p request
 at 60 fps or below runs 720p60: the sensor at 1080p60 and the whole picture
 scaled down to 1280x720 by the CVISP's output 3 (`0014-cvisp-scaled-output.patch`:
 the capture node takes a 1280x720 format). The CVISP's output 1, which carries

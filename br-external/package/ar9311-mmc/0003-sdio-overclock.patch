@@ -1,0 +1,76 @@
+From: fpvOS contributors <dev@fpvos.local>
+Subject: [PATCH] mmc: optional SDIO clock over 50 MHz for the AR8030
+
+Board opt-in through artosyn,sdio-overclock-hz, off until the module
+parameter sdio_overclock is set.
+
+Upstream: not submitted
+Signed-off-by: fpvOS contributors <dev@fpvos.local>
+
+--- a/modules/dw_mci-artosyn.c
++++ b/modules/dw_mci-artosyn.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /* AR9311 MMC hosts use the SoC clock provider for source/gate configuration. */
+ #include <linux/clk.h>
++#include <linux/mmc/host.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -8,6 +9,47 @@
+ #include "dw_mmc.h"
+ #include "dw_mmc-pltfm.h"
+ 
++/*
++ * The SD core never clocks an SDIO card over the 50 MHz of high speed. The
++ * AR8030 link carries twice that on boards measured for it: those give the
++ * rate in "artosyn,sdio-overclock-hz", and this switch selects it. Read when
++ * the bus changes to high speed, so it takes effect as the radio is loaded.
++ */
++static bool sdio_overclock;
++module_param(sdio_overclock, bool, 0644);
++MODULE_PARM_DESC(sdio_overclock, "Run SDIO at the board's artosyn,sdio-overclock-hz (default off)");
++
++struct ar_dwmmc {
++	u32 overclock_hz;
++};
++
++static int ar_dwmmc_parse_dt(struct dw_mci *host)
++{
++	struct ar_dwmmc *priv = devm_kzalloc(host->dev, sizeof(*priv), GFP_KERNEL);
++
++	if (!priv)
++		return -ENOMEM;
++	of_property_read_u32(host->dev->of_node, "artosyn,sdio-overclock-hz", &priv->overclock_hz);
++	host->priv = priv;
++	return 0;
++}
++
++/* Called after dw_mmc took the core's clock and before it programs the bus. */
++static void ar_dwmmc_set_ios(struct dw_mci *host, struct mmc_ios *ios)
++{
++	struct ar_dwmmc *priv = host->priv;
++
++	if (!READ_ONCE(sdio_overclock) || !priv->overclock_hz || priv->overclock_hz > host->bus_hz)
++		return;
++	if (ios->timing == MMC_TIMING_SD_HS && ios->clock == 50000000)
++		host->slot->clock = priv->overclock_hz;
++}
++
++static const struct dw_mci_drv_data ar_dwmmc_drv_data = {
++	.parse_dt = ar_dwmmc_parse_dt,
++	.set_ios = ar_dwmmc_set_ios,
++};
++
+ static int ar_dwmmc_probe(struct platform_device *pdev)
+ {
+ 	struct clk *clk;
+@@ -19,7 +61,7 @@
+ 	clk = devm_clk_get(&pdev->dev, "ciu");
+ 	if (IS_ERR(clk))
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(clk), "MMC source clock unavailable\n");
+-	return dw_mci_pltfm_register(pdev, NULL);
++	return dw_mci_pltfm_register(pdev, &ar_dwmmc_drv_data);
+ }
+ 
+ static const struct of_device_id ar_dwmmc_match[] = {
