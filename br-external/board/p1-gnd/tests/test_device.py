@@ -149,6 +149,10 @@ class Trees(unittest.TestCase):
         for tree in sorted(self.BOARDS.glob('*/dts/*.dts')) + [common / 'dts/ar9311.dtsi']:
             for base, body in re.findall(r'i2c@([0-9a-f]+) \{\n(.*?)\n\t+\};', tree.read_text(), re.S):
                 if 'snps,designware-i2c' in body:
+                    # the CX10's I2C4: stock gives it no reset, and one slowed its boot (its DTS)
+                    if 'ascent-f401' in tree.parts and int(base, 16) == 0x1208000:
+                        self.assertNotIn('resets', body)
+                        continue
                     found[int(base, 16)] = re.search(r'resets = <&periph_reset (\d+)>;', body)
         self.assertIn(0x1200000, found)
         for base, reset in found.items():

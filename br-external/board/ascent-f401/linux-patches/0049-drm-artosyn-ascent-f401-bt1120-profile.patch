@@ -210,9 +210,8 @@ far as it is understood, not a claim of correct colours.
  
  /* Share the CRG register lock with the independent GE2D engine. */
  static void ar_vo_crg_update(struct ar_vo *vo, u32 mask, u32 value)
-@@ -270,9 +312,29 @@
+@@ -270,8 +312,28 @@
  	u32 g;
- 	unsigned int i;
  
 -	/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
 -	writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
