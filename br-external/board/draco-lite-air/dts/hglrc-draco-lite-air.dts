@@ -250,40 +250,31 @@
 	artosyn,enable-encoder;
 };
 
-/* Stock Draco start_ar813x_sky.sh resets the radio on GPIO23 (bank 1 pin 0):
- * rst_ar813x.sh pulls it low, rel_rst_ar813x.sh releases it. The Lite Air's
- * SDIO radio sits on MMC1 (@01c00000 — stock's dmesg enumerates the SDIO card
- * there, twice across a driver reload), unlike the Pro Air's MMC0 wiring.
- * Stock's DTB gives mmc1 a fixed 3.3 V vmmc regulator enabled from bank 2
- * pin 23 (global GPIO 68) and leaves mmc0 SDIO-only with nothing wired.
+/* The radio: stock's live sysfs puts the SDIO card (AR8030: 00008030 in its
+ * boot ROM, 00008031 after firmware) under controller 1b00000 — the dts mmc0,
+ * the same controller the Pro Air uses; stock's dmesg "mmc1" lines were the
+ * runtime host index, not the controller. Stock's mmc0 node: SDIO-only,
+ * broken-cd, no vmmc — the radio rail is hardware always-on (stock's
+ * vmmc-sdmmc1/gpio68 hangs off the unused 1c00000 controller and sits disabled
+ * while the radio runs). The reset is GPIO23 (bank 1 pin 0), as stock's
+ * rst/rel_rst_ar813x.sh scripts and the Pro's pwrseq use. 1c00000 carries no
+ * card on this board: disabled.
  */
 / {
 	draco_lite_air_radio_pwrseq: radio-pwrseq {
 		compatible = "artosyn,ar8030-pwrseq";
 		reset-gpios = <&gpio 23 GPIO_ACTIVE_LOW>;
 	};
-	draco_lite_air_vmmc_radio: regulator-vmmc-radio {
-		compatible = "regulator-fixed";
-		regulator-name = "vmmc radio";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		enable-active-high;
-		gpio = <&gpio 68 GPIO_ACTIVE_HIGH>;
-	};
 };
 &mmc_clocks {
 	status = "okay";
 	/* The hardware-validated working SEL/CFG pair (ml-kernel BOARD-CONFIG.md:
-	 * clk_sel=0x87 clk_cfg=0x02, the shipped modprobe config's values for both
-	 * controllers). The default 0x80/phase 0 is the stock-faithful diff value,
-	 * but this board's radio sits on mmc1, and 0x87/0x02 is the pair every
-	 * validated enumeration ran with. */
+	 * clk_sel=0x87 clk_cfg=0x02) — and what this unit's stock runs on both
+	 * controllers (live devmem: SEL 0x87, CFG 2 at 0x0a108088/8c and
+	 * 0x0a1080c0/c4; CGU gate words 0x10001000 = the provider's bits 12/28). */
 	artosyn,clock-config = <0x87 2>, <0x87 2>;
 };
 &mmc0 {
-	status = "disabled";
-};
-&mmc1 {
 	status = "okay";
 	clock-frequency = <100000000>;
 	max-frequency = <50000000>;
@@ -294,8 +285,10 @@
 	no-mmc;
 	no-sd;
 	no-1-8-v;
-	vmmc-supply = <&draco_lite_air_vmmc_radio>;
 	mmc-pwrseq = <&draco_lite_air_radio_pwrseq>;
+};
+&mmc1 {
+	status = "disabled";
 };
 
 /* Draco Lite Air 2.0.0 layout (B02/B07), verified against stock MTD and the full-flash backup.
