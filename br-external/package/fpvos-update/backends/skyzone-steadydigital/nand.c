@@ -212,7 +212,7 @@ static int transaction(const char *source)
     /* Select the bank that is not written before modifying the target. Power
      * loss during installation then boots what it holds (stock); only verified
      * images select the target. A selection is the vendor's slot flip
-     * (sd_set_bank in layout.h): env, U-Boot, kernel, DTB and userapp move
+     * (sd_make_record in layout.h): env, U-Boot, kernel, DTB and userapp move
      * together, so the other bank boots with its own environment and U-Boot.
      * Factory contents are never changed. */
     unsigned bank;
@@ -316,8 +316,8 @@ static int boot(void)
 int fpvos_stock_runtime_valid(void) { return p1_stock() == 1; }
 
 /* What writes the GPT or a bank runs to its end: a reboot from SSH (SIGTERM
- * to all) between the erase and the last page of the one GPT record would
- * leave no partition table. As the Ascent VRX's install. */
+ * to all) in the middle of a GPT page could leave a slot the SPL stops at. As
+ * the Ascent VRX's install. */
 static void hold_signals(void)
 {
     signal(SIGHUP,SIG_IGN); signal(SIGINT,SIG_IGN); signal(SIGTERM,SIG_IGN); signal(SIGPIPE,SIG_IGN);

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import re
 import struct
 import zlib
 import unittest
@@ -105,243 +106,190 @@ class DracoTests(unittest.TestCase):
         self.assertEqual(self.valid(0,broken,len(broken),0),0)
 
 
-class DracoLayoutTests(unittest.TestCase):
-    """Synthetic GPTs reproduce the measured geometry without unit data."""
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.d = Path(cls.tmp.name)
-        source = cls.d / 'layout.c'
-        source.write_text('#include "config.h"\n#include "layout.h"\n'
-                          'int valid(unsigned char *p) { return sd_layout(p, 0); }\n'
-                          'void select_bank(unsigned char *p, unsigned bank) { sd_set_bank(p, bank); }\n')
-        subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
-                        '-I'+str(PKG/'src'), '-I'+str(PKG/'backends/draco'),
-                        '-I'+str(PKG/'backends/skyzone-steadydigital'), str(source),
-                        '-o', str(cls.d/'layout.so')], check=True)
-        cls.lib = ctypes.CDLL(str(cls.d/'layout.so'))
-        cls.lib.valid.argtypes = [ctypes.c_void_p]
-        cls.lib.select_bank.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+from test_steadydigital import (SLOT, SteadyDigitalFlashTests, flash, old_fpvos_reads, spl,  # noqa: E402
+                                stock_reads_gpt0, stock_update)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
 
-    def record(self):
-        from test_steadydigital import sd_record
-        g = bytearray(sd_record()) + bytearray(0x800)
-        struct.pack_into('<Q', g, 512+32, 0x3f7ff)
-        struct.pack_into('<Q', g, 512+48, 0x3f7de)
-        self.header_crc(g)
-        return g
+class DracoFlashTests(SteadyDigitalFlashTests):
+    """Every GPT, kernel and DTB case of the shared NAND code, built as the
+    Draco's: its disk size as measured on one unit, and its kernel's name."""
+    KERNEL_NAME = b'fpvOS Draco recovery'
+    CONFIG = ['-include', str(PKG/'backends/draco/config.h')]
+    FLASH_CONFIG = ['-include', str(PKG/'backends/draco/gpt-factory.h')]
+    LAST = 0x3f7ff
+
+    def test_the_measured_table_with_its_zero_page_switches_and_keeps_it(self):
+        state = flash(self.record() + bytes(0x800))
+        d = self.directory(state)
+        self.assertEqual(self.select(d, 1)[0], 0)
+        self.check_shipped_form(self.table(d), 1, 0x3f7ff)
+        self.assertEqual(self.table(d)[0x4400:], state[0x4400:])
+
+    # No table in either slot (a unit flashed with stock): what the two hold.
+    BLANK = {'both erased': flash(), 'gpt1 zeros, as artosyn_upgrade leaves it': flash(b'', bytes(SLOT)),
+             'both zeros': bytes(2*SLOT)}
 
     @staticmethod
-    def header_crc(g):
-        struct.pack_into('<I', g, 528, 0)
-        struct.pack_into('<I', g, 528, zlib.crc32(g[512:604]))
+    def factory():
+        text = (PKG/'backends/draco/gpt-factory.h').read_text().split('sd_factory_gpt[]', 1)[1]
+        data = bytes(int(x, 16) for x in re.findall(r'0x([0-9a-f]{2})', text))
+        return data + bytes(0x5000 - len(data))
 
-    def test_measured_geometry_and_both_selections(self):
-        g = ctypes.create_string_buffer(bytes(self.record()))
-        self.assertEqual(self.lib.valid(g), 1)
-        for bank in (1, 0):
-            self.lib.select_bank(g, bank)
-            self.assertEqual(self.lib.valid(g), 1)
+    def test_the_factory_record_is_one_the_spl_and_stock_boot(self):
+        state = flash(self.factory())
+        self.assertEqual(spl(state), (0, 0))
+        self.assertTrue(stock_reads_gpt0(state))
+        self.assertEqual(self.read(self.directory(state)), ((0, 0), ''))
 
-    def test_wrong_capacity_rejected_even_with_valid_crc(self):
-        for backup, last in [(0x3ffff, 0x3ffde), (0x3f7ff, 0x3ffde), (0, 0)]:
-            g = self.record()
-            struct.pack_into('<Q', g, 544, backup)
-            struct.pack_into('<Q', g, 560, last)
-            self.header_crc(g)
-            self.assertEqual(self.lib.valid(ctypes.create_string_buffer(bytes(g))), 0)
+    def test_without_a_table_the_bank_is_the_one_stock_runs_from(self):
+        for name, state in self.BLANK.items():
+            for running in (0, 1):
+                with self.subTest(name, running=running):
+                    d = self.directory(state)
+                    r = self.run_flash(d, 'read', '-', 0, stock=True, running=running)
+                    self.assertEqual((r.returncode, r.stdout.split(), r.stderr), (0, ['2', str(running)], ''))
+                    self.assertEqual(self.table(d, True), state)        # a preflight writes nothing
 
-    def test_selection_preserves_vendor_tail_and_extra_page(self):
-        before = bytes(self.record())
-        g = ctypes.create_string_buffer(before)
-        self.lib.select_bank(g, 1)
-        self.assertEqual(g.raw[0x4400:0x5000], before[0x4400:0x5000])
-        self.lib.select_bank(g, 0)
-        self.assertEqual(g.raw[:0x5000], before)
+    def test_an_install_without_a_table_starts_from_the_factory_one_on_stocks_bank(self):
+        for name, state in self.BLANK.items():
+            for running in (0, 1):
+                with self.subTest(name, running=running):
+                    d = self.directory(state)
+                    # What an install selects before it writes the other bank.
+                    r = self.run_flash(d, 'select', running, 0, stock=True, running=running)
+                    self.assertEqual((r.returncode, r.stderr), (0, ''))
+                    after = self.table(d, True); factory = self.factory()
+                    self.check_shipped_form(after, running, 0x3f7ff)
+                    if not running: self.assertEqual(after[:0x5000], factory)       # bank A: byte for byte
+                    changed = {i for i in range(0x5000) if after[i] != factory[i]}
+                    pairs = {1024 + 128*i + 53 for i in range(2, 12)}
+                    self.assertLessEqual(changed, pairs | set(range(528, 532)) | set(range(600, 604)))
+                    # The rest of the record's block is erased, and all of gpt1.
+                    self.assertEqual(after[0x5000:0x20000], b'\xff' * (0x20000 - 0x5000))
+                    self.assertEqual(after[SLOT:], b'\xff' * SLOT)
+                    self.assertEqual(spl(stock_update(after)), (1, 1 - running))
+                    # And after: the installed bank. The table counts now, not what runs.
+                    r = self.run_flash(d, 'select', 1 - running, 0, stock=True, running=running)
+                    self.assertEqual((r.returncode, r.stderr), (0, ''))
+                    self.check_shipped_form(self.table(d, True), 1 - running, 0x3f7ff)
+                    r = self.run_flash(d, 'read', '-', 0, stock=True, running=running)
+                    self.assertEqual(r.stdout.split(), ['0', str(1 - running)])
 
-    def test_corruption_rejected(self):
-        for offset in (512, 528, 1024, 1024+6*128+32):
-            g = self.record(); g[offset] ^= 1
-            self.assertEqual(self.lib.valid(ctypes.create_string_buffer(bytes(g))), 0)
+    def test_a_table_in_gpt1_is_used_and_not_replaced(self):
+        # The burn tool's: gpt0 erased, the table in gpt1. What runs is not asked.
+        for bank in (0, 1):
+            state = stock_update(flash(self.record(1 - bank)))
+            self.assertEqual(spl(state), (1, bank))
+            d = self.directory(state)
+            r = self.run_flash(d, 'select', bank, 0, stock=True, running=1 - bank)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, '0'))
+            self.assertEqual(self.table(d, True), state)
 
-class WrongUnitTests(unittest.TestCase):
-    """The SteadyDigital and the Draco look the same on USB and in the
-    bootloader: a recovery loaded for one of them on the other must name whose
-    flash it found (layout.h sd_other_unit, p1.h SD_WRONG_UNIT), in the one
-    line the receiver passes on as its reason."""
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.d = Path(cls.tmp.name)
-        cls.libs = {}
-        for board, config in (('draco', '#include "config.h"\n'), ('skyzone-steadydigital', '')):
-            source = cls.d / (board + '.c')
-            source.write_text(config + '#include <stdio.h>\n#include "p1.h"\n'
-                              'int valid(unsigned char *p) { return sd_layout(p, 0); }\n'
-                              'const char *other(unsigned char *p) { return sd_other_unit(p); }\n'
-                              'int reason(const char *unit, char *out, size_t n) { return snprintf(out, n, SD_WRONG_UNIT, unit); }\n')
-            subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
-                            '-I'+str(PKG/'src'), '-I'+str(PKG/'backends'/board),
-                            '-I'+str(PKG/'backends/skyzone-steadydigital'), str(source),
-                            '-o', str(cls.d/(board+'.so'))], check=True)
-            lib = ctypes.CDLL(str(cls.d/(board+'.so')))
-            lib.valid.argtypes = [ctypes.c_void_p]
-            lib.other.argtypes = [ctypes.c_void_p]
-            lib.other.restype = ctypes.c_char_p
-            lib.reason.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
-            cls.libs[board] = lib
+    def test_only_blank_slots_under_a_known_stock_get_the_factory_table(self):
+        torn = flash(self.record()[:0x2400]); one = bytearray(flash()); one[SLOT + 0x4000] = 0
+        for name, state, stock, running in (('a damaged record', torn, True, 1), ('a stray byte in gpt1', bytes(one), True, 1),
+                                            ('the bank stock runs from unknown', flash(), True, ''),
+                                            ('fpvOS running', flash(), False, 1)):
+            with self.subTest(name):
+                d = self.directory(state)
+                r = self.run_flash(d, 'select', 0, 0, stock=stock, running=running)
+                self.assertEqual((r.returncode, r.stdout.strip()), (1, '0'))
+                self.assertIn('GPT: ', r.stderr)
+                self.assertEqual(self.table(d, stock), state)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
-
-    @staticmethod
-    def record(board):
-        from test_steadydigital import sd_record
-        g = bytearray(sd_record()) + bytearray(0x800)   # 0x5000: what either build reads
-        if board == 'draco':
-            struct.pack_into('<Q', g, 512+32, 0x3f7ff)
-            struct.pack_into('<Q', g, 512+48, 0x3f7de)
-            DracoLayoutTests.header_crc(g)
-        return g
-
-    def other(self, build, g):
-        return self.libs[build].other(ctypes.create_string_buffer(bytes(g)))
-
-    def test_each_build_names_the_other_units_flash_and_not_its_own(self):
-        for build, own, foreign, label in (('draco', 'draco', 'skyzone-steadydigital', b'SteadyDigital'),
-                                           ('skyzone-steadydigital', 'skyzone-steadydigital', 'draco', b'Draco')):
-            with self.subTest(build):
-                lib = self.libs[build]
-                mine = self.record(own)
-                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(mine))), 1)
-                self.assertIsNone(self.other(build, mine))
-                theirs = self.record(foreign)
-                self.assertEqual(lib.valid(ctypes.create_string_buffer(bytes(theirs))), 0)
-                self.assertEqual(self.other(build, theirs), label)
-                # whichever bank the other unit boots
-                for attr in (0, 1 << 47):
-                    flipped = bytearray(theirs)
-                    for i in range(128):
-                        e = 1024 + 128*i
-                        if any(flipped[e:e+128]): struct.pack_into('<Q', flipped, e+48, attr)
-                    self.assertEqual(self.other(build, flipped), label)
-
-    def test_only_a_real_header_of_a_known_unit_is_named(self):
-        for build in self.libs:
-            for foreign in ('draco', 'skyzone-steadydigital'):
-                with self.subTest(build=build, flash=foreign):
-                    damaged = self.record(foreign); damaged[512+32] ^= 1          # CRC no longer holds
-                    self.assertIsNone(self.other(build, damaged))
-                    unknown = self.record(foreign)
-                    struct.pack_into('<Q', unknown, 512+32, 0x7ffff); struct.pack_into('<Q', unknown, 512+48, 0x7ffde)
-                    DracoLayoutTests.header_crc(unknown)
-                    self.assertIsNone(self.other(build, unknown))
-                    mixed = self.record(foreign)                                  # one unit's backup, another's end
-                    struct.pack_into('<Q', mixed, 512+48, 0x3f7de if foreign != 'draco' else 0x3ffde)
-                    DracoLayoutTests.header_crc(mixed)
-                    self.assertIsNone(self.other(build, mixed))
-                    self.assertIsNone(self.other(build, bytearray(0x5000)))        # nothing there
-                    self.assertIsNone(self.other(build, bytearray(b'\xff' * 0x5000)))   # erased
-
-    def test_own_table_with_another_fault_is_not_called_another_unit(self):
-        for build in self.libs:
-            with self.subTest(build):
-                g = self.record(build); g[1024+6*128+32] ^= 1    # an entry moved: the entries CRC fails
-                self.assertEqual(self.libs[build].valid(ctypes.create_string_buffer(bytes(g))), 0)
-                self.assertIsNone(self.other(build, g))
-
-    def test_the_reason_fits_the_receivers_reply_and_reads_as_the_flasher_expects(self):
-        expected = {'draco': b"wrong unit: flash is a SteadyDigital's, not a Draco's\n",
-                    'skyzone-steadydigital': b"wrong unit: flash is a Draco's, not a SteadyDigital's\n"}
-        for build, lib in self.libs.items():
-            with self.subTest(build):
-                label = b'SteadyDigital' if build == 'draco' else b'Draco'
-                out = ctypes.create_string_buffer(128)
-                lib.reason(label, out, 128)
-                self.assertEqual(out.value, expected[build])
-                # receiver.c keeps 59 characters of the helper's first line (helper_reason[60])
-                self.assertLessEqual(len(out.value.rstrip(b'\n')), 59)
-        reason = (PKG/'src/receiver.c').read_text()
-        self.assertIn('static char helper_reason[60];', reason)
-
-    def test_the_gpt_read_says_so_before_this_boards_own_checks(self):
-        source = (PKG/'backends/skyzone-steadydigital/storage.c').read_text()
-        body = source.split('int p1_gpt_read(', 1)[1].split('\n}\n', 1)[0]
-        self.assertLess(body.index('sd_other_unit(gpt)'), body.index('SD_REQUIRE_EMPTY_GPT1'))
-        self.assertLess(body.index('sd_other_unit(gpt)'), body.index('sd_layout(gpt,NULL)'))
-        self.assertIn('fprintf(stderr,SD_WRONG_UNIT,other); return -1;', body)
-
-
-class DracoFlashTests(unittest.TestCase):
-    """Exercise real shared NAND code with Draco's extra GPT page."""
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.build = Path(cls.tmp.name)
-        backend = PKG/'backends/skyzone-steadydigital'
-        common = ['cc', '-O2', '-Wall', '-Wextra', '-Werror',
-                  '-ffunction-sections', '-fdata-sections',
-                  '-I'+str(PKG/'src'), '-I'+str(backend),
-                  '-include', str(PKG/'backends/draco/config.h'),
-                  '-DP1_WORK="work"', '-DP1_ROOT="work/root"']
-        subprocess.run(common + ['-D'+s+'=unused_'+s for s in
-                                ('p1_stock', 'p1_mtd', 'p1_gpt_read')] +
-                       ['-c', str(backend/'storage.c'), '-o', str(cls.build/'storage.o')], check=True)
-        subprocess.run(common + [str(Path(__file__).with_name('sd_flash_sim.c')),
-                                str(cls.build/'storage.o'), '-Wl,--gc-sections'] +
-                       ['-Wl,--wrap='+s for s in ('open','ioctl','pwrite','pread','fsync')] +
-                       ['-o', str(cls.build/'flash')], check=True)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
-
-    def state(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        d = Path(temp.name)
-        # The measured zero page after the vendor record must survive erase.
-        record = DracoLayoutTests().record()
-        before = bytes(record) + b'\xff' * (0x80000-len(record))
-        (d/'boot-state').write_bytes(before)
-        return d, before
-
-    def select(self, d, bank, fault=0, stock=False):
-        return subprocess.run([str(self.build/'flash'), 'select', str(bank), str(fault)],
-                              cwd=d, capture_output=True, text=True,
-                              env={**os.environ, 'SD_STOCK': str(int(stock))})
-
-    def test_flip_preserves_extra_page_and_stock_selection(self):
-        for stock in (False, True):
-            with self.subTest(stock=stock):
-                d, before = self.state()
-                result = self.select(d, 1, stock=stock)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                after = (d/'boot-state').read_bytes()
-                self.assertNotEqual(after, before)
-                self.assertEqual(after[0x4400:], before[0x4400:])
-                self.assertEqual(self.select(d, 0, stock=stock).returncode, 0)
-                self.assertEqual((d/'boot-state').read_bytes(), before)
-
-    def test_failed_write_restores_entire_record(self):
+    def test_a_failed_factory_write_leaves_no_table(self):
         for fault in (1, 3, 5):
             with self.subTest(fault=fault):
-                d, before = self.state()
-                result = self.select(d, 1, fault)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout.strip(), '2')
-                self.assertEqual((d/'boot-state').read_bytes(), before)
+                d = self.directory(self.BLANK['gpt1 zeros, as artosyn_upgrade leaves it'])
+                before = self.table(d, True)
+                r = self.run_flash(d, 'select', 1, fault, stock=True, running=1)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(self.table(d, True), before)
+                r = self.run_flash(d, 'select', 1, 0, stock=True, running=1)
+                self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_unexpected_data_after_record_stops_before_erase(self):
-        d, before = self.state()
-        before = bytearray(before); before[0x5000] = 0
-        (d/'boot-state').write_bytes(before)
-        result = self.select(d, 1)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.strip(), '0')
-        self.assertEqual((d/'boot-state').read_bytes(), before)
+    def test_a_power_cut_in_the_factory_write_selects_stocks_bank_or_nothing(self):
+        cut, boots = 0, []
+        while True:
+            cut += 1; d = self.directory(self.BLANK['both erased'])
+            if self.run_flash(d, 'select', 1, 0, stock=True, running=1, cut=cut).returncode != 99: break
+            boots.append(spl(self.table(d, True)))
+        self.assertGreater(len(boots), 9)
+        self.assertEqual(set(boots), {None, (0, 1)})
+        self.assertEqual(boots, sorted(boots, key=lambda b: b is not None))
+
+
+class DracoStockTests(unittest.TestCase):
+    """Which stock the installer runs on, and the bank it says it runs from."""
+    SIX = ['HGL_AirPro_V1.0.0B02', 'HGL_GndPro_V2.0.0B02', 'HGLRC_PRO_V2.0.0B03',
+           'HGLRC_VRXPro_V2.0.0B04', 'HGLRC_VRXPro_V2.0.0B05', 'HGLRC_VRXPro_V2.0.0B07']
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(); cls.build = Path(cls.temp.name)
+        (cls.build/'sim.c').write_text(r"""
+#define _GNU_SOURCE
+#include "p1.h"
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/utsname.h>
+int __real_open(const char *,int,...);
+int __wrap_open(const char *path,int flags,...) {
+    const char *name=!strcmp(path,"/proc/device-tree/model") ? "model" : !strcmp(path,"/proc/cmdline") ? "cmdline" :
+                     !strcmp(path,"/usr/usrdata/sdk_version.json") ? "version" : "absent";
+    return __real_open(name,flags,0);
+}
+int __wrap_uname(struct utsname *u) { memset(u,0,sizeof(*u)); strcpy(u->release,"4.9.38"); return 0; }
+int main(void) { unsigned bank=9; int stock=p1_stock(), rc=p1_running_bank(&bank); printf("%d %d %u\n",stock,rc,bank); return 0; }
+""")
+        backend = PKG/'backends/skyzone-steadydigital'
+        subprocess.run(['cc', '-O2', '-Wall', '-Wextra', '-Werror', '-ffunction-sections', '-fdata-sections',
+                        '-I'+str(PKG/'src'), '-I'+str(backend), '-include', str(PKG/'backends/draco/config.h'),
+                        str(cls.build/'sim.c'), str(backend/'storage.c'), '-Wl,--gc-sections',
+                        '-Wl,--wrap=open', '-Wl,--wrap=uname', '-o', str(cls.build/'stock')], check=True)
+        text = (backend/'storage.c').read_text()
+        parts = re.search(r'stock_map\[?\]?\s*=\s*((?:\s*"[^"]*")+)', text)
+        cls.map = ''.join(re.findall(r'"([^"]*)"', parts.group(1)))
+
+    @classmethod
+    def tearDownClass(cls): cls.temp.cleanup()
+
+    def ask(self, version, ubi):
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            (d/'model').write_bytes(b'Artosyn, Proxima Development Board\0')
+            (d/'cmdline').write_text(f'console=ttyS0 {self.map} {ubi} root=/dev/ubiblock0_0 ro\n')
+            (d/'version').write_text('{"software_version": "%s"}\n' % version)
+            r = subprocess.run([str(self.build/'stock')], cwd=d, capture_output=True, text=True, check=True)
+            return tuple(map(int, r.stdout.split()))
+
+    def test_the_six_official_builds_on_either_bank(self):
+        for version in self.SIX:
+            for bank in (0, 1):
+                with self.subTest(version, bank=bank):
+                    self.assertEqual(self.ask(version, f'ubi.mtd={17+bank},2048'), (1, 0, bank))
+
+    def test_other_stock_is_refused(self):
+        for version in ('SD10P_V2.0.0B03', 'HGLRC_VRXPro_V2.0.0B06', 'HGLRC_AirPro_V2.0.0B07', 'A1_GND'):
+            with self.subTest(version):
+                self.assertEqual(self.ask(version, 'ubi.mtd=17,2048')[:2], (-1, -1))
+
+    def test_a_command_line_that_names_no_one_bank_tells_nothing(self):
+        for ubi in ('', 'ubi.mtd=17,2048 ubi.mtd=18,2048'):
+            with self.subTest(ubi):
+                self.assertEqual(self.ask(self.SIX[0], ubi)[1], -1)
+
+
+class UnitTests(unittest.TestCase):
+    """The disk size in the table does not say which receiver it is: a real
+    Draco carried the size the SteadyDigital was measured with, and stock's
+    updater writes whatever its own flash library reports."""
+    def test_no_build_names_another_unit_from_the_table(self):
+        for name in ('layout.h', 'p1.h', 'flash.c', 'storage.c', 'nand.c'):
+            self.assertNotIn('wrong unit', (PKG/'backends/skyzone-steadydigital'/name).read_text().lower())
+
+
+# The base class runs in test_steadydigital.py.
+del SteadyDigitalFlashTests
