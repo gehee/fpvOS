@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Find what you see, then try the fix. This page is for release **2026.12.beta1**.
+Find what you see, then try the fix. This page is for release **2027.1.beta1**. For the AR games see
+[What it says, and what to do](AR.md#what-it-says-and-what-to-do).
 If it doesn't solve it, [get help](../SUPPORT.md): say what you see, your
 versions, and attach the [logs](#collecting-logs).
 

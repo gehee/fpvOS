@@ -38,18 +38,24 @@ on both ends, [Open8030](https://github.com/gehee/Open8030) by
 </div>
 
 Race gates, tunnels, a floating island and a building made of light, drawn live
-in your goggles while you fly a real quad. New in 2026.12.beta2:
+in your goggles while you fly a real quad:
 
-- **Race:** place your own **AR Gates** from the air and chase your best lap's
-  **Ghost Quad**, or bank to the angle each gate shows in **Air Race**.
-- **Explore:** thread the **Floating Island**'s tunnels, fly through the
-  **Bando**, or loop and dive in the **Freestyle Playground**.
-- **Play:** **Snake**, **Sky Runner**, **Pop-up Gates** and **Coin Run**.
+- **Race:** place your own **AR Gates** from the air, or fly a course the goggles
+  make, easy to hard, and chase your best lap's **Ghost Quad**. Or bank to the
+  angle each gate shows in **Air Race**.
+- **Explore:** in **Worlds**, thread a floating island's tunnels or follow a
+  canyon's river; fly through the **Bando**, or loop and dive in the
+  **Freestyle Playground**.
+- **Play:** **Lockdown**, **Snake**, **Pop-up Gates** and **Coin Run**. Lockdown
+  and Pop-up Gates also work indoors, without a GPS.
+- **Add more:** each game is a mod. Put on others with the
+  [Companion](https://gehee.github.io/fpvOS_companion/), and take them off again.
 - **Signal Map** shows where your video link is strong or weak.
 
-**You need** an Ascent VRX Pro, an fpvOS air unit on the same beta, and
-a quad running Betaflight with a barometer and a GPS (M10 recommended, M8
-compatible). With the quad disarmed, press **Up** on the live picture to turn AR
+**You need** an Ascent VRX Pro, an fpvOS air unit on the same release, and
+a quad running Betaflight, for most games with a barometer and a GPS (M10
+recommended, M8 compatible). **[How to set it up and fly it](docs/AR.md)**, step
+by step. In short: with the quad disarmed, press **Up** on the live picture to turn AR
 on, and **Up** again to choose a game.
 
 The games can't see trees, wires or people: fly somewhere open, and follow your

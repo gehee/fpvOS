@@ -1,11 +1,12 @@
 # User guide
 
 How to fly and use fpvOS on the Caddx Ascent VRX Pro. This guide is for release
-**2026.12.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
+**2027.1.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
 
 - [The controls](#the-controls)
 - [The live view](#the-live-view)
 - [The menu](#the-menu)
+- [AR games](AR.md)
 - [Binding an air unit](#binding-an-air-unit)
 - [Channel, power and where you fly](#channel-power-and-where-you-fly)
 - [DVR and the gallery](#dvr-and-the-gallery)
@@ -25,7 +26,7 @@ directions repeat when you hold them.
 | **OK** | open the menu | start changing a setting, then apply it | play | pause, or replay at the end | |
 | **ESC** | open the gallery | step back: value, then blade, then close | back to live | back to the strip | back to the strip |
 | **Left / Right** | | pick a blade or tab; leave a change pending | browse | seek 5 s | |
-| **Up / Down** | | pick a row; change a value | **Down** asks to delete | | change the window |
+| **Up / Down** | **Up** turns [AR](AR.md) on, and again opens its panel; **Down** turns it off | pick a row; change a value | **Down** asks to delete | | change the window |
 | **REC** | start or stop recording, from any screen | | | | |
 | **BIND** | start a bind, press again to cancel | | | | |
 
