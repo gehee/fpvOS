@@ -44,12 +44,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
 	  keeps; it never installs: fpvOS is installed from stock.
 
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
-	bool "Caddx VRX Pro (serial port only)"
+	bool "Caddx VRX Pro (fpvOS on its SD card)"
 	depends on BR2_aarch64
 	help
-	  The serial port and its USB modes (with fpvos-usb, bridge mode),
-	  no update over USB: the goggle is updated by reflashing its SD
-	  card.
+	  The serial port, its USB modes (with fpvos-usb, bridge mode) and
+	  the update of the SD card fpvOS runs from: the card holds two
+	  copies of the system, an update writes and reads back the one
+	  not in use, copies the settings into it and then moves the
+	  partition table's "rootfs" and "boot" entries onto it. Stock, on
+	  the goggle's own flash, is never written.
 
 config BR2_PACKAGE_FPVOS_UPDATE_P1_AIR
 	bool "BETAFPV P1 Air NAND"

@@ -26,6 +26,7 @@ You see the stock screen, or nothing.
 | Is the card in, all the way, before power-on? | Power off, reseat the card, power on. |
 | Did Etcher finish and **verify**? | Flash again and wait for *Flash complete* and the verification. A card that fails to verify is bad, or the reader is. Try another card or reader. |
 | Did you flash the [`.img.xz`](https://github.com/gehee/fpvOS/releases/latest) itself? | Etcher reads it as is. Don't flash `SHA256SUMS` or the `-licenses` and `-sources` files. |
+| The stock screen, with a card that was written and verified? | Try another card, ideally another model: some never start, the SanDisk Ultra 128 GB among them. See [which card](INSTALL.md#which-card). |
 | Black screen only | The first boot takes a little longer: it sets up the card as it goes. Give it a moment. |
 | Still black, on a receiver plugged into an HDMI screen or goggles | Hold **Back** (ESC) on its front for 8 seconds: it sends 720p at 60 Hz. Hold it for 8 seconds again for 1080p at 60 Hz. See [Screen Mode](GUIDE.md#goggle). |
 

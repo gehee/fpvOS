@@ -15,11 +15,12 @@ def read_profile(path):
     for name in names:
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,30}', name):
             raise ValueError('invalid component name')
-    if any(not 0 < limit <= 64*1024*1024 for limit in limits):
+    # a root filesystem for an SD card (the VRX Pro's) is the largest there is
+    if any(not 0 < limit <= 256*1024*1024 for limit in limits):
         raise ValueError('invalid component limit')
     if len(counts) != 2 or counts[0] != len(names) or not 0 <= counts[1] <= len(names):
         raise ValueError('invalid component counts')
-    if len(profile['bundle_limits']) != 2 or any(not 512 <= n <= 64*1024*1024 for n in profile['bundle_limits']):
+    if len(profile['bundle_limits']) != 2 or any(not 512 <= n <= 256*1024*1024 for n in profile['bundle_limits']):
         raise ValueError('invalid bundle limit')
     for value in (profile['hardware'], profile['usb_identity'][2]):
         if not value or len(value) > 31 or not value.isascii() or not value.isprintable():

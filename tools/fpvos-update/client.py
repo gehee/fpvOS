@@ -109,7 +109,7 @@ class Client:
 
     def verify(self, source, install=False, enter_clean=True):
         payload = source.read_bytes()
-        if not 0 < len(payload) <= 64 * 1024 * 1024:
+        if not 0 < len(payload) <= max(64 * 1024 * 1024, *self.board.get('bundle_limits', ())):
             raise ValueError('package size outside transport limit')
         info = self.info()
         if enter_clean and self.clean():

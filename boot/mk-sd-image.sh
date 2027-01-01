@@ -12,9 +12,27 @@
 #      live boot path. U-Boot reads bootargs from the resource image inside it,
 #      not from extlinux. p1 is only the fallback.
 #
+# Who picks the card: Caddx's first-stage loader (U-Boot SPL), in the goggle's
+# own flash. It tries the card once at power-on, at 3.3 V, and takes the loader
+# from a partition named "uboot" or, without one, from sector 0x4000. So no
+# partition here may be named "uboot", and the loader stays at that sector. If
+# it cannot start the card, stock starts from the goggle's flash and nothing
+# written here has run: no change to this image can help such a card
+# (docs/INSTALL.md, "Which card").
+#
 # The boot chain comes from Buildroot's images directory, where the
 # fpvos-bootchain package writes it (boot/mkbootchain.py, from the stock boot
 # images in vendor/stock/). Nothing here is redistributable on its own.
+#
+# An update over USB (the fpvOS Companion) needs no new card: the card holds a
+# second copy of the system, and the partition table says which one starts
+# (br-external/package/fpvos-update/backends/ascent-vrx-pro/card.c):
+#   root  p2 as laid out here, or the gap this image leaves between p2 and p3
+#   boot  the first half of p3 (where the FIT is written here), or its second
+# So the FIT must fit half of p3 and the root filesystem the gap, which the
+# checks below hold every build to. $UPDATE is that update, made from the same
+# FIT and root filesystem as the card (tools/fpvos-update/card_bundle.py);
+# UPDATE= makes none.
 #
 # Writes the raw image ($OUT, for dd) and, next to it, $OUT.xz - the one to
 # flash with balenaEtcher or Raspberry Pi Imager, which both take .img.xz as
@@ -27,6 +45,7 @@ BR="${BR_IMAGES:-$ROOT/output/ascent-vrx-pro/images}"
 V="$BR"   # boot chain: fpvos-bootchain installs it next to rootfs.ext2
 OUT="${OUT:-$BR/sdcard.img}"
 COMPRESS="${COMPRESS:-1}"
+UPDATE="${UPDATE-$BR/fpvos-ascent-vrxpro.fwu}"
 
 IMG_MB=1100
 LOADER_SECTOR=16384; LOADER_SIZE=8192  # the patched loader, at 0x4000, 4M
@@ -70,7 +89,10 @@ fits() {   # what, its bytes, the room in bytes, where
     { echo "mk-sd-image.sh: the partition layout overlaps itself" >&2; exit 1; }
 fits uboot-patched.bin "$(size "$V/uboot-patched.bin")" $((LOADER_SIZE * 512)) "the loader area"
 fits rootfs.ext2 "$(size "$BR/rootfs.ext2")" $((P2_SIZE * 512)) "p2 (rootfs)"
-fits boot-sd3.img "$(size "$V/boot-sd3.img")" $((P3_SIZE * 512)) "p3 (boot)"
+fits rootfs.ext2 "$(size "$BR/rootfs.ext2")" $(( (P3_START - P2_START - P2_SIZE) * 512 )) \
+     "the gap after p2 (the second root, for updates over USB)"
+fits boot-sd3.img "$(size "$V/boot-sd3.img")" $((P3_SIZE / 2 * 512)) \
+     "half of p3 (boot; the other half is the second boot image's, for updates over USB)"
 fits "Image + rk3568-pro.dtb" $(( $(size "$V/Image") + $(size "$V/rk3568-pro-patched.dtb") )) \
      $((P1_SIZE * 512 - P1_OVERHEAD)) "p1 (bootfat), after FAT32's own tables,"
 
@@ -138,3 +160,18 @@ if [ "$COMPRESS" = 1 ]; then
     echo "flash:  balenaEtcher -> Flash from file -> $(basename "$flash")"
 fi
 echo "   or:  sudo dd if=$OUT of=/dev/sdX bs=4M conv=fsync"
+
+# The same system as an update over USB, for a goggle already on fpvOS.
+if [ -n "$UPDATE" ]; then
+    VERSION_FILE=${VERSION_FILE:-$BR/../target/etc/fpvos-version}
+    version=development
+    [ ! -f "$VERSION_FILE" ] || version=$(cat "$VERSION_FILE")
+    python3 "$ROOT/tools/fpvos-update/card_bundle.py" --version "$version" \
+        "$V/boot-sd3.img" "$BR/rootfs.ext2" "$UPDATE" >/dev/null
+    update=$UPDATE
+    case "$UPDATE" in
+        "$BR/fpvos-ascent-vrxpro.fwu")
+            [ ! -f "$VERSION_FILE" ] || update=$("$ROOT/boot/versioned-name.sh" "$UPDATE" "$version") ;;
+    esac
+    echo "=== update over USB: $update ($(du -hL "$update" | cut -f1)) ==="
+fi

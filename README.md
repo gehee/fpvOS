@@ -140,7 +140,7 @@ the device and picks its firmware.
 
 1. **Write** `fpvos-ascent-vrxpro-<version>.img.xz`, linked under the device list
    on the [Companion's Flasher page](https://gehee.github.io/fpvOS_companion/#flasher),
-   to a microSD card (2 GB or more) with
+   to a microSD card (2 GB or more; [some cards don't start](docs/INSTALL.md#which-card)) with
    [balenaEtcher](https://etcher.balena.io/), as it is: no unpacking.
 2. **Put the card in the VRX Pro and power it on.** The fpvOS idle screen means
    you're on fpvOS.

@@ -55,8 +55,13 @@ UBOOT_STUBS = {  # offset in the U-Boot image: (stock bytes, replacement)
     0x3FBC: ("fd7bb2a902038052", "00008052c0035fd6"),  # mov w0, #0  ; ret
     0x67D0: ("fd7bb0a9fd030091", "00008012c0035fd6"),  # mov w0, #-1 ; ret
 }
+# "gpt": the kernel takes the card's backup partition table when the main one
+# is not whole. An update over USB moves the "rootfs" and "boot" entries
+# (fpvos-update's backends/ascent-vrx-pro/card.c), backup table first: power
+# lost while the main one is rewritten leaves U-Boot and this kernel on the
+# backup, which is the new system's.
 BOOTARGS = ("earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 "
-            "root=/dev/mmcblk1p2 rootfstype=ext4 rootwait rw")
+            "root=/dev/mmcblk1p2 rootfstype=ext4 rootwait rw gpt")
 
 
 def die(msg):

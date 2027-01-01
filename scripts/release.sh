@@ -6,6 +6,8 @@
 # plus what has to go out with it, and checksums:
 #
 #   out/fpvOS-vrxpro-<version>.img.xz
+#   out/fpvOS-vrxpro-<version>.fwu             the same system as an update over
+#                                               USB, for a goggle already on fpvOS
 #   out/fpvOS-vrxpro-<version>-licenses.tar.xz  every package's licence texts,
 #                                               and the manifest of what is in
 #                                               the image under which licence
@@ -243,7 +245,8 @@ echo ">>> verified: kernel $kver with its patches, MPP patches, the plane edit, 
 # --- 3. assemble the card image -------------------------------------------
 echo ">>> assembling image"
 # COMPRESS=0: the .xz is made in step 4, after step 3b has checked the image.
-COMPRESS=0 OUT="$OUT/fpvOS-vrxpro-$VERSION.img" "$ROOT/boot/mk-sd-image.sh"
+COMPRESS=0 OUT="$OUT/fpvOS-vrxpro-$VERSION.img" UPDATE="$OUT/fpvOS-vrxpro-$VERSION.fwu" \
+    "$ROOT/boot/mk-sd-image.sh"
 IMG="$OUT/fpvOS-vrxpro-$VERSION.img"
 
 # --- 3b. prove the image carries no per-unit identity ---------------------
@@ -289,7 +292,7 @@ tar -C "$LEGAL" --transform "s,^\./sources,fpvOS-vrxpro-$VERSION-sources," -cf \
 
 echo ">>> compressing"
 xz -T0 -f "$IMG"
-( cd "$OUT" && sha256sum "fpvOS-vrxpro-$VERSION.img.xz" \
+( cd "$OUT" && sha256sum "fpvOS-vrxpro-$VERSION.img.xz" "fpvOS-vrxpro-$VERSION.fwu" \
       "fpvOS-vrxpro-$VERSION-licenses.tar.xz" "fpvOS-vrxpro-$VERSION-sources.tar" > SHA256SUMS )
 
 echo

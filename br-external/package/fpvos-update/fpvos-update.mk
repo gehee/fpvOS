@@ -50,7 +50,6 @@ FPVOS_UPDATE_BOARD = ascent-gt-pro
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
 FPVOS_UPDATE_BOARD = ascent-vrx-pro
-FPVOS_UPDATE_SERIAL = y
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO),y)
@@ -59,8 +58,8 @@ FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
 
 # A NAND board: its profile, NAND tool, image checks and an embedded bootstrap
-# for the stock runtime. The serial backend (backends/serial/backend.mk) sets
-# these for boards updated another way.
+# for the stock runtime. A board updated another way (the VRX Pro, from its SD
+# card: backends/ascent-vrx-pro/backend.mk) sets these itself.
 FPVOS_UPDATE_PROFILE = $(@D)/backends/$(FPVOS_UPDATE_BOARD)/profile.json
 FPVOS_UPDATE_BOARD_SRCS = $(@D)/src/bootstrap-common.c $(@D)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.c \
 	$(@D)/bootstrap-resources.c $(@D)/nand.o $(@D)/backends/$(FPVOS_UPDATE_BOARD)/images.c
@@ -147,10 +146,8 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-gt-pro/backend.mk
 endif
 
-ifeq ($(FPVOS_UPDATE_SERIAL),y)
-include $(FPVOS_UPDATE_SITE)/backends/serial/backend.mk
-FPVOS_UPDATE_EMBED_CMDS =
-FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS =
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-vrx-pro/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_GOGGLE),y)

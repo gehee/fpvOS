@@ -1,0 +1,75 @@
+#!/bin/sh
+# fpvos-update-keep OLD NEW: what an update keeps, copied from the running
+# system (OLD, "/") into the new one (NEW, mounted by fpvos-update card
+# install before it switches to it). The list is etc/fpvos-update-keep, the
+# running system's and the new one's together.
+#
+# A folder is laid over the new system's: what the pilot has replaces the
+# file of the same name, and a file only the new system has stays. A "!path"
+# keeps the new system's own file. Anything that fails stops the update
+# before the switch: the card then starts the old system as it was.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+old=${1%/}
+new=${2%/}
+[ -d "$new/etc" ] || { echo "keep: $new is not a system" >&2; exit 1; }
+
+lists=
+for list in "$old/etc/fpvos-update-keep" "$new/etc/fpvos-update-keep"; do
+    [ ! -f "$list" ] || lists="$lists $list"
+done
+[ -n "$lists" ] || { echo "keep: no list of what to keep" >&2; exit 1; }
+
+# One path per line, no "..", nothing but plain names: a list is never a way
+# to copy something else somewhere else.
+paths() {    # $1: "" for what is kept, "!" for what the new system keeps
+    # shellcheck disable=SC2086
+    cat $lists | sed -e 's/[[:space:]]*$//' | grep -v '^#' | grep -v '^$' | sort -u |
+    while IFS= read -r line; do
+        case "$1$line" in
+            '!!/'*) path=${line#!} ;;
+            '/'*) path=$line ;;
+            *) continue ;;
+        esac
+        case "$path" in
+            */../*|*/..|*/./*|*//*|*[!A-Za-z0-9_./-]*) echo "keep: bad path $path" >&2; exit 1 ;;
+        esac
+        printf '%s\n' "${path%/}"
+    done
+}
+
+kept=$(paths "") || exit 1
+theirs=$(paths "!") || exit 1
+
+# The new system's own files, set aside before anything is laid over them.
+aside=$(mktemp -d "$new/.fpvos-keep.XXXXXX")
+trap 'rm -rf "$aside"' EXIT
+n=0
+for path in $theirs; do
+    n=$((n + 1))
+    if [ -e "$new$path" ] || [ -L "$new$path" ]; then cp -a "$new$path" "$aside/$n"; fi
+done
+
+for path in $kept; do
+    [ -e "$old$path" ] || [ -L "$old$path" ] || continue
+    mkdir -p "$(dirname "$new$path")"
+    if [ -d "$old$path" ] && [ ! -L "$old$path" ]; then
+        # A fresh system has a link where one that has run has a folder
+        # (/etc/dropbear, until its first start): the folder takes its place.
+        if [ -L "$new$path" ] || { [ -e "$new$path" ] && [ ! -d "$new$path" ]; }; then rm -f "$new$path"; fi
+        mkdir -p "$new$path"
+        cp -a "$old$path/." "$new$path/"
+    else
+        rm -rf "$new$path"
+        cp -a "$old$path" "$new$path"
+    fi
+done
+
+n=0
+for path in $theirs; do
+    n=$((n + 1))
+    rm -rf "$new$path"
+    if [ -e "$aside/$n" ] || [ -L "$aside/$n" ]; then cp -a "$aside/$n" "$new$path"; fi
+done
+sync
