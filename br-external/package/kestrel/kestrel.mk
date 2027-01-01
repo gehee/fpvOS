@@ -52,6 +52,10 @@ KESTREL_DEPENDENCIES = ffmpeg cairo libdrm freetype pixman libpng rockchip-mpp f
 # The GL stack kestrel's CMake looks for (egl, glesv2, gbm): Mesa's or libmali's,
 # whichever provides them - built before kestrel either way.
 KESTREL_DEPENDENCIES += libegl libgles libgbm
+# libopus: the encoder of the recordings' audio track (DVR > Audio Record, the
+# air unit's microphone). kestrel's CMake looks for it and, without it, leaves
+# the row out and records video only.
+KESTREL_DEPENDENCIES += opus
 # The baseband client library: ar-libre's when the image has it, the vendor's
 # (through fpvos-vendor-libs) otherwise. Same API and name either way.
 ifeq ($(BR2_PACKAGE_AR_LIBRE),y)
