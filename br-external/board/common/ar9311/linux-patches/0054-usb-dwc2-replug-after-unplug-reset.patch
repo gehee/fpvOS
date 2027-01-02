@@ -1,0 +1,49 @@
+From: fpvOS contributors
+Subject: [PATCH] usb: dwc2: gadget: enumerate again after the cable was pulled
+
+Unplugging can reach the core as a bus reset with VBUS already gone (the
+lines fall to SE0). The reset handler then reports the disconnect - lx_state
+DWC2_L3, connected 0 - but leaves the core as it is, its session not being
+valid. At the next plug-in the resets find connected 0 and skip
+dwc2_hsotg_core_init_disconnected() too, so lx_state stays L3, ep_queue
+refuses EP0's SETUP request (-EAGAIN) and no host can enumerate the device
+until the gadget is bound anew.
+
+Seen on the BETAFPV P1 Nano VRX (AR9311), with and without a camera function
+beside NCM and ACM:
+  dwc2 8000000.usb: new device is high-speed
+  dwc2 8000000.usb: dwc2_hsotg_enqueue_setup: failed queue (-11)
+and on the host "device descriptor read/64, error -110".
+
+Initialise at the first reset with a valid session whenever the core is
+disconnected, not only when that same reset disconnected it - while the
+gadget is to be on the bus (enabled), not for one taken off it. A reset while
+connected passes through L3 in dwc2_hsotg_disconnect() and is handled as
+before.
+---
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -3830,7 +3830,6 @@
+ 
+ 	if (gintsts & (GINTSTS_USBRST | GINTSTS_RESETDET)) {
+ 		u32 usb_status = dwc2_readl(hsotg, GOTGCTL);
+-		u32 connected = hsotg->connected;
+ 
+ 		dev_dbg(hsotg->dev, "%s: USBRst\n", __func__);
+ 		dev_dbg(hsotg->dev, "GNPTXSTS=%08x\n",
+@@ -3844,7 +3843,14 @@
+ 		/* Reset device address to zero */
+ 		dwc2_clear_bit(hsotg, DCFG, DCFG_DEVADDR_MASK);
+ 
+-		if (usb_status & GOTGCTL_BSESVLD && connected)
++		/*
++		 * L3: disconnected, now or earlier. Pulling the cable can look
++		 * like a reset with VBUS already gone: disconnected then, but
++		 * not set up again. So do it at the first reset with VBUS, or
++		 * no SETUP is ever queued and no host enumerates us.
++		 */
++		if (usb_status & GOTGCTL_BSESVLD && hsotg->enabled &&
++		    hsotg->lx_state == DWC2_L3)
+ 			dwc2_hsotg_core_init_disconnected(hsotg, true);
+ 	}
+ 
