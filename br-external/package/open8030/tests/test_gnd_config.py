@@ -64,6 +64,7 @@ class Files(unittest.TestCase):
             'p1gnd_defconfig': (['betafpv'], True),
             'p1goggle_defconfig': (['betafpv'], True),
             'ascentvrx_defconfig': (['caddx'], True),
+            'ascentf401_defconfig': (['caddx'], True),
             'ascentvrxpro_defconfig': (['caddx'], True),
             'draco_defconfig': (['draco'], True),
             'skyzonesteadydigital_flash_defconfig': (['skyzone'], True),

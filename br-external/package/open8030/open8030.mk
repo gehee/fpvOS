@@ -6,7 +6,7 @@
 
 # Radio-chip firmware, independent of the Linux host SoC or application.
 # Board defconfigs select profile, transport, role and factory-data policy.
-OPEN8030_VERSION ?= c57b7bb5a8f6f21b650c6ddde64432e6cb006f49
+OPEN8030_VERSION ?= 2cfe1ba49031f407366ee0a515f53305df8e1b13
 OPEN8030_SITE ?= https://github.com/gehee/Open8030.git
 OPEN8030_SITE_METHOD = git
 

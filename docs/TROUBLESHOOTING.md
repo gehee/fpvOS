@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Find what you see, then try the fix. This page is for release **2026.12.beta1**.
+Find what you see, then try the fix. This page is for release **2027.1.beta1**. For the AR games see
+[What it says, and what to do](AR.md#what-it-says-and-what-to-do).
 If it doesn't solve it, [get help](../SUPPORT.md): say what you see, your
 versions, and attach the [logs](#collecting-logs).
 
@@ -26,6 +27,7 @@ You see the stock screen, or nothing.
 | Is the card in, all the way, before power-on? | Power off, reseat the card, power on. |
 | Did Etcher finish and **verify**? | Flash again and wait for *Flash complete* and the verification. A card that fails to verify is bad, or the reader is. Try another card or reader. |
 | Did you flash the [`.img.xz`](https://github.com/gehee/fpvOS/releases/latest) itself? | Etcher reads it as is. Don't flash `SHA256SUMS` or the `-licenses` and `-sources` files. |
+| The stock screen, with a card that was written and verified? | Try another card, ideally another model: some never start, the SanDisk Ultra 128 GB among them. See [which card](INSTALL.md#which-card). |
 | Black screen only | The first boot takes a little longer: it sets up the card as it goes. Give it a moment. |
 | Still black, on a receiver plugged into an HDMI screen or goggles | Hold **Back** (ESC) on its front for 8 seconds: it sends 720p at 60 Hz. Hold it for 8 seconds again for 1080p at 60 Hz. See [Screen Mode](GUIDE.md#goggle). |
 
@@ -96,7 +98,8 @@ won't link anyway, bind it again from the menu.
 | No **VIDEO** tab | It shows only while an air unit is linked. |
 | **Max Bitrate** is dimmed and reads *FPVOS AIR ONLY* | The cap is a command the fpvOS air image understands; a stock air unit ignores it. |
 | The clock is wrong | It shows UTC until you set your location: **SYSTEM › Where you fly** (Country and Timezone), or open the WiFi view and press **use this phone's** time zone. |
-| The WiFi network isn't there | **SYSTEM › WiFi AP** is off after every boot, and the setting isn't remembered. Switch it on, with the external antenna plugged in. |
+| The WiFi network isn't there | Set **SYSTEM › WiFi** to **ACCESS POINT**, with the external antenna plugged in. Left on, it is on again after a boot, some seconds after the picture. |
+| The goggle doesn't join a network | The **WiFi** row says why. *Network not found*: check the name, capitals too, that it is on 2.4 GHz (many hotspots start on 5 GHz; an iPhone's needs **Maximize Compatibility**), and the antenna. *Wrong password*: set it again in the Companion, **Configuration › Wi-Fi**. |
 | Can't open the page | Connect to `fpvOS-XXXX` (password `12345678` unless you changed it) and open `http://192.168.4.1`. |
 | A setting went somewhere strange | Delete `/etc/kestrel/kestrel-gnd.yaml` to get the defaults back (see [Settings files](GUIDE.md#settings-files)), or flash the card again. |
 | A new **Screen Mode** gives a blank screen | Wait 15 seconds: it goes back by itself unless you press **OK** to keep it. |

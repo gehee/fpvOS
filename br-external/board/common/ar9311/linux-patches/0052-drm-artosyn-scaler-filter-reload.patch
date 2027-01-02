@@ -1,0 +1,102 @@
+From: fpvOS contributors
+Subject: [PATCH] drm/artosyn: load the scaler filter with the scaler on
+
+720p video on a 1080p screen (P1 VRX, video mode switched to 720p60) showed
+every other column black, in bands 80 pixels wide: one filter phase each.
+
+The scaler takes its filter tables only while it is on, from the frame
+start after the write that turns it on. They were loaded at enable only,
+where it is off, and a new source size is no modeset, so nothing loaded
+them again. Load them at the two frame starts after the scaler is set up.
+
+Shown on a P1 Nano VRX: writing the same tables again with the scaler on
+cleaned the picture at once.
+---
+--- a/drivers/gpu/drm/artosyn/artosyn_vo.c
++++ b/drivers/gpu/drm/artosyn/artosyn_vo.c
+@@ -118,6 +118,8 @@
+ 	struct drm_plane_state		*geom_pending;
+ 	struct drm_pending_vblank_event	*geom_event;
+ 	bool				geom_held;
++	/* Frame starts that still load the filter tables. Under the event lock. */
++	unsigned int			filter_reload;
+ 	enum ar_display_profile		profile;
+ };
+ 
+@@ -160,6 +162,18 @@
+ 	0x00000000, 0x08270000, 0x08272fb2, 0x00000000, 0x00000000, 0x00000000,
+ };
+ 
++static void ar_vo_load_filters(struct ar_vo *vo)
++{
++	unsigned int i;
++
++	writel(0, vo->regs + VO_H_FILTER_INDEX);
++	for (i = 0; i < ARRAY_SIZE(ar_vo_filter_3_2); i++)
++		writel(ar_vo_filter_3_2[i], vo->regs + VO_H_FILTER_DATA);
++	writel(0, vo->regs + VO_V_FILTER_INDEX);
++	for (i = 0; i < ARRAY_SIZE(ar_vo_filter_3_2); i++)
++		writel(ar_vo_filter_3_2[i], vo->regs + VO_V_FILTER_DATA);
++}
++
+ static void ar_vo_set_ui(struct ar_vo *vo)
+ {
+ 	struct drm_plane_state *s = vo->ui.state;
+@@ -254,6 +268,10 @@
+ 		       vo->regs + VO_WIN_X);
+ 		writel(scaled ? (((state->src_h >> 16) - 1) << 16) / (state->crtc_h - 1) : 0,
+ 		       vo->regs + VO_WIN_Y);
++		/* The scaler takes its tables only while it is on, which it is from
++		 * the next frame start: load them at the two after this write.
++		 */
++		vo->filter_reload = scaled ? 2 : 0;
+ 	}
+ 
+ 	vo->cur_src = ar_vo_src(state);
+@@ -287,7 +305,6 @@
+ 	const struct drm_display_mode *mode = &crtc_state->adjusted_mode;
+ 	const struct ar_display_timing *timing = ar_display_timing(vo->profile, mode);
+ 	u32 g;
+-	unsigned int i;
+ 
+ 	/* MIPI_TX_PLL / 2 / 3 feeds the internal DC raster. */
+ 	writel((readl(vo->pixreg) & ~GENMASK(10, 0)) | BIT(12) | 0x702,
+@@ -339,15 +356,10 @@
+ 	writel(vo->cur_cfg, vo->regs + VO_MAIN_CTRL);
+ 	ar_vo_set_fb_addr(vo, plane_state);
+ 
+-	/* Filter RAM is not shadowed: initialize only with scanout stopped.
+-	 * Every output size: a scaled source can come at 1080p too.
++	/* For a picture scaled from the first frame. One scaled later, or whose
++	 * scaler did not take these, gets them from the frame-start interrupt.
+ 	 */
+-	writel(0, vo->regs + VO_H_FILTER_INDEX);
+-	for (i = 0; i < ARRAY_SIZE(ar_vo_filter_3_2); ++i)
+-		writel(ar_vo_filter_3_2[i], vo->regs + VO_H_FILTER_DATA);
+-	writel(0, vo->regs + VO_V_FILTER_INDEX);
+-	for (i = 0; i < ARRAY_SIZE(ar_vo_filter_3_2); ++i)
+-		writel(ar_vo_filter_3_2[i], vo->regs + VO_V_FILTER_DATA);
++	ar_vo_load_filters(vo);
+ 
+ 	vo->cur_cfg |= VO_MAIN_START;
+ 	writel(vo->cur_cfg, vo->regs + VO_MAIN_CTRL);
+@@ -378,6 +390,7 @@
+ 
+ 	spin_lock_irq(&vo->drm.event_lock);
+ 	put = ar_vo_geom_end(vo);
++	vo->filter_reload = 0;
+ 	spin_unlock_irq(&vo->drm.event_lock);
+ 	if (put)
+ 		drm_crtc_vblank_put(&pipe->crtc);
+@@ -592,6 +605,11 @@
+ 	 * flip is written, and nothing else is committed until it has.
+ 	 */
+ 	spin_lock(&vo->drm.event_lock);
++	/* Before a parked flip, whose scaler setup is live only a frame later. */
++	if (vo->filter_reload) {
++		ar_vo_load_filters(vo);
++		vo->filter_reload--;
++	}
+ 	if (vo->geom_pending) {
+ 		ar_vo_set_fb_addr(vo, vo->geom_pending);
+ 		vo->geom_pending = NULL;

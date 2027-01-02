@@ -82,7 +82,8 @@ the page offers when it's needed.
 - **Ascent Nexus X5 / X5S:** a flight controller and an air unit on one board. The
   computer sees the air unit with the USB board's switch on VTX; replug it after
   switching.
-- **Draco A2 Pro Air:** only with the A2 camera. The A1 camera is not supported yet.
+- **Draco A2 Pro Air:** with the A2 camera. The camera of the Draco A1 Lite works on it too, tried by
+  one tester. The Draco A1 Pro air unit itself is untested.
 
 **BETAFPV P1 AIO:** the P1 Air's board on NOR flash, with the P1 Air's camera,
 radio, video modes and features.
@@ -94,6 +95,12 @@ the supply voltage readout, and no bridge mode or beeper. The Companion installs
 on the other bank; its
 [board notes](../br-external/board/draco/README.md#first-installation-from-b07)
 describe the install by hand.
+
+**Ascent Goggles CX10 (experimental, build only).** A contributed board target
+that can't be installed yet: a build from this repository still shows wrong
+colours, and the way back to stock is not proven. Its
+[board notes](../br-external/board/ascent-f401/README.md) list what is known and
+what is left.
 
 ## Specs
 

@@ -1,0 +1,20 @@
+# What an update of the card carries from the running system into the new one
+# (fpvos-update-keep, at the end of "fpvos-update card install"). A path per
+# line, a file or a whole folder; "!path" is a file the new system's own copy
+# wins for. The running system's list and the new system's are both used.
+#
+# Recordings and AR mods are on the recordings partition, which no update
+# writes.
+
+# the receiver's settings, its AR areas and quads, the time zone
+/etc/kestrel
+!/etc/kestrel/background.png
+# the air units it is paired with
+/factory/user_cfg.json
+# what the receiver learned and where it is
+/var/lib/kestrel
+# Wi-Fi: the access point's name and key, a network joined
+/etc/fpvos
+# who it is to an SSH client, and who may sign in
+/etc/dropbear
+/root/.ssh

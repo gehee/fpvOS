@@ -1,0 +1,347 @@
+From: fpvOS contributors
+Subject: [PATCH] media: wave5: intra refresh of CTUs spread over the picture
+
+A private control, "Intra Refresh Scattered" (V4L2_CID_CODEC_BASE | 0x1f02):
+instead of a band of CTU rows or columns that sweeps the picture, each
+picture codes its share of 64x64 CTUs intra, spread over it by a fixed
+shuffle. The band is softer than the inter-coded picture around it, and is
+seen sweeping. INTRA_REFRESH_PERIOD is then the number of pictures that
+refresh the whole picture (at most 120).
+
+It goes through the firmware's per-picture custom map: bits 1:0 of a CTU's
+entry force its mode (2: intra), PARAM bit 9 turns the modes on. One map a
+picture of the cycle is made at sequence initialization, the refreshed CTUs
+6 QP finer than the rate control's QP and the others 1 coarser. Intra
+prediction is constrained, so a refreshed CTU never predicts from ones that
+are not yet. The firmware takes one map a picture, so the side QP (Focus
+Mode) goes into these; it changes while streaming as before. Half of it is
+taken off the centre and half put onto the sides: with sides that are only
+coarser the bitrate fell to 8-9 Mbit/s of 20, with the band's map too.
+
+At low bitrates the rate control is at QP 51 and the finer CTUs come on top:
+asked for 300 kbit/s, 440 came, 624 with a side QP of 6. So the refreshed CTUs
+are finer from 1 Mbit/s on (1080p60 in two strips), by all of the 6 QP from 4
+Mbit/s on, and the centre from 300-500 kbit/s on. Flight
+footage then gives 312 kbit/s for 300, with the side QP 284, and 509 and 1510
+for 500 and 1500. Under about 280 kbit/s every CTU is at QP 51: it goes no lower.
+
+Measured on a P1 Air (WAVE521C, revision 330638), 1080p60 in two strips, 20
+Mbit/s, still scene: picture sizes within 1.1 x their mean, 19.9 Mbit/s, 20.5
+with a side QP of 6; steps between 19 and 6 Mbit/s followed without a swing;
+no decode error. After a lost picture 99.9% of the pixels were within 8 of
+the undamaged decode in 12-20 pictures (columns: 28-49), but the last small
+differences outlast 129 pictures, which a band clears in 32-52: motion
+vectors reach into CTUs not yet refreshed.
+
+--- a/drivers/media/platform/chips-media/wave5/wave5-hw.c
++++ b/drivers/media/platform/chips-media/wave5/wave5-hw.c
+@@ -2487,9 +2487,19 @@
+ 	vpu_write_reg(inst->dev, W5_CMD_ENC_PIC_SRC_FORMAT, src_frame_format |
+ 		      (format_no << 3) | (justified << 5) | (PIC_SRC_ENDIANNESS_BIG_ENDIAN << 6));
+ 
+-	/* fpvOS: the side QP map (wave5_side_map_fill), where it is on and made
+-	 * for this picture: bit 0 the ROI map, bits 6:1 its average QP. */
+-	if (READ_ONCE(inst->side_qp) && inst->side_map.vaddr &&
++	/* fpvOS: the scattered refresh's map for this picture (it has the side QP
++	 * in it), or the side QP map (wave5_side_map_fill), where it is on and made
++	 * for this picture: bit 0 the ROI map, bits 6:1 its average QP, bit 9 the
++	 * forced modes. */
++	if (inst->refresh_cycle) {
++		const u32 pos = inst->refresh_pos;
++
++		inst->refresh_pos = (pos + 1) % inst->refresh_cycle;
++		vpu_write_reg(inst->dev, W5_CMD_ENC_PIC_CUSTOM_MAP_OPTION_ADDR,
++			      inst->refresh_maps.daddr + pos * inst->refresh_stride);
++		vpu_write_reg(inst->dev, W5_CMD_ENC_PIC_CUSTOM_MAP_OPTION_PARAM,
++			      1 | (WAVE5_SIDE_AVG_QP << 1) | BIT(9));
++	} else if (READ_ONCE(inst->side_qp) && inst->side_map.vaddr &&
+ 	    inst->side_map_w == p_open_param->pic_width &&
+ 	    inst->side_map_h == p_open_param->pic_height) {
+ 		vpu_write_reg(inst->dev, W5_CMD_ENC_PIC_CUSTOM_MAP_OPTION_ADDR,
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpu-enc.c
+@@ -1091,6 +1091,156 @@
+  */
+ #define V4L2_CID_WAVE5_SIDE_QP (V4L2_CID_CODEC_BASE | 0x1f01)
+ 
++/*
++ * fpvOS: intra refresh of CTUs spread over the picture instead of a band that
++ * sweeps it. A private control, read at sequence initialization; the period
++ * control is then the pictures that refresh the whole picture, at most
++ * WAVE5_REFRESH_MAX_CYCLE.
++ */
++#define V4L2_CID_WAVE5_INTRA_REFRESH_SCATTERED (V4L2_CID_CODEC_BASE | 0x1f02)
++
++/*
++ * The refreshed CTUs' QP and the other CTUs', against the rate control's. Intra
++ * at the picture's QP is softer than the inter-coded CTUs around it, which have
++ * built their detail up over many pictures. The rate control does not make up
++ * for the finer CTUs; the others 1 coarser do.
++ */
++#define WAVE5_REFRESH_QP	(-6)
++#define WAVE5_REFRESH_QP_REST	1
++
++/*
++ * Bits a CTU of a picture has: the refreshed CTUs are not finer up to the first
++ * number, all of it from the second on, a share between them; likewise the
++ * centre with a side QP. At low bitrates the rate control is at QP 51 for the
++ * others, and what finer CTUs cost comes on top of the bitrate asked for.
++ */
++#define WAVE5_REFRESH_BITS	30, 120
++#define WAVE5_CENTRE_BITS	8, 14
++
++/* The sub-CTU of picture width w at CTU column c, quarter k (0..3: top left, top
++ * right, bottom left, bottom right) is in the picture's outer quarters. */
++static bool wave5_is_side(u32 w, u32 c, u32 k)
++{
++	const u32 x = c * 64 + (k & 1) * 32 + 16;
++
++	return x < w / 4 || x >= w - w / 4;
++}
++
++/* How much of a finer QP the bitrate allows: 0 (none) to 6 (all of it). */
++static u32 wave5_finer_share(struct vpu_instance *inst, u32 low, u32 high)
++{
++	const u32 ctus = (ALIGN(inst->dst_fmt.width, 64) / 64) *
++			 (ALIGN(inst->dst_fmt.height, 64) / 64);
++	const u32 bits = inst->bit_rate / max(ctus * inst->frame_rate, 1U);
++
++	return (clamp(bits, low, high) - low) * 6 / (high - low);
++}
++
++/*
++ * The QPs of the scattered refresh's maps, the side QP in them; the forced modes
++ * (bits 1:0) stay. Also while streaming: an entry is written whole, so a picture
++ * under way has the QPs from before or these, and its refresh as it was.
++ */
++static void wave5_refresh_maps_qp(struct vpu_instance *inst, u32 side_qp)
++{
++	const u32 w = inst->dst_fmt.width;
++	const u32 cols = ALIGN(w, 64) / 64, rows = ALIGN(inst->dst_fmt.height, 64) / 64;
++	const u32 share = wave5_finer_share(inst, WAVE5_REFRESH_BITS);
++	const u32 centre = wave5_finer_share(inst, WAVE5_CENTRE_BITS);
++	const int refresh_qp = WAVE5_REFRESH_QP * (int)share / 6;
++	const int rest_qp = share > 3 ? WAVE5_REFRESH_QP_REST : 0;
++	const u32 centre_qp = side_qp / 2 * centre / 6;
++	u32 pic, i, k;
++
++	inst->refresh_share = share;
++	inst->centre_share = centre;
++	for (pic = 0; pic < inst->refresh_cycle; pic++) {
++		u64 *e = inst->refresh_maps.vaddr + pic * inst->refresh_stride;
++
++		for (i = 0; i < cols * rows; i++) {
++			u64 v = e[i] & 3;
++
++			for (k = 0; k < 4; k++) {
++				int qp = WAVE5_SIDE_AVG_QP + (v & 3 ? refresh_qp : rest_qp);
++
++				/* Half of it off the centre, half onto the
++				 * sides: the rate control does not make up for
++				 * sides that are only coarser.
++				 */
++				if (wave5_is_side(w, i % cols, k))
++					qp += side_qp - side_qp / 2;
++				else
++					qp -= centre_qp;
++				v |= (u64)clamp(qp, 0, 51) << (8 + 6 * k);
++			}
++			WRITE_ONCE(e[i], v);
++		}
++	}
++}
++
++/*
++ * The scattered refresh's maps: every CTU forced intra in one picture of `cycle`,
++ * which one by a fixed shuffle, each picture the same number of them give or
++ * take one.
++ */
++static int wave5_refresh_maps_make(struct vpu_instance *inst, u32 cycle)
++{
++	const u32 cols = ALIGN(inst->dst_fmt.width, 64) / 64;
++	const u32 rows = ALIGN(inst->dst_fmt.height, 64) / 64;
++	const u32 n = cols * rows;
++	u32 seed = 12345 + inst->dst_fmt.width * 7 + inst->dst_fmt.height;
++	u32 *order, i;
++
++	if (cycle > WAVE5_REFRESH_MAX_CYCLE)
++		return -EINVAL;
++	order = kmalloc_array(n, sizeof(*order), GFP_KERNEL);
++	if (!order)
++		return -ENOMEM;
++	inst->refresh_stride = PAGE_ALIGN(n * sizeof(u64));
++	inst->refresh_maps.size = (size_t)inst->refresh_stride * cycle;
++	if (wave5_vdi_allocate_dma_memory(inst->dev, &inst->refresh_maps)) {
++		memset(&inst->refresh_maps, 0, sizeof(inst->refresh_maps));
++		kfree(order);
++		return -ENOMEM;
++	}
++	memset(inst->refresh_maps.vaddr, 0, inst->refresh_maps.size);
++	for (i = 0; i < n; i++)
++		order[i] = i;
++	for (i = n - 1; i > 0; i--) {
++		seed = seed * 1103515245 + 12345;
++		swap(order[i], order[(seed >> 8) % (i + 1)]);
++	}
++	for (i = 0; i < n; i++) {
++		u64 *e = inst->refresh_maps.vaddr + (i % cycle) * inst->refresh_stride;
++
++		e[order[i]] = 2; /* intra */
++	}
++	kfree(order);
++	inst->refresh_pos = 0;
++	inst->refresh_cycle = cycle;
++	return 0;
++}
++
++/* Made anew with every sequence, or dropped (cycle 0). Under the controls' lock:
++ * the side QP control writes into the maps. */
++static int wave5_refresh_setup(struct vpu_instance *inst, u32 cycle)
++{
++	int ret = 0;
++
++	mutex_lock(inst->v4l2_ctrl_hdl.lock);
++	inst->refresh_cycle = 0;
++	if (inst->refresh_maps.size)
++		wave5_vdi_free_dma_memory(inst->dev, &inst->refresh_maps);
++	memset(&inst->refresh_maps, 0, sizeof(inst->refresh_maps));
++	if (cycle) {
++		ret = wave5_refresh_maps_make(inst, cycle);
++		if (!ret)
++			wave5_refresh_maps_qp(inst, inst->side_qp);
++	}
++	mutex_unlock(inst->v4l2_ctrl_hdl.lock);
++	return ret;
++}
++
+ /* The custom map for the picture inst encodes, as wave5_vpu_encode() hands it to the
+  * firmware. Process context (the control): it may allocate. */
+ static int wave5_side_map_fill(struct vpu_instance *inst, u32 side_qp)
+@@ -1121,10 +1271,9 @@
+ 			 * right; QP at bits 8 + 6k; force mode, coefficient drop
+ 			 * and the lambdas left 0 (the encoder's own). */
+ 			for (k = 0; k < 4; k++) {
+-				const u32 x = c * 64 + (k & 1) * 32 + 16;
+-				const bool side = x < w / 4 || x >= w - w / 4;
+-				const u32 qp = side ? min_t(u32, 51, WAVE5_SIDE_AVG_QP + side_qp) :
+-						      WAVE5_SIDE_AVG_QP;
++				const u32 qp = wave5_is_side(w, c, k) ?
++					       min_t(u32, 51, WAVE5_SIDE_AVG_QP + side_qp) :
++					       WAVE5_SIDE_AVG_QP;
+ 
+ 				v |= (u64)qp << (8 + 6 * k);
+ 			}
+@@ -1157,13 +1306,22 @@
+ 			return -EBUSY;
+ 		inst->ir_columns = ctrl->val;
+ 		break;
++	case V4L2_CID_WAVE5_INTRA_REFRESH_SCATTERED:
++		if (inst->state != VPU_INST_STATE_NONE)
++			return -EBUSY;
++		inst->ir_scattered = ctrl->val;
++		break;
+ 	case V4L2_CID_WAVE5_SIDE_QP:
+ 		if (inst->std != W_HEVC_ENC && ctrl->val)
+ 			return -EINVAL;
+ 		/* Off while the map is made, then on: the encode reads
+ 		 * side_qp before the map. */
+ 		WRITE_ONCE(inst->side_qp, 0);
+-		if (ctrl->val) {
++		if (inst->refresh_cycle) {
++			/* In the refresh's maps, which every picture has. */
++			wave5_refresh_maps_qp(inst, ctrl->val);
++			WRITE_ONCE(inst->side_qp, ctrl->val);
++		} else if (ctrl->val) {
+ 			int ret = wave5_side_map_fill(inst, ctrl->val);
+ 
+ 			if (ret)
+@@ -1202,6 +1360,10 @@
+ 	case V4L2_CID_MPEG_VIDEO_BITRATE:
+ 		update_rate = inst->bit_rate != ctrl->val;
+ 		inst->bit_rate = ctrl->val;
++		if (inst->refresh_cycle &&
++		    (inst->refresh_share != wave5_finer_share(inst, WAVE5_REFRESH_BITS) ||
++		     inst->centre_share != wave5_finer_share(inst, WAVE5_CENTRE_BITS)))
++			wave5_refresh_maps_qp(inst, inst->side_qp);
+ 		break;
+ 	case V4L2_CID_MPEG_VIDEO_GOP_SIZE:
+ 		inst->enc_param.avc_idr_period = ctrl->val;
+@@ -1580,6 +1742,7 @@
+ 	u32 num_ctu_row = ALIGN(inst->dst_fmt.height, 64) / 64;
+ 	u32 num_ctu_col = ALIGN(inst->dst_fmt.width, 64) / 64;
+ 	u32 num_mb_row = ALIGN(inst->dst_fmt.height, 16) / 16;
++	u32 refresh_cycle = 0;
+ 
+ 	info = v4l2_format_info(inst->src_fmt.pixelformat);
+ 	if (!info)
+@@ -1708,6 +1871,16 @@
+ 		else
+ 			open_param->wave_param.intra_mb_refresh_arg = num_mb_row;
+ 	}
++	if (input.intra_refresh_mode == REFRESH_MODE_CTU_ROWS && inst->ir_scattered) {
++		/* By the custom maps, the firmware's own refresh off. A refreshed
++		 * CTU must not predict from ones that are not yet.
++		 */
++		if (inst->std != W_HEVC_ENC)
++			return -EINVAL;
++		refresh_cycle = input.intra_refresh_arg;
++		input.intra_refresh_mode = 0;
++		open_param->wave_param.const_intra_pred_flag = 1;
++	}
+ 	if (input.intra_refresh_mode == REFRESH_MODE_CTU_ROWS && inst->ir_columns)
+ 		input.intra_refresh_mode = REFRESH_MODE_CTU_COLUMNS;
+ 	open_param->wave_param.intra_refresh_mode = input.intra_refresh_mode;
+@@ -1739,7 +1912,7 @@
+ 	}
+ 	open_param->wave_param.forced_idr_header_enable = input.forced_idr_header_enable;
+ 
+-	return 0;
++	return wave5_refresh_setup(inst, refresh_cycle);
+ }
+ 
+ static int initialize_sequence(struct vpu_instance *inst)
+@@ -2253,6 +2426,17 @@
+ 
+ 		v4l2_ctrl_new_custom(v4l2_ctrl_hdl, &side_qp, NULL);
+ 	}
++	{
++		static const struct v4l2_ctrl_config ir_scattered = {
++			.ops = &wave5_vpu_enc_ctrl_ops,
++			.id = V4L2_CID_WAVE5_INTRA_REFRESH_SCATTERED,
++			.name = "Intra Refresh Scattered",
++			.type = V4L2_CTRL_TYPE_BOOLEAN,
++			.min = 0, .max = 1, .step = 1, .def = 0,
++		};
++
++		v4l2_ctrl_new_custom(v4l2_ctrl_hdl, &ir_scattered, NULL);
++	}
+ 	v4l2_ctrl_new_std_menu(v4l2_ctrl_hdl, &wave5_vpu_enc_ctrl_ops,
+ 			       V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
+ 			       V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10, 0,
+--- a/drivers/media/platform/chips-media/wave5/wave5-vpuapi.h
++++ b/drivers/media/platform/chips-media/wave5/wave5-vpuapi.h
+@@ -851,6 +851,13 @@
+ #define WAVE5_RC_ROI_ENABLE BIT(13)
+ 	struct vpu_buf side_map; /* its custom map: 8 bytes a 64x64 CTU */
+ 	u32 side_map_w, side_map_h; /* the picture the map was made for */
++	bool ir_scattered; /* intra refresh of CTUs spread over the picture */
++	struct vpu_buf refresh_maps; /* its custom maps, one a picture of the cycle */
++	u32 refresh_cycle; /* pictures that refresh the whole picture, 0: not by map */
++	u32 refresh_share, centre_share; /* of their finer QPs, in sixths: less at low bitrates */
++	u32 refresh_pos; /* the next picture's map */
++	u32 refresh_stride; /* bytes from one map to the next */
++#define WAVE5_REFRESH_MAX_CYCLE 120
+ 	bool enc_idr_restore; /* the forced intra_period 1 is live and must be put back */
+ 	u32 enc_idr_saved_period; /* intra_period as configured, saved across a forced keyframe */
+ 	struct vpu_buf bitstream_vbuf;
+--- a/drivers/media/platform/chips-media/wave5/wave5-helper.c
++++ b/drivers/media/platform/chips-media/wave5/wave5-helper.c
+@@ -66,6 +66,8 @@
+ 		wave5_vdi_free_dma_memory(inst->dev, &inst->bitstream_vbuf);
+ 		if (inst->side_map.size)
+ 			wave5_vdi_free_dma_memory(inst->dev, &inst->side_map);
++		if (inst->refresh_maps.size)
++			wave5_vdi_free_dma_memory(inst->dev, &inst->refresh_maps);
+ 	}
+ 	v4l2_ctrl_handler_free(&inst->v4l2_ctrl_hdl);
+ 	if (inst->v4l2_fh.vdev) {

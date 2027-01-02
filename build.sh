@@ -9,6 +9,7 @@
 #   ./build.sh air [config|kernel]   # the Ascent Lite and Lite+ air units, into ./output/ascent-lite
 #   ./build.sh gt-pro [config|all]  # Ascent GT Pro 4W air unit (bring-up), into ./output/ascent-gt-pro
 #   ./build.sh ascent-vrx [config|kernel|all] # Ascent VRX, into ./output/ascent-vrx
+#   ./build.sh ascent-f401 [config|kernel|all] # Ascent Goggles CX10, into ./output/ascent-f401
 #   ./build.sh p1-goggle [config|kernel|all] # P1 goggles RAM bring-up
 #   ./build.sh p1-gnd [config|kernel|all|recovery]  # BETAFPV P1 goggles, goggles Pro + VRX, one image (.fwu each, experimental); recovery = slim HID-upload kernel
 #   ./build.sh draco [config|kernel|all|recovery] # HGLRC Draco experimental NAND image; recovery = slim HID-upload kernel
@@ -17,6 +18,7 @@
 #
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh draco-air-source [config|all|recovery] # HGLRC Draco A2 Pro Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
+#   ./build.sh draco-lite-air-source [config|all|recovery] # HGLRC Draco Lite Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
 #
 # Prerequisites:
@@ -73,12 +75,14 @@ ASCENT_VRX_PRO_OUT="$ROOT/output/ascent-vrx-pro"
 AIR_OUT="$ROOT/output/ascent-lite"
 GT_PRO_OUT="$ROOT/output/ascent-gt-pro"
 ASCENT_VRX_OUT="$ROOT/output/ascent-vrx"
+ASCENT_F401_OUT="$ROOT/output/ascent-f401"
 P1_GOGGLE_OUT="$ROOT/output/p1-goggle"
 P1_GND_OUT="$ROOT/output/p1-gnd"
 STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
 DRACO_AIR_SOURCE_OUT="$ROOT/output/draco-air-source"
+DRACO_LITE_AIR_SOURCE_OUT="$ROOT/output/draco-lite-air-source"
 P1_AIO_OUT="$ROOT/output/p1-aio"
 
 # The VRX Pro is the default board; ascent-vrx-pro names it like the others.
@@ -151,6 +155,18 @@ case "${1:-all}" in
       recovery) "$EXT/board/draco-air/recovery-kernel.sh" "$DRACO_AIR_SOURCE_OUT" ;;
       *) echo "usage: $0 draco-air-source [config|all|recovery]" >&2; exit 1 ;;
     esac ;;
+  draco-lite-air-source)
+    # The draco_lite_air profile lives beside the board until it is upstreamed.
+    export OPEN8030_PRIVATE_DIR="$EXT/board/draco-lite-air/open8030-profile"
+    case "${2:-all}" in
+      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_LITE_AIR_SOURCE_OUT" dracoliteair_source_defconfig ;;
+      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_LITE_AIR_SOURCE_OUT" dracoliteair_source_defconfig
+              make -C "$DRACO_LITE_AIR_SOURCE_OUT" ;;
+      # The slim upload recovery kernel the HID loader boots
+      # (images/kernel-recovery.img), from a copy of the source build's kernel.
+      recovery) "$EXT/board/draco-lite-air/recovery-kernel.sh" "$DRACO_LITE_AIR_SOURCE_OUT" ;;
+      *) echo "usage: $0 draco-lite-air-source [config|all|recovery]" >&2; exit 1 ;;
+    esac ;;
   p1-aio)
     case "${2:-all}" in
       config) board_defconfig "$P1_AIO_OUT" p1aio_defconfig ;;
@@ -196,6 +212,18 @@ case "${1:-all}" in
               make -C "$ASCENT_VRX_OUT" ;;
       *) echo "usage: $0 ascent-vrx [config|kernel|all]" >&2; exit 1 ;;
     esac ;;
+  ascent-f401)
+    # Experimental, build only (board/ascent-f401/README.md): its updater does
+    # not write flash yet. Same native runtime as the Ascent VRX.
+    case "${2:-all}" in
+      config) board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig ;;
+      kernel) board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig
+              make -C "$ASCENT_F401_OUT" linux-reconfigure ;;
+      all)    need_native_runtime ascent
+              board_defconfig "$ASCENT_F401_OUT" ascentf401_defconfig
+              make -C "$ASCENT_F401_OUT" ;;
+      *) echo "usage: $0 ascent-f401 [config|kernel|all]" >&2; exit 1 ;;
+    esac ;;
   air)
     case "${2:-all}" in
       config) board_defconfig "$AIR_OUT" ascentlite_defconfig ;;
@@ -232,5 +260,5 @@ case "${1:-all}" in
     make -C "$BR" BR2_EXTERNAL="$EXT" O="$ASCENT_VRX_PRO_OUT"
     make -C "$ASCENT_VRX_PRO_OUT" fpvos-bootchain-rebuild
     "$ROOT/boot/mk-sd-image.sh" ;;
-  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
+  *) echo "usage: $0 {[ascent-vrx-pro] {all|config|kestrel|image}|air [config|kernel|all]|gt-pro [config|all]|ascent-vrx [config|kernel|all]|ascent-f401 [config|kernel|all]|p1-goggle [config|kernel|all]|p1-gnd [config|kernel|all|recovery]|p1-air [config|all]|p1-air-source [config|all|recovery]|p1-aio [config|kernel|all]}" >&2; exit 1 ;;
 esac

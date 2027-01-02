@@ -9,5 +9,6 @@ config BR2_PACKAGE_KESTREL
 	select BR2_PACKAGE_FREETYPE
 	select BR2_PACKAGE_PIXMAN
 	select BR2_PACKAGE_LIBPNG
+	select BR2_PACKAGE_OPUS
 	help
 	  kestrel-gnd: the fpvOS ground/goggle FPV application.

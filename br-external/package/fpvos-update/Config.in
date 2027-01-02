@@ -17,6 +17,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX
 	  Fixed NAND layout, readback and rollback, clean-mode selection and
 	  original vendor kernel/DTB restoration for Gnd485.
 
+config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401
+	bool "Caddx Ascent Goggles CX10 NAND (Gnd401, AR9311)"
+	depends on BR2_FPVOS_BOARD_ASCENT_F401
+	help
+	  Fixed NAND layout, readback and rollback and clean-mode
+	  selection for Gnd401. It writes nothing yet: installing is off
+	  in the backend until the way back to stock is proven on the
+	  goggles. See board/ascent-f401/README.md.
+
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_LITE
 	bool "Caddx Ascent Lite / Lite+ (in place of the stock updater)"
 	depends on BR2_arm
@@ -35,12 +44,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO
 	  keeps; it never installs: fpvOS is installed from stock.
 
 config BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO
-	bool "Caddx VRX Pro (serial port only)"
+	bool "Caddx VRX Pro (fpvOS on its SD card)"
 	depends on BR2_aarch64
 	help
-	  The serial port and its USB modes (with fpvos-usb, bridge mode),
-	  no update over USB: the goggle is updated by reflashing its SD
-	  card.
+	  The serial port, its USB modes (with fpvos-usb, bridge mode) and
+	  the update of the SD card fpvOS runs from: the card holds two
+	  copies of the system, an update writes and reads back the one
+	  not in use, copies the settings into it and then moves the
+	  partition table's "rootfs" and "boot" entries onto it. Stock, on
+	  the goggle's own flash, is never written.
 
 config BR2_PACKAGE_FPVOS_UPDATE_P1_AIR
 	bool "BETAFPV P1 Air NAND"
@@ -54,6 +66,15 @@ config BR2_PACKAGE_FPVOS_UPDATE_P1_AIR
 config BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR
 	bool "HGLRC Draco A2 Pro Air NAND"
 	depends on BR2_FPVOS_BOARD_DRACO_AIR
+	help
+	  Direct boot with an embedded fpvOS recovery system. Write and
+	  verify the target bank (the one holding fpvOS, else the one not
+	  booted) before selecting it; preserve the stock bank, factory
+	  calibration and user settings. Stock clean mode is only an installer.
+
+config BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR
+	bool "HGLRC Draco Lite Air NAND"
+	depends on BR2_FPVOS_BOARD_DRACO_LITE_AIR
 	help
 	  Direct boot with an embedded fpvOS recovery system. Write and
 	  verify the target bank (the one holding fpvOS, else the one not

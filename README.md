@@ -38,18 +38,24 @@ on both ends, [Open8030](https://github.com/gehee/Open8030) by
 </div>
 
 Race gates, tunnels, a floating island and a building made of light, drawn live
-in your goggles while you fly a real quad. New in 2026.12.beta2:
+in your goggles while you fly a real quad:
 
-- **Race:** place your own **AR Gates** from the air and chase your best lap's
-  **Ghost Quad**, or bank to the angle each gate shows in **Air Race**.
-- **Explore:** thread the **Floating Island**'s tunnels, fly through the
-  **Bando**, or loop and dive in the **Freestyle Playground**.
-- **Play:** **Snake**, **Sky Runner**, **Pop-up Gates** and **Coin Run**.
+- **Race:** place your own **AR Gates** from the air, or fly a course the goggles
+  make, easy to hard, and chase your best lap's **Ghost Quad**. Or bank to the
+  angle each gate shows in **Air Race**.
+- **Explore:** in **Worlds**, thread a floating island's tunnels or follow a
+  canyon's river; fly through the **Bando**, or loop and dive in the
+  **Freestyle Playground**.
+- **Play:** **Lockdown**, **Snake**, **Pop-up Gates** and **Coin Run**. Lockdown
+  and Pop-up Gates also work indoors, without a GPS.
+- **Add more:** each game is a mod. Put on others with the
+  [Companion](https://gehee.github.io/fpvOS_companion/), and take them off again.
 - **Signal Map** shows where your video link is strong or weak.
 
-**You need** an Ascent VRX Pro, an fpvOS air unit on the same beta, and
-a quad running Betaflight with a barometer and a GPS (M10 recommended, M8
-compatible). With the quad disarmed, press **Up** on the live picture to turn AR
+**You need** an Ascent VRX Pro, an fpvOS air unit on the same release, and
+a quad running Betaflight, for most games with a barometer and a GPS (M10
+recommended, M8 compatible). **[How to set it up and fly it](docs/AR.md)**, step
+by step. In short: with the quad disarmed, press **Up** on the live picture to turn AR
 on, and **Up** again to choose a game.
 
 The games can't see trees, wires or people: fly somewhere open, and follow your
@@ -140,7 +146,7 @@ the device and picks its firmware.
 
 1. **Write** `fpvos-ascent-vrxpro-<version>.img.xz`, linked under the device list
    on the [Companion's Flasher page](https://gehee.github.io/fpvOS_companion/#flasher),
-   to a microSD card (2 GB or more) with
+   to a microSD card (2 GB or more; [some cards don't start](docs/INSTALL.md#which-card)) with
    [balenaEtcher](https://etcher.balena.io/), as it is: no unpacking.
 2. **Put the card in the VRX Pro and power it on.** The fpvOS idle screen means
    you're on fpvOS.
@@ -177,12 +183,13 @@ units flies with any of these receivers and goggles, whatever the brand.
 | | **Ascent Nexus X5 / X5S** (experimental) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p60/100, 864p120/144, 1080p60/100 |
 | | **Ascent VRX Pro** | receiver | microSD card | HDMI, up to 1080p120 |
 | | **Ascent VRX** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 or 720p120 |
+| | **Ascent Goggles CX10** (experimental) | goggles | not installable yet: [build only](br-external/board/ascent-f401/README.md) | 1080p screen; colours still wrong |
 | BETAFPV | **P1 Air** | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60/90/100, 1080p50/60 |
 | | **P1 AIO** | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | 720p50/60/90/100, 1080p50/60 |
 | | **P1 HD VRX** (Standard and Nano) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 | | **VR04 HD** and **VR04 HD Pro** | goggles | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | screen, up to 1080p60 or 720p60 |
 | Skyzone | **SteadyDigital** | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
-| HGLRC | **Draco A2 Pro Air** (experimental, A2 camera only) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
+| HGLRC | **Draco A2 Pro Air** (experimental, A2 or A1 Lite camera) | air unit | [Companion](https://gehee.github.io/fpvOS_companion/#flasher), with an image you build | 720p60 |
 | | **Draco VRX** (experimental) | receiver | [Companion](https://gehee.github.io/fpvOS_companion/#flasher) | HDMI, up to 1080p60 |
 
 The Ascent VRX, the P1 units, the SteadyDigital and the Dracos are built on Artosyn's
@@ -213,7 +220,7 @@ fpvOS is **beta** software, and it runs the video link you fly by.
   Bench-test it, then fly line-of-sight or over open ground until you trust it.
 - **RF compliance is your responsibility.** Check your country's rules for 5 GHz
   video transmitters.
-- **The VRX Pro's WiFi access point is 2.4 GHz,** off at every boot. Switched on, it sits
+- **The VRX Pro's WiFi is 2.4 GHz,** off until you switch it on, and then on at every boot. It sits
   next to a 2.4 GHz RC link: plug in an external antenna and range-test first.
 - **No warranty.** Provided as is, at your own risk: sections 15 and 16 of the
   [GPLv3](LICENSE).

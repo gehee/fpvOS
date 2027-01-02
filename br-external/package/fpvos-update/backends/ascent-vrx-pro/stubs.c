@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Boards updated another way (an SD card, the vendor's PC tool): the serial
- * port and the USB modes, no NAND and no stock-runtime bootstrap. */
+/* The VRX Pro's fpvOS is on its SD card (card.c): no NAND, no stock-runtime
+ * bootstrap, and no image checked by the generic verifier. */
 #include <stdio.h>
 #include "board.h"
 #include "bootstrap.h"

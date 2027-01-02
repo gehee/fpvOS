@@ -181,8 +181,8 @@ The images then carry:
   and runs it by default; kestrel-gnd's RADIO > VRX Radio Firmware switches
   between it and stock's at the next radio start (the goggle's radio only, not
   the air unit's).
-- the air unit gets `/usrdata/fpv/air/open8030/open8030.img`. A Lite or Lite+
-  uses it when `/usrdata/fpv/air/open8030/always` exists, which the air image
+- the air unit gets `/usrdata/fpv/air/open8030/open8030.img`. A Lite, Lite+ or
+  Nexus X5 uses it when `/usrdata/fpv/air/open8030/always` exists, which the air image
   ships (`BR2_PACKAGE_OPEN8030_AIR_DEFAULT=y` in `ascentlite_defconfig`); remove
   the file over ssh to go back to stock's. Both ends must run the same firmware
   family: an Open8030 air unit needs an Open8030 goggle.
@@ -311,7 +311,23 @@ board script tells them apart by a voltage on the board (board type 482 is the
 Lite, 472 the Lite+), and `air/start.sh` follows it: the Lite+ gets its own radio
 chip firmware and config, as on stock, and kestrel-air is told the board type
 (`KA_BOARD_TYPE`) for what its air app does differently (power offsets, the
-high-power front end). Any other board type keeps the stock air app. [`boot/mkascentimg.py`](../boot/mkascentimg.py) packs it, and refuses an
+high-power front end). Any other board type keeps the stock air app.
+
+**Nexus X5:** board type 4722, new in stock 18.21.17 (its product name
+`Ascent_Nexus_X5`, 1.8-2.0 V on that board pin), runs on the same image. The
+18.21.10 base does not know it, so the build adds what 18.21.17 has for it:
+the board script's voltage range, and its radio config,
+`bb_config_sky_cx4722.json` (the Lite+'s chip firmware with both RF paths in
+STBC and its own power table), which
+[`nexus-x5-radio.py`](../br-external/board/ascent-lite/nexus-x5-radio.py)
+makes from the Lite+'s config and checks against 18.21.17's SHA-256. kestrel-air
+treats it as stock does (its project number 10): the Lite+'s four power
+offsets and its front end set low, never switched to high power. Run on a Nexus
+X5S (OS02K10 camera, 128 MiB SPI NAND) that came with 18.21.17, from an image built
+on that version with `FPVOS_AIR_STOCK`: U-Boot, kernel and rootfs then stay the
+unit's own. The radio runs Open8030, as on the Lites; stock's firmware, the
+fallback, is then 18.21.17's (18.21.10's has not been run on a Nexus). The computer sees the
+video side with the USB board's switch on VTX. [`boot/mkascentimg.py`](../boot/mkascentimg.py) packs it, and refuses an
 app volume that would lose the PC tool's updater.
 
 **SSH**: `air/start.sh` starts a statically linked dropbear on port 22, with

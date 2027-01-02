@@ -6,7 +6,9 @@
 # range whenever the AP is on. Bound to usb0's address instead. That alone
 # would not keep WiFi out (Linux takes a packet for usb0's address arriving on
 # wlan0 too), so fpvos-wifi also drops, before the AP starts, everything from
-# wlan0 for the USB link's addresses and for port 22.
+# wlan0 for the USB link's addresses and for port 22. SSH over a network the
+# goggle joined, if the pilot turned it on, is another dropbear that takes one
+# key and no password (fpvos-wifi, ssh_wifi).
 #
 # S30usbgadget brings usb0 up with 192.168.3.1 before this starts. If the
 # gadget failed, dropbear fails to bind and there is no SSH - closed, not open.

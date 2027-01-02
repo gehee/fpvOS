@@ -311,8 +311,8 @@
 /* Stock A/B layout: kernel0/dtb0/userapp0 and kernel1/dtb1/userapp1. Neither
  * bank is fpvOS's or stock's for good: the updater writes the bank holding
  * fpvOS, else the one not booted, so both are writable here and its checks,
- * not the DT, keep the stock bank unwritten. It flips the GPT at the start of
- * boot-state (gpt0) and keeps settings/pairing in usr_data, so those are
+ * not the DT, keep the stock bank unwritten. It writes the GPT in
+ * boot-state (gpt0 and gpt1) and keeps settings/pairing in usr_data, so those are
  * writable too; factory stays read-only.
  */
 &qspi_clock {

@@ -20,6 +20,7 @@ SERIALNUMBER=123456789012
 case $(cat /usrdata/fpv/fpv_board_type /tmp/fpv_board_type 2>/dev/null | head -n 1) in
 472) PRODUCT="Ascent Lite+ Air Unit - fpvOS" ;;
 482) PRODUCT="Ascent Lite Air Unit - fpvOS" ;;
+4722) PRODUCT="Ascent Nexus X5 - fpvOS" ;;
 *) PRODUCT="Ascent Air Unit - fpvOS" ;;
 esac
 PRODUCT="$PRODUCT [network]"

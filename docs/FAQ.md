@@ -30,6 +30,11 @@ goggles or a screen with an HDMI input. If you have other AR8030-class hardware,
 It draws the Betaflight OSD, and with the fpvOS air image it reads battery,
 altitude, GPS and flight modes from the flight controller over MSP.
 
+**What do I need for the AR games?**
+A Caddx Ascent VRX Pro, any fpvOS air unit on the same release, and a quad on
+Betaflight with a barometer and a GPS. Three of the games work without a GPS.
+The [AR guide](AR.md) goes through all of it.
+
 **Can I trust it to fly?**
 It is beta. People fly it, and it is built to be fallen back from: keep a stock
 card handy, bench-test first and fly line-of-sight until you trust it on your
@@ -56,7 +61,7 @@ first, then [Discord](https://discord.gg/CXhNKYFF2v).
 |---|---|---|
 | Video, binding, channels, power, link stats | ✅ | ✅ |
 | Camera settings (EV, white balance, 3D DNR, rotation, video modes) | ✅ | ✅ |
-| Canopy HUD, Betaflight OSD, themes, DVR, gallery, WiFi AP | ✅ | ✅ |
+| Canopy HUD, Betaflight OSD, themes, DVR, gallery, WiFi | ✅ | ✅ |
 | Pictures decoded as their slices arrive | ✅ | ✅ |
 | Latency on the HUD | estimated for the air side | measured end to end, capture to screen, by the radio's clock |
 | Stats screen | goggle-side stages | every stage, the air unit's encoder and radio included |
