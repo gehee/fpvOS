@@ -25,13 +25,17 @@ static int stock;
 /* The stock firmware the stock bootstrap runs on: sdk_version.json's product
  * and the versions it was tested on (a backend's config.h may name others). */
 #ifndef DRACO_LITE_AIR_STOCK_PRODUCT
-/* Both stock Draco Lite Air releases surveyed (2.0.0 B02 LITE+ on the bench
- * unit, 2.0.0 B01 TURBO): the same boot arguments and NAND map, verified from
- * the live unit and its full-flash backup. Quoted as sdk_version.json has
- * them - B02 says HGLRC_AirTurbo_..., B01 HGLRC_TURBO_... - so a longer
- * version never matches. */
+/* Every stock Draco Lite Air release surveyed (2.0.0 B02 LITE+ and 2.0.0 B01
+ * TURBO on the bench unit, and 2.1.0 B01 LITE+ on hardware V1.1): the same
+ * boot arguments and NAND map, verified from the live unit and its
+ * full-flash backup. Quoted as sdk_version.json has them - B02 and V2.1.0 say
+ * HGLRC_AirTurbo_..., B01 says HGLRC_TURBO_... - so a longer version never
+ * matches. The product differs between them: P1_SKY for the 2.0.0 builds,
+ * A1_SKY for V2.1.0's; the Draco A2 Pro Air's product is A1_SKY too, but its
+ * versions never match here. */
 #define DRACO_LITE_AIR_STOCK_PRODUCT "\"P1_SKY\""
-#define DRACO_LITE_AIR_STOCK_VERSIONS { "\"HGLRC_AirTurbo_V2.0.0B02\"", "\"HGLRC_TURBO_V2.0.0B01\"" }
+#define DRACO_LITE_AIR_STOCK_PRODUCT_ALT "\"A1_SKY\""
+#define DRACO_LITE_AIR_STOCK_VERSIONS { "\"HGLRC_AirTurbo_V2.0.0B02\"", "\"HGLRC_AirTurbo_V2.1.0B01\"", "\"HGLRC_TURBO_V2.0.0B01\"" }
 #endif
 static const char stock_map[] = "mtdparts=spi32766.1:256k@0(spl0),256k(spl1),256k(spl2),256k(spl3),256k(gpt0),256k(gpt1),512K(vendor),6M(factory),384K(env0),384K(env1),768K(uboot0),768K(uboot1),6M(kernel0),6M(kernel1),384K(dtb0),384K(dtb1),45M(userapp0),45M(userapp1),6M(usr_data),6M(usr_log)";
 
@@ -154,7 +158,11 @@ int draco_lite_air_stock(void)
         !token(cmdline,"root=/dev/ubiblock0_0")) return -1;
     if (draco_lite_air_read("/usr/usrdata/sdk_version.json",version,sizeof(version)) &&
         draco_lite_air_read("/etc/fpvos-stock-version",version,sizeof(version))) return -1;
-    if (!strstr(version,DRACO_LITE_AIR_STOCK_PRODUCT)) return -1;
+    if (!strstr(version,DRACO_LITE_AIR_STOCK_PRODUCT)
+#ifdef DRACO_LITE_AIR_STOCK_PRODUCT_ALT
+        && !strstr(version,DRACO_LITE_AIR_STOCK_PRODUCT_ALT)
+#endif
+        ) return -1;
     static const char *const versions[] = DRACO_LITE_AIR_STOCK_VERSIONS;
     for (unsigned i = 0; i < sizeof(versions)/sizeof(versions[0]); i++)
         if (strstr(version,versions[i])) return 1;

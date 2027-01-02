@@ -81,7 +81,7 @@ endef
 # The boards whose launcher also takes the installer packed (it unpacks it in
 # RAM). As stock's busybox 1.25 reads it: CRC32, and a dictionary that small
 # since xz -d takes that much memory.
-ifneq ($(filter skyzone-steadydigital draco,$(FPVOS_UPDATE_BOARD)),)
+ifneq ($(filter skyzone-steadydigital draco draco-lite-air,$(FPVOS_UPDATE_BOARD)),)
 define FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS
 	xz -c --check=crc32 --lzma2=preset=9e,dict=2MiB $(@D)/fpvos-update \
 		> $(BINARIES_DIR)/fpvos-update-$(FPVOS_UPDATE_BOARD).xz
