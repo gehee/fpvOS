@@ -18,6 +18,7 @@
 #
 #   ./build.sh p1-air-source [config|all|recovery] # experimental source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh draco-air-source [config|all|recovery] # HGLRC Draco A2 Pro Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
+#   ./build.sh draco-lite-air-source [config|all|recovery] # HGLRC Draco Lite Air source kernel, RAM rootfs; recovery = slim HID-upload kernel
 #   ./build.sh p1-aio [config|kernel|all] # BETAFPV P1 AIO (SPI NOR; bank-1 install bundle, untested on hardware)
 #
 # Prerequisites:
@@ -81,6 +82,7 @@ STEADYDIGITAL_FLASH_OUT="$ROOT/output/skyzone-steadydigital-flash"
 P1_AIR_OUT="$ROOT/output/p1-air"
 P1_AIR_SOURCE_OUT="$ROOT/output/p1-air-source"
 DRACO_AIR_SOURCE_OUT="$ROOT/output/draco-air-source"
+DRACO_LITE_AIR_SOURCE_OUT="$ROOT/output/draco-lite-air-source"
 P1_AIO_OUT="$ROOT/output/p1-aio"
 
 # The VRX Pro is the default board; ascent-vrx-pro names it like the others.
@@ -152,6 +154,18 @@ case "${1:-all}" in
       # (images/kernel-recovery.img), from a copy of the source build's kernel.
       recovery) "$EXT/board/draco-air/recovery-kernel.sh" "$DRACO_AIR_SOURCE_OUT" ;;
       *) echo "usage: $0 draco-air-source [config|all|recovery]" >&2; exit 1 ;;
+    esac ;;
+  draco-lite-air-source)
+    # The draco_lite_air profile lives beside the board until it is upstreamed.
+    export OPEN8030_PRIVATE_DIR="$EXT/board/draco-lite-air/open8030-profile"
+    case "${2:-all}" in
+      config) make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_LITE_AIR_SOURCE_OUT" dracoliteair_source_defconfig ;;
+      all)    make -C "$BR" BR2_EXTERNAL="$EXT" O="$DRACO_LITE_AIR_SOURCE_OUT" dracoliteair_source_defconfig
+              make -C "$DRACO_LITE_AIR_SOURCE_OUT" ;;
+      # The slim upload recovery kernel the HID loader boots
+      # (images/kernel-recovery.img), from a copy of the source build's kernel.
+      recovery) "$EXT/board/draco-lite-air/recovery-kernel.sh" "$DRACO_LITE_AIR_SOURCE_OUT" ;;
+      *) echo "usage: $0 draco-lite-air-source [config|all|recovery]" >&2; exit 1 ;;
     esac ;;
   p1-aio)
     case "${2:-all}" in

@@ -26,6 +26,10 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
 FPVOS_UPDATE_BOARD = draco-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR),y)
+FPVOS_UPDATE_BOARD = draco-lite-air
+FPVOS_UPDATE_DEPENDENCIES += host-dtc
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIO),y)
 FPVOS_UPDATE_BOARD = p1-aio
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
@@ -76,7 +80,7 @@ endef
 # The boards whose launcher also takes the installer packed (it unpacks it in
 # RAM). As stock's busybox 1.25 reads it: CRC32, and a dictionary that small
 # since xz -d takes that much memory.
-ifneq ($(filter skyzone-steadydigital draco,$(FPVOS_UPDATE_BOARD)),)
+ifneq ($(filter skyzone-steadydigital draco draco-lite-air,$(FPVOS_UPDATE_BOARD)),)
 define FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS
 	xz -c --check=crc32 --lzma2=preset=9e,dict=2MiB $(@D)/fpvos-update \
 		> $(BINARIES_DIR)/fpvos-update-$(FPVOS_UPDATE_BOARD).xz
@@ -132,6 +136,9 @@ include $(FPVOS_UPDATE_SITE)/backends/p1-air/backend.mk
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/draco-air/backend.mk
+endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR),y)
+include $(FPVOS_UPDATE_SITE)/backends/draco-lite-air/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL),y)
