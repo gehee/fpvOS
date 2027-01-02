@@ -5,9 +5,10 @@ the goggle's own HDMI picture. OBS, QuickTime, the Camera app and anything else
 that takes a webcam can show or record it, with no driver.
 
 > **Tested on a VRX Pro** with an Ascent Lite+ and a Samsung Galaxy Tab S7+
-> (Android): the camera and live video together. The rest was tested in a virtual machine (see
-> [What was tested](#what-was-tested)). The delays below are estimates until
-> they are [measured](#measuring-the-delay).
+> (Android): the camera and live video together. The rest was tested in a virtual
+> machine (see [What was tested](#what-was-tested)). The delay to the computer's
+> screen, and what the camera does to the HDMI picture's, are
+> [not measured yet](#measuring-the-delay).
 
 ## Using it
 
@@ -35,18 +36,22 @@ recording at 100 fps, which does more, was measured to cost the live picture
 about half a millisecond. While no program has the camera open, nothing is
 composited or encoded.
 
-**The USB picture** is behind the HDMI one by, as estimated:
+**The USB picture**, measured on a VRX Pro at 1080p with 60 asked for: **30
+pictures a second**, 255 KB each, **48 ms** (median; 62 at most) from the
+refresh that showed a picture to the end of its USB transfer. The computer's
+app comes on top. About where it goes, as estimated:
 
 | Step | Estimate |
 |---|---|
 | Video and HUD put together (RGA) | ~5 ms |
-| JPEG (the RK3568's encoder), 1080p | 23 ms or more |
-| USB 2, 250 KB a picture, with what the kernel queues ahead | ~10-14 ms |
-| **Before the computer's app** | **~40 ms or more** |
+| JPEG (the RK3568's encoder), 1080p | ~25-30 ms |
+| USB 2, 255 KB a picture, with what the kernel queues ahead | ~10-14 ms |
 
-**At 1080p expect about 30 pictures a second**, with 60 asked for too: that is
-what a PC got in a test. The JPEG encoder is the likely limit. Rockchip's
-datasheet gives it 90 million pixels a second, 43 pictures of 1080p at most.
+The JPEG encoder most likely sets the rate: Rockchip's datasheet gives it 90 million pixels
+a second, 43 pictures of 1080p at most, and with USB after it every second
+refresh of a 60 Hz screen is what fits. The camera has the one size the
+goggle's screen has. At 720p, with under half the pixels, 60 should fit; that
+is not measured.
 
 What keeps it there:
 
@@ -121,5 +126,5 @@ from a stand-in for the JPEG encoder. Linux's own webcam driver was the computer
 On a VRX Pro, with an Ascent Lite+ and a Samsung Galaxy Tab S7+ (Android): the
 camera works, and live video with it on.
 
-**Not checked yet:** how fast the JPEG encoder is, the camera together with USB
-Storage, Windows, macOS, the updater with the camera on, and every delay above.
+**Not checked yet:** 720p, the camera together with USB Storage, Windows, macOS,
+the updater with the camera on, and the HDMI picture's delay with the camera open.
