@@ -1461,8 +1461,8 @@ static int dispatch(const unsigned char *h, uint32_t n, uint32_t crc)
 			return result;
 		}
 		if (clean_result) {
-			/* Refused from normal mode (a backend without a clean
-			 * mode, the VRX Pro's serial one): an answer, not a
+			/* Refused from normal mode (a backend that checks first,
+			 * the VRX Pro's, whose card it cannot update): an answer, not a
 			 * latched failure, so FIND_DEVICE keeps showing the USB
 			 * mode. A failed clean in clean mode, or after a failure,
 			 * is kept. */

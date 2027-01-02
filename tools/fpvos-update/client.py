@@ -109,7 +109,7 @@ class Client:
 
     def verify(self, source, install=False, enter_clean=True):
         payload = source.read_bytes()
-        if not 0 < len(payload) <= 64 * 1024 * 1024:
+        if not 0 < len(payload) <= max(64 * 1024 * 1024, *self.board.get('bundle_limits', ())):
             raise ValueError('package size outside transport limit')
         info = self.info()
         if enter_clean and self.clean():
@@ -157,7 +157,7 @@ class Client:
 # sent as it is. Their FIND_DEVICE firmware field is stock's name, so a boot is
 # confirmed by the fpvOS version in the SDK field instead of the image hash.
 STOCK_DIALECT = {
-    'ascent-lite': dict(devices=('Ascent_lite', 'Ascent_lite_plus', 'Ascent'),
+    'ascent-lite': dict(devices=('Ascent_lite', 'Ascent_lite_plus', 'Ascent_Nexus_X5', 'Ascent'),
                         hardware_prefix='FPV-Ascent-Sky-'),
 }
 

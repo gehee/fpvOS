@@ -136,7 +136,22 @@ int p1_stock(void)
         !token(cmdline,"root=/dev/ubiblock0_0")) return -1;
     if (p1_read("/usr/usrdata/sdk_version.json",version,sizeof(version)) &&
         p1_read("/etc/fpvos-stock-version",version,sizeof(version))) return -1;
-    return strstr(version,SD_STOCK_VERSION) ? 1 : -1;
+    static const char *const stock_versions[] = { SD_STOCK_VERSIONS };
+    for (size_t i = 0; i < sizeof(stock_versions)/sizeof(stock_versions[0]); i++)
+        if (strstr(version, stock_versions[i])) return 1;
+    return -1;
+}
+
+/* The bank the running stock was started from, by the root its boot chain gave
+ * it: 0 is A, 1 is B. For a unit with no table to say so. */
+int p1_running_bank(unsigned *bank)
+{
+    char cmdline[4096];
+    if (p1_stock() != 1 || p1_read("/proc/cmdline",cmdline,sizeof(cmdline))) return -1;
+    int a = token(cmdline,"ubi.mtd=17,2048"), b = token(cmdline,"ubi.mtd=18,2048");
+    if (a == b) return -1;
+    *bank = b;
+    return 0;
 }
 
 int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number)
@@ -171,58 +186,20 @@ int p1_mtd(const char *name, unsigned offset, unsigned size, unsigned *number)
     return fd;
 }
 
-/* The one GPT record, at the start of gpt0 ("boot-state" under fpvOS). */
-int p1_gpt_read(unsigned char gpt[SD_GPT_BYTES])
-{
-    unsigned n;
-    int fd = p1_mtd(stock ? "gpt0" : "boot-state",0x100000,stock ? 0x40000 : 0x80000,&n);
-    if (fd < 0) return -1;
-    loff_t offset = 0;
-    int bad = ioctl(fd,MEMGETBADBLOCK,&offset);
-    int rc = bad || p1_read_checked(fd,gpt,SD_GPT_BYTES,0);
-    close(fd);
-    if (rc) {
-        if (!bad) fprintf(stderr,SD_LABEL ": the GPT has an uncorrectable ECC error; the unit cannot boot past it\n");
-        return -1;
-    }
-    /* Another receiver's flash: said first and by name, before any check of
-     * this board's own layout can refuse it without saying why. */
-    const char *other = sd_other_unit(gpt);
-    if (other) { fprintf(stderr,SD_WRONG_UNIT,other); return -1; }
-    if (SD_REQUIRE_EMPTY_GPT1) {
-        /* Never apply a single-record updater to redundant boot metadata. */
-        int other = p1_mtd(stock ? "gpt1" : "boot-state",
-                          stock ? 0x140000 : 0x100000,
-                          stock ? 0x40000 : 0x80000, &n);
-        if (other < 0) return -1;
-        unsigned char page[2048];
-        off_t base = stock ? 0 : 0x40000;
-        int failed = 0;
-        for (off_t off = 0; off < 0x40000 && !failed; off += sizeof(page)) {
-            failed = p1_read_checked(other,page,sizeof(page),base+off);
-            for (size_t i = 0; i < sizeof(page) && !failed; i++)
-                if (page[i] != 0xff) failed = -1;
-        }
-        close(other);
-        if (failed) return -1;
-    }
-    return sd_layout(gpt,NULL) ? 0 : -1;
-}
-
 /* The bank the unit boots: 0 is A, 1 is B. */
 int p1_active_bank(unsigned *bank)
 {
-    unsigned char gpt[SD_GPT_BYTES];
-    if (p1_gpt_read(gpt)) return -1;
-    return sd_layout(gpt,bank) ? 0 : -1;
+    unsigned char records[2][AR9311_GPT_BYTES];
+    unsigned slot;
+    return p1_gpt_read(records,&slot,bank);
 }
 
 int p1_preflight(void)
 {
+    unsigned bank;
     stock = p1_stock();
     if (stock < 0) { fprintf(stderr,"Unrecognized " SD_LABEL " runtime\n"); return -1; }
-    unsigned char gpt[SD_GPT_BYTES];
-    if (p1_gpt_read(gpt)) { fprintf(stderr,"Unrecognized " SD_LABEL " partition layout/selection\n"); return -1; }
+    if (p1_active_bank(&bank)) { fprintf(stderr,"Unrecognized " SD_LABEL " partition layout/selection\n"); return -1; }
     return 0;
 }
 

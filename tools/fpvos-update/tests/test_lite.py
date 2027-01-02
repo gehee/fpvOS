@@ -356,6 +356,12 @@ class Tests(unittest.TestCase):
         (u.root / 'usrdata/fpv/fpv_board_type').write_text('472\n')
         u.start(clean=True)
         self.assertEqual(u.find()['name'], 'Ascent_lite_plus')
+        # A Nexus X5 (board type 4722): stock 18.21.17's name for it.
+        u.stop()
+        (u.root / 'usrdata/fpv/fpv_board_type').write_text('4722\n')
+        u.start(clean=True)
+        self.assertEqual(u.find()['name'], 'Ascent_Nexus_X5')
+        self.assertTrue(u.find()['hardware'].startswith('FPV-Ascent-Sky-X5A-V'), u.find())
 
     def test_pc_tool_flash(self):
         """The PC tool's flash in the clean system: no FIND_DEVICE first, 1 MiB

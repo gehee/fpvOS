@@ -19,13 +19,15 @@ class Profiles(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'unsupported'):
                 get_profile(name)
 
-    def test_serial_backend_board_is_found(self):
-        """The VRX Pro shares the serial backend: its profile is
-        backends/serial/ascent-vrx-pro.json, as that backend.mk reads it."""
+    def test_the_vrx_pro_has_a_backend_of_its_own(self):
+        """It updates the SD card it runs from (backends/ascent-vrx-pro): no
+        shared "serial" backend is left for a board to fall into."""
         profile = get_profile('ascent-vrx-pro')
         self.assertEqual(profile['hardware'], 'ASCENT_VRX_PRO')
         self.assertEqual(profile['usb_identity'][2], 'fpvos-ascent-vrx-pro')
-        self.assertIn('backends/serial/$(FPVOS_UPDATE_BOARD).json', (PKG/'backends/serial/backend.mk').read_text())
+        self.assertEqual(profile['names'], ['manifest', 'boot.fit', 'rootfs.xz'])
+        self.assertFalse((PKG/'backends/serial').exists())
+        self.assertNotIn('backends/serial', (PKG/'fpvos-update.mk').read_text())
         with self.assertRaisesRegex(ValueError, 'unsupported'):
             get_profile('serial')
 

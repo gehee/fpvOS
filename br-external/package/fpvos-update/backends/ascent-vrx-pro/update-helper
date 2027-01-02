@@ -1,0 +1,54 @@
+#!/bin/sh
+# The VRX Pro, fpvOS on its SD card. Update mode is not another system here:
+# the update is written to the card's spare copy while this one runs
+# (fpvos-update card, card.c), so "clean" only checks the card and stops the
+# receiver app (no recording and no settings change while the card is written
+# and the settings are copied). A restart leaves it, and so does an update
+# that fails: the app is started again.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+card=${FPVOS_UPDATE_CARD:-/usr/sbin/fpvos-update}
+run=${FPVOS_UPDATE_RUN:-/run/fpvos-update}
+init=${FPVOS_UPDATE_INIT:-/etc/init.d}
+case "${1:-}" in
+    clean)
+        rm -f "$run/clean"
+        # why not, as the first line on stderr: the reply's reason
+        "$card" card preflight
+        [ ! -x "$init/S75analogascention" ] || "$init/S75analogascention" stop >/dev/null 2>&1 || :
+        [ ! -x "$init/S70kestrel" ] || "$init/S70kestrel" stop >/dev/null 2>&1 || :
+        : > "$run/clean"
+        ;;
+    verify|install)
+        [ -f "$run/clean" ]
+        "$card" card "$1" "$2" && exit 0
+        result=$?
+        # Nothing was switched: this system is the one that starts next, so
+        # its picture comes back (on the goggles a failed update left them
+        # dark until a restart). The next try asks for "clean" again.
+        rm -f "$run/clean"
+        for app in S70kestrel S75analogascention; do
+            [ ! -x "$init/$app" ] || "$init/$app" start >/dev/null 2>&1 </dev/null || :
+        done
+        exit "$result"
+        ;;
+    bridge|normal)
+        # fpvOS_usb's USB modes; normal exits 10 when only a reboot gets there.
+        exec /usr/sbin/fpvos-usb mode "$1"
+        ;;
+    reboot)
+        sync
+        /sbin/reboot
+        ;;
+    clock)
+        # SET_TIME's battery clock: the VRX Pro's pcf8563, written from the
+        # system clock in the chip's own (stock's) zone by S36rtc
+        [ -x "$init/S36rtc" ] || exit 1
+        exec "$init/S36rtc" save
+        ;;
+    *)
+        echo "fpvos-update: not on this board" >&2
+        exit 1
+        ;;
+esac

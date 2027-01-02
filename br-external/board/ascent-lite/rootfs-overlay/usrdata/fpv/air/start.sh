@@ -55,9 +55,14 @@ fi
 
 # The stock radio start, with ar_libre's arlink.ko in place of artosyn_sdio.ko
 # and no daemon: the same chip firmware and config, picked the same way as
-# boot_ar8030/boot_ar8030.sh does (rf_board 17 is the cx472 v1.1 board).
+# boot_ar8030/boot_ar8030.sh does (rf_board 17 is the cx472 v1.1 board). The
+# Nexus X5 (4722) has the Lite+'s chip firmware with its own config, both RF
+# paths (the build adds it, as stock 18.21.17 has it).
 if [ "$board_type" = 472 ]; then
 	if [ "$rf_board" = 17 ]; then bb_cfg=bb_config_sky_cx472_v11.json; else bb_cfg=bb_config_sky_cx472.json; fi
+	bb_fw=bb_demo_sky_cx472.img
+elif [ "$board_type" = 4722 ]; then
+	bb_cfg=bb_config_sky_cx4722.json
 	bb_fw=bb_demo_sky_cx472.img
 else
 	bb_fw=bb_demo_sky_3v3.img
@@ -67,23 +72,25 @@ echo -n /usrdata/fpv/boot_ar8030 > /sys/module/firmware_class/parameters/path
 
 # Open8030, the open radio firmware, when open8030/always says so, with the
 # board's own stock radio config ($bb_cfg): both are copied to one directory for
-# the firmware loader. One image serves the Lite and the Lite+ - their radio
-# chips boot the same way (pins, pads, I/O domains), so their profiles are the
-# same. If the copy fails the boot stays on stock's firmware. Remove the flag to
-# go back.
-if [ -e $air/open8030/always ] && { [ "$board_type" = 472 ] || [ "$board_type" = 482 ]; } &&
+# the firmware loader. One image serves the Lite, the Lite+ and the Nexus X5 -
+# their radio chips boot the same way (pins, pads, I/O domains), so their
+# profiles are the same; the Nexus X5's two paths come from its config. If the
+# copy fails the boot stays on stock's firmware. Remove the flag to go back.
+if [ -e $air/open8030/always ] && { [ "$board_type" = 472 ] || [ "$board_type" = 482 ] || [ "$board_type" = 4722 ]; } &&
    [ -s $air/open8030/open8030.img ]; then
 	mkdir -p /tmp/o8030 && cp $air/open8030/open8030.img /usrdata/fpv/boot_ar8030/$bb_cfg /tmp/o8030/ &&
 		echo -n /tmp/o8030 > /sys/module/firmware_class/parameters/path && bb_fw=open8030.img &&
 		echo "air: Open8030 radio firmware $(cat $air/open8030/version 2>/dev/null) ($bb_cfg)"
 fi
 
-# kestrel-air runs the Lite (482) and the Lite+ (472), as told apart by the
-# stock board script (fpv_run_by_type.sh); any other board keeps stock.
+# kestrel-air runs the Lite (482), the Lite+ (472) and the Nexus X5 (4722), as
+# told apart by the stock board script (fpv_run_by_type.sh); any other board
+# keeps stock. The board version says where a Nexus X5's camera is wired.
 export KA_BOARD_TYPE=$board_type
+export KA_BOARD_VER=$board_ver
 case $board_type in
-482|472) ours=1 ;;
-*) ours=0; echo "air: board type $board_type is not a Lite or Lite+" ;;
+482|472|4722) ours=1 ;;
+*) ours=0; echo "air: board type $board_type is not a Lite, Lite+ or Nexus X5" ;;
 esac
 
 # What the radio is loaded with, for fpvOS_usb's way back from bridge mode
@@ -137,7 +144,7 @@ if [ $ours = 1 ] && [ -x $air/kestrel-air ] && insmod $air/arlink.ko fw_name=$bb
 	echo "air: kestrel-air $(cat $air/kestrel-air.version 2>/dev/null)"
 	$air/run-kestrel-air.sh &
 else
-	# Not a Lite or Lite+, arlink.ko did not load (before it touches the chip),
+	# Not a Lite, Lite+ or Nexus X5, arlink.ko did not load (before it touches the chip),
 	# or there is no kestrel-air: the stock radio driver, daemon and air app.
 	echo "air: running the stock radio and air app"
 	cd /usrdata/fpv/boot_ar8030 && ./boot_ar8030.sh $board_type $rf_board

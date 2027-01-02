@@ -16,7 +16,8 @@ fully reversible.
 You don't need part 2 to fly. Start with the card, fly it with your stock air
 unit, and add the air image whenever you're curious.
 
-**You need:** a Caddx Ascent VRX Pro, a microSD card of 2 GB or more, a computer
+**You need:** a Caddx Ascent VRX Pro, a microSD card of 2 GB or more (see
+[which card](#which-card): some never start), a computer
 with a card reader, and [balenaEtcher](https://etcher.balena.io/) (free, for
 Windows, macOS and Linux). For part 2 also an Ascent Lite or Lite+ air unit,
 its USB cable, and Chrome or Edge on a desktop computer.
@@ -30,6 +31,27 @@ assets of the [latest release](https://github.com/gehee/fpvOS/releases/latest). 
 assets include `SHA256SUMS` if you want to check the download, and the licences
 and sources that go with every image. Or build it yourself: see [BUILD.md](BUILD.md).
 
+### Which card
+
+Some cards never start fpvOS: the goggle shows Caddx's stock screen, although
+the card was written and verified. The card is picked by Caddx's own loader,
+inside the goggle, before anything of fpvOS runs. It tries the card once at
+power-on, and starts stock if the card does not answer as it expects. We can't
+change that from the card. **Use another card, ideally another model.**
+
+This is what pilots have told us, not a full test:
+
+| Card | On the VRX Pro | Reports |
+|---|---|---|
+| SanDisk Ultra 32 GB (microSDHC, A1) | starts | 1 |
+| Lexar Silver Plus 64 GB (U3) | starts | 1 |
+| Lexar "E" 128 GB (U3, V30) | starts | 1 |
+| **SanDisk Ultra 128 GB** (microSDXC, UHS-I) | **stock screen** | 2 |
+
+It is not the size (a 128 GB card starts), and the card's speed class is
+probably not it either: the loader doesn't use the fast modes.
+[Tell us](../SUPPORT.md) about your card, model and size, whether it works or not.
+
 ### With balenaEtcher (Windows, macOS, Linux)
 
 1. Open [balenaEtcher](https://etcher.balena.io/).
@@ -40,6 +62,9 @@ and sources that go with every image. Or build it yourself: see [BUILD.md](BUILD
 4. **Flash!** Etcher writes the card and then verifies it.
 
 Raspberry Pi Imager works the same way (**Choose OS → Use custom**).
+
+Once written, the card may show no drive on your computer, or the computer may offer
+to format it. That is normal: don't format it, put it in the goggle.
 
 The image is 1.1 GB. The rest of the card is used for your recordings.
 
@@ -77,6 +102,7 @@ On the first boot fpvOS extends the partition table to the card's real size and
 creates the recordings partition, ready to record straight away. That boot
 takes a little longer, and the goggle may restart itself once to finish it.
 
+The stock screen instead? Try [another card](#which-card).
 Nothing on screen after a minute? See [Troubleshooting](TROUBLESHOOTING.md#the-goggle-doesnt-show-the-fpvos-idle-screen).
 
 ## 3. Link your air unit
@@ -138,8 +164,15 @@ it:
 
 ## Updating
 
-A new release is a new image: flash it to the card the same way. Two things to
-know first:
+**The goggle, from a release newer than 2026.12.beta2:** connect it by USB to
+the Companion's Flasher, with the card in, and install the release it offers.
+The card holds two copies of fpvOS: the update is written to the one not in use
+while fpvOS runs, checked, and started at the next restart. Settings,
+recordings and AR mods are kept, and if the update fails the fpvOS from before
+still starts. The picture is off while it updates; keep the goggle powered.
+
+**A card written with 2026.12.beta2 or older** has no such update: flash the
+new image to the card the same way, once. Two things to know first:
 
 - Flashing **erases the card**, recordings included. Copy them off first (see
   [the user guide](GUIDE.md#dvr-and-the-gallery)).
@@ -181,9 +214,14 @@ and gives your computer an address from 192.168.3.200-209:
 ssh root@192.168.3.1      # password: root
 ```
 
-SSH is only on the USB link. It does not answer over the goggle's WiFi access
-point - the goggle drops SSH and anything for the USB link's address coming in
+SSH is only on the USB link. It does not answer over the goggle's WiFi, its own
+network or one it joined - the goggle drops SSH and anything for the USB link's address coming in
 over WiFi - so the default password is not reachable by anyone nearby.
+
+To use SSH over a network the goggle joined, turn on **Configuration › Wi-Fi ›
+SSH over Wi-Fi** in the fpvOS Companion and paste your public key (the line in
+your `.pub` file). Only that key gets in there, no password does, and the
+goggle's own network never has it.
 
 **The air unit** (fpvOS image) answers at **192.168.2.1**, every fpvOS air
 unit, with 192.168.2.200-209 for your computer, once its USB is in network

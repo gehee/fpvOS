@@ -841,7 +841,8 @@ if [ "$1" = install ]; then echo '100 4 installed' > "{self.dir / 'stage/status'
         self.assertFalse((self.dir / 'stage/package.fwu').exists())
 
     def test_refused_clean_in_normal_mode_keeps_showing_the_usb_mode(self):
-        """A backend without clean mode (the VRX Pro's serial one) refuses it:
+        """A backend that refuses clean mode (the VRX Pro's, of a card it
+        cannot update):
         the answer says so, and FIND_DEVICE still follows the USB mode."""
         (self.dir / 'helper').write_text(f'#!/bin/sh\necho "$1" >> "{self.dir / "calls"}"\n[ "$1" != clean ] || exit 1\n')
         self.addCleanup((self.bin / 'usb-mode').unlink, missing_ok=True)

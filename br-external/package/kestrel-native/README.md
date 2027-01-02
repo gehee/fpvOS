@@ -7,7 +7,9 @@ SteadyDigital and HGLRC Draco VRX) and `p1goggle` (BETAFPV P1 goggles).
 **Built from fpvOS's pins.** `scripts/native-runtime.sh BOARD` builds kestrel-gnd
 at `KESTREL_PIN` with ar_libre's client library at `AR_LIBRE_VERSION`, natively
 for AArch64 in `scripts/native-runtime/Dockerfile` (a Debian image pinned by
-digest, its packages from snapshot.debian.org at a fixed date), and packages it
+digest, its packages from snapshot.debian.org at a fixed date, and a static
+libopus from the file Buildroot's package opus pins, for the recordings' audio
+track), and packages it
 with kestrel-gnd's `tools/package_ascent.py`. `SOURCE_DATE_EPOCH` is
 kestrel-gnd's commit time, so the same pins give the same file. It writes
 `output/kestrel-runtime/runtime-BOARD.squashfs`, where this package looks, and

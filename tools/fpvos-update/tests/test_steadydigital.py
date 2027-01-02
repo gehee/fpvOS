@@ -46,7 +46,7 @@ class SteadyDigitalTests(unittest.TestCase):
         common = ['cc', '-O2', '-Wall', '-Wextra', '-Werror', '-ffunction-sections', '-fdata-sections',
                   '-I' + str(SRC), '-I' + str(BACKEND), '-DP1_WORK="work"', '-DP1_ROOT="work/root"']
         renames = ['p1_preflight', 'p1_stock', 'p1_state_mount', 'p1_state_unmount', 'p1_bundle_read',
-                   'p1_bundle_write', 'p1_bundle_present', 'p1_active_bank', 'p1_mtd', 'p1_gpt_read',
+                   'p1_bundle_write', 'p1_bundle_present', 'p1_active_bank', 'p1_mtd',
                    'p1_bundle_open', 'p1_root_attach']
         subprocess.run(common + ['-D' + s + '=unused_' + s for s in renames] +
                        ['-c', str(BACKEND / 'storage.c'), '-o', str(cls.build / 'storage.o')], check=True)
@@ -288,20 +288,97 @@ def sd_record(bank=0):
     return bytes(g)
 
 
+SLOT, STATE = 0x40000, 0x80000
+
+
+def header_crc(g):
+    struct.pack_into('<I', g, 528, 0); struct.pack_into('<I', g, 528, zlib.crc32(g[512:604]))
+
+
+def with_size(record, last):
+    """A gpt0 record for a disk whose last LBA is LAST."""
+    g = bytearray(record); struct.pack_into('<Q', g, 544, last); struct.pack_into('<Q', g, 560, last - 0x21)
+    header_crc(g); return bytes(g)
+
+
+def flash(gpt0=b'', gpt1=b''):
+    """Both slots of the table, as boot-state holds them."""
+    s = bytearray(b'\xff' * STATE); s[:len(gpt0)] = gpt0; s[SLOT:SLOT+len(gpt1)] = gpt1
+    return bytes(s)
+
+
+def spl(state):
+    """(slot, bank) the SPL boots, or None: written from the Draco's own SPL
+    (stock V2.0.0B03), not from layout.h. Signature, header CRC, own LBA (1, or
+    the last usable + 0x21 in gpt1) and entries CRC; the higher generation wins,
+    gpt0 on a tie."""
+    found = {}
+    for slot in (0, 1):
+        g = state[slot*SLOT:slot*SLOT+0x4400]
+        h = bytearray(g[512:604]); crc, = struct.unpack_from('<I', h, 16); h[16:20] = bytes(4)
+        own, = struct.unpack_from('<Q', h, 24); usable, = struct.unpack_from('<Q', h, 48)
+        if h[:8] == b'EFI PART' and zlib.crc32(h) == crc and own == (usable + 0x21 if slot else 1) and \
+                zlib.crc32(g[1024:1024+16384]) == struct.unpack_from('<I', h, 88)[0]:
+            found[slot] = struct.unpack_from('<I', h, 20)[0]
+    if not found: return None
+    slot = 1 if 1 in found and (0 not in found or found[0] < found[1]) else 0
+    g = state[slot*SLOT:]
+    active = [struct.unpack_from('<Q', g, ATTRIBUTE(i))[0] >> 47 for i in range(2, 12)]
+    assert active in ([1, 0] * 5, [0, 1] * 5), active
+    return slot, active[1]
+
+
+def stock_update(state, last=None, erase=True):
+    """What stock's updater leaves (libar_ota, libar_gpt): the other bank, in
+    the other slot, generation + 1, new GUIDs, 0x4400 bytes, and the slot it
+    leaves erased (ERASE False: the power went before that)."""
+    slot, bank = spl(state); old = state[slot*SLOT:slot*SLOT+0x4400]
+    last = last or struct.unpack_from('<Q', old, 560)[0] + 0x21
+    to = 1 - slot; g = bytearray(0x4400)
+    if to == 0:
+        g[450] = 0xee; struct.pack_into('<II', g, 454, 1, last); g[510:512] = b'\x55\xaa'
+    entries = bytearray(old[1024:])
+    for i in range(14):
+        entries[128*i+16:128*i+32] = bytes([0x50 + i]) * 16
+        if 2 <= i <= 11: struct.pack_into('<Q', entries, 128*i + 48, int((i - 2) % 2 != bank) << 47)
+    h = bytearray(92); h[:8] = b'EFI PART'
+    struct.pack_into('<IIII', h, 8, 0x10000, 92, 0, struct.unpack_from('<I', old, 532)[0] + 1)
+    struct.pack_into('<QQQQ', h, 24, *((last, 1) if to else (1, last)), 0xc00, last - 0x21)
+    h[56:72] = bytes(range(0x30, 0x40))
+    struct.pack_into('<QIII', h, 72, last - 0x20 if to else 2, 128, 128, zlib.crc32(entries))
+    g[512:604] = h; g[1024:] = entries; header_crc(g)
+    out = bytearray(state); out[to*SLOT:(to+1)*SLOT] = bytes(g).ljust(SLOT, b'\xff')
+    if erase: out[slot*SLOT:(slot+1)*SLOT] = b'\xff' * SLOT
+    return bytes(out)
+
+
+def stock_reads_gpt0(state):
+    """Stock's updater takes a gpt0 record only behind a protective MBR."""
+    return state[510:512] == b'\x55\xaa' and state[450] == 0xee and state[454:458] == b'\x01\0\0\0'
+
+
+def old_fpvos_reads(state):
+    """fpvOS up to 2026.12.beta2 reads gpt0 only, and on a Draco wants gpt1 erased."""
+    return spl(state[:SLOT] + b'\xff' * SLOT) == spl(state) and state[SLOT:] == b'\xff' * SLOT
+
+
 class SteadyDigitalFlashTests(unittest.TestCase):
-    """flash.c on file-backed MTD (sd_flash_sim.c): the vendor's slot flip, the
-    one GPT record rewritten in place, and what a failed rewrite leaves."""
+    """flash.c on file-backed MTD (sd_flash_sim.c): the table read from either
+    slot, the bank switch, and what a failed or cut one leaves."""
     KERNEL_NAME = b'fpvOS SteadyDigital recovery'
+    CONFIG = []             # the board's own flags (test_draco.py: the Draco's)
+    FLASH_CONFIG = []       # what the board's flash.c includes besides
+    LAST = 0x3ffff          # the disk size in the record this unit was seen with
 
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(); cls.build = Path(cls.temp.name)
         common = ['cc', '-O2', '-Wall', '-Wextra', '-Werror', '-ffunction-sections', '-fdata-sections',
                   '-I' + str(SRC), '-I' + str(BACKEND), '-DP1_WORK="work"', '-DP1_ROOT="work/root"']
-        renames = ['p1_stock', 'p1_mtd', 'p1_gpt_read']
-        subprocess.run(common + ['-D' + s + '=unused_' + s for s in renames] +
+        renames = ['p1_stock', 'p1_mtd', 'p1_running_bank']
+        subprocess.run(common + cls.CONFIG + ['-D' + s + '=unused_' + s for s in renames] +
                        ['-c', str(BACKEND / 'storage.c'), '-o', str(cls.build / 'storage.o')], check=True)
-        subprocess.run(common + [str(Path(__file__).with_name('sd_flash_sim.c')), str(cls.build / 'storage.o'),
+        subprocess.run(common + cls.CONFIG + cls.FLASH_CONFIG + [str(Path(__file__).with_name('sd_flash_sim.c')), str(cls.build / 'storage.o'),
                                  '-Wl,--gc-sections'] +
                        ['-Wl,--wrap=' + s for s in ('open', 'ioctl', 'pwrite', 'pread', 'fsync')] +
                        ['-o', str(cls.build / 'flash')], check=True)
@@ -309,18 +386,28 @@ class SteadyDigitalFlashTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls): cls.temp.cleanup()
 
-    def directory(self, record=None):
+    def record(self, bank=0): return with_size(sd_record(bank), self.LAST)
+
+    def directory(self, state=None):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); d = Path(temp.name)
-        state = bytearray(b'\xff' * 0x80000)
-        state[:SD_GPT_BYTES] = record or sd_record()
-        (d / 'boot-state').write_bytes(state)
+        self.put(d, state or flash(self.record()))
         for bank in (0, 1):
             (d / f'kernel{bank}').write_bytes(b'\x55' * 0x600000)
             (d / f'dtb{bank}').write_bytes(b'\x55' * 0x60000)
         return d
 
-    def run_flash(self, d, *args, stock=False):
-        env = {**os.environ, 'SD_STOCK': '1' if stock else '0'}
+    @staticmethod
+    def put(d, state):
+        """boot-state for fpvOS, gpt0 and gpt1 for stock; a test uses one."""
+        (d / 'boot-state').write_bytes(state)
+        (d / 'gpt0').write_bytes(state[:SLOT]); (d / 'gpt1').write_bytes(state[SLOT:])
+
+    @staticmethod
+    def table(d, stock=False):
+        return (d / 'gpt0').read_bytes() + (d / 'gpt1').read_bytes() if stock else (d / 'boot-state').read_bytes()
+
+    def run_flash(self, d, *args, stock=False, cut=0, running=''):
+        env = {**os.environ, 'SD_STOCK': '1' if stock else '0', 'SD_CUT': str(cut), 'SD_RUNNING': str(running)}
         return subprocess.run([str(self.build / 'flash'), *map(str, args)], cwd=d, capture_output=True, text=True, env=env)
 
     def select(self, d, bank, fault=0, stock=False):
@@ -336,71 +423,204 @@ class SteadyDigitalFlashTests(unittest.TestCase):
             active = not 2 <= i <= 11 or (i - 2) % 2 == bank
             self.assertEqual(struct.unpack_from('<Q', g, ATTRIBUTE(i))[0], int(active) << 47, SD_PARTS[i][0])
 
-    def test_bank_flip_and_back_changes_only_the_attributes_and_crcs(self):
-        for stock in (False, True):
-            with self.subTest(stock=stock):
-                d = self.directory(); before = (d / 'boot-state').read_bytes()
-                rc, writes, err = self.select(d, 1, stock=stock)
-                self.assertEqual(rc, 0, err)
-                self.assertEqual(writes, 1)
-                after = (d / 'boot-state').read_bytes()
-                self.assertEqual(after[SD_GPT_BYTES:], before[SD_GPT_BYTES:])
-                allowed = {ATTRIBUTE(i) + 5 for i in range(2, 12)} | set(range(512 + 16, 512 + 20)) | set(range(512 + 88, 512 + 92))
-                changed = {i for i in range(SD_GPT_BYTES) if after[i] != before[i]}
-                self.assertLessEqual(changed, allowed)
-                self.assertLessEqual({ATTRIBUTE(i) + 5 for i in range(2, 12)}, changed)
-                self.check_record(after, 1)
-                self.assertEqual(after[:SD_GPT_BYTES], sd_record(1))
-                rc, writes, err = self.select(d, 0, stock=stock)
-                self.assertEqual(rc, 0, err)
-                self.assertEqual((d / 'boot-state').read_bytes(), before)
-                # Already selected: nothing written.
-                self.assertEqual(self.select(d, 0, stock=stock)[:2], (0, 0))
-                self.assertEqual((d / 'boot-state').read_bytes(), before)
+    def read(self, d, fault=0, stock=False):
+        r = self.run_flash(d, 'read', '-', fault, stock=stock)
+        return (tuple(map(int, r.stdout.split())) if not r.returncode else None), r.stderr
 
-    def test_failed_rewrite_puts_the_previous_record_back(self):
-        # 1: torn write, 3: a wrong byte read back, 5: the new record reads
-        # back with an uncorrectable ECC error.
-        for fault in (1, 3, 5):
+    def starts(self):
+        """The tables a unit may carry, by name."""
+        shipped = flash(self.record())
+        once = stock_update(shipped); twice = stock_update(once)
+        other = 0x3f7ff if self.LAST == 0x3ffff else 0x3ffff
+        torn = bytearray(shipped); torn[SLOT:SLOT+0x2400] = once[SLOT:SLOT+0x2400]
+        return {
+            'gpt0, as shipped': (shipped, (0, 0)),
+            'gpt0, bank 1': (flash(self.record(1)), (0, 1)),
+            'gpt1, updated once': (once, (1, 1)),
+            'gpt0, updated twice': (twice, (0, 0)),
+            'both, the power cut before stock erased gpt0': (stock_update(shipped, erase=False), (1, 1)),
+            'both, the power cut before stock erased gpt1': (stock_update(once, erase=False), (0, 0)),
+            'gpt0, and a cut-off write in gpt1': (bytes(torn), (0, 0)),
+            'the other disk size': (flash(with_size(sd_record(), other)), (0, 0)),
+            'the disk size changed by the update': (stock_update(shipped, other), (1, 1)),
+            'a tie, which gpt0 wins': (shipped[:SLOT] + self.same_generation(once, 0)[SLOT:], (0, 0)),
+        }
+
+    @staticmethod
+    def same_generation(state, generation):
+        g = bytearray(state[SLOT:]); struct.pack_into('<I', g, 532, generation); header_crc(g)
+        return state[:SLOT] + bytes(g)
+
+    def test_the_table_is_read_from_either_slot_as_the_spl_reads_it(self):
+        for name, (state, expected) in self.starts().items():
+            for stock in (False, True):
+                with self.subTest(name, stock=stock):
+                    self.assertEqual(spl(state), expected)
+                    d = self.directory(state)
+                    got, err = self.read(d, stock=stock)
+                    self.assertEqual(got, expected, err)
+                    self.assertEqual(err, '')
+                    self.assertEqual(self.table(d, stock), state)
+
+    def test_no_table_is_refused_with_what_each_slot_holds(self):
+        torn = flash(self.record()[:0x2400])
+        no_entries = bytearray(stock_update(flash(self.record()))); no_entries[SLOT+1024] ^= 1
+        odd = bytearray(self.record()); struct.pack_into('<Q', odd, 544, 0x7ffff); header_crc(odd)
+        swapped = flash(b'', self.record())     # a gpt0 record in gpt1: the SPL does not boot it
+        self.assertIsNone(spl(swapped))
+        for state, said in ((flash(), 'GPT: 0 erased; 1 erased'), (torn, 'GPT: 0 bad header or CRC; 1 erased'),
+                            (bytes(no_entries), 'GPT: 0 erased; 1 bad header or CRC'),
+                            (bytes(STATE), 'GPT: 0 no GPT header; 1 no GPT header'),
+                            (flash(odd), 'GPT: 0 unknown disk size; 1 erased'),
+                            (swapped, 'GPT: 0 erased; 1 unknown disk size')):
+            for stock in (False, True):
+                with self.subTest(said, stock=stock):
+                    d = self.directory(state)
+                    got, err = self.read(d, stock=stock)
+                    self.assertIsNone(got)
+                    self.assertEqual(err.splitlines()[0], said)
+                    self.assertLess(len(said), 60)      # receiver.c's helper_reason
+                    self.assertEqual(self.select(d, 1, stock=stock)[:2], (1, 0))
+                    self.assertEqual(self.table(d, stock), state)
+
+    def test_another_table_is_refused_even_beside_a_good_one(self):
+        # gpt1 is what the SPL boots; gpt0 being the stock table does not help.
+        state = bytearray(stock_update(flash(self.record()), erase=False))
+        struct.pack_into('<Q', state, SLOT + ATTRIBUTE(3), 0)       # env1 off: no whole bank
+        struct.pack_into('<I', state, SLOT + 600, zlib.crc32(state[SLOT+1024:SLOT+1024+16384]))
+        g = bytearray(state[SLOT:]); header_crc(g); state[SLOT:] = g
+        d = self.directory(bytes(state))
+        got, err = self.read(d)
+        self.assertIsNone(got)
+        self.assertIn('GPT 1: not the stock partitions, or no whole bank', err)
+        self.assertEqual(self.select(d, 1)[:2], (1, 0))
+        self.assertEqual(self.table(d), bytes(state))
+
+    def test_a_slot_that_cannot_be_read_is_refused(self):
+        d = self.directory(); before = self.table(d)
+        for fault, said in ((11, 'GPT slot 1: uncorrectable ECC error'), (12, 'GPT slot 0: no usable block')):
             with self.subTest(fault=fault):
-                d = self.directory(); before = (d / 'boot-state').read_bytes()
-                rc, writes, err = self.select(d, 1, fault)
-                self.assertNotEqual(rc, 0)
-                self.assertEqual(writes, 2)
-                self.assertNotIn('keep the unit powered', err)
-                self.assertEqual((d / 'boot-state').read_bytes(), before)
-                rc, _, err = self.select(d, 1)
-                self.assertEqual(rc, 0, err)
-                self.check_record((d / 'boot-state').read_bytes(), 1)
+                self.assertEqual(self.read(d, fault), (None, said + '\n'))
+                self.assertEqual(self.select(d, 1, fault)[:2], (1, 0))
+                self.assertEqual(self.table(d), before)
 
-    def test_a_record_that_cannot_be_put_back_is_reported(self):
-        # 4: no erase works (the table is as it was, but nothing could be
-        # written); 6: every read of the record after a write fails ECC;
-        # 8: torn, and the erase before the write-back fails.
+    def check_shipped_form(self, state, bank, last):
+        """One record, in gpt0, that the SPL, stock and older fpvOS all read."""
+        self.assertEqual(spl(state), (0, bank))
+        self.check_record(state, bank)
+        self.assertTrue(old_fpvos_reads(state))
+        self.assertTrue(stock_reads_gpt0(state))
+        self.assertEqual(struct.unpack_from('<QQQQ', state, 536), (1, last, 0xc00, last - 0x21))
+        self.assertEqual(struct.unpack_from('<Q', state, 584)[0], 2)
+
+    def test_a_switch_from_any_table_ends_as_a_unit_ships(self):
+        for name, (state, (slot, current)) in self.starts().items():
+            for stock in (False, True):
+                with self.subTest(name, stock=stock):
+                    last = struct.unpack_from('<Q', state, slot*SLOT + 560)[0] + 0x21
+                    d = self.directory(state)
+                    # Already selected: nothing written, wherever the table is.
+                    self.assertEqual(self.select(d, current, stock=stock), (0, 0, ''))
+                    self.assertEqual(self.table(d, stock), state)
+                    rc, writes, err = self.select(d, 1 - current, stock=stock)
+                    self.assertEqual((rc, err), (0, ''))
+                    self.assertGreater(writes, 0)
+                    after = self.table(d, stock)
+                    self.check_shipped_form(after, 1 - current, last)
+                    # gpt0 by way of gpt1 is two records on, from gpt1 one.
+                    before, now = (struct.unpack_from('<I', s, 532)[0] for s in (state[slot*SLOT:], after))
+                    self.assertEqual(now, before + (1 if slot else 2))
+                    # Entries: only the pairs' attributes. What follows the record carries over.
+                    allowed = {ATTRIBUTE(i) + 5 for i in range(2, 12)}
+                    old = state[slot*SLOT:(slot+1)*SLOT]
+                    self.assertEqual({i for i in range(1024, SLOT) if after[i] != old[i]}, allowed)
+                    self.assertEqual(after[568:584], old[568:584])      # the disk's GUID
+                    if not slot: self.assertEqual(after[:512], old[:512])
+                    # Stock's updater goes on from there.
+                    self.assertEqual(spl(stock_update(after)), (1, current))
+                    self.assertEqual(self.select(d, current, stock=stock)[0], 0)
+                    self.check_shipped_form(self.table(d, stock), current, last)
+
+    def test_what_follows_the_record_in_its_block_is_kept(self):
+        state = bytearray(flash(self.record())); state[0x4800:0x5000] = bytes(0x800); state[0x10000] = 0x5a
+        d = self.directory(bytes(state))
+        self.assertEqual(self.select(d, 1)[0], 0)
+        self.assertEqual(self.table(d)[0x4400:], state[0x4400:])
+
+    def test_a_bad_first_block_leaves_the_slots_second(self):
+        moved = b'\xff' * 0x20000 + self.record()       # where the SPL and stock then have it
+        d = self.directory(flash(moved)); before = self.table(d)
+        self.assertEqual(self.read(d, 2), ((0, 0), ''))
+        self.assertEqual(self.select(d, 1, 2)[0], 0)
+        after = self.table(d)
+        self.assertEqual(after[:0x20000], before[:0x20000])
+        self.assertEqual(spl(after[0x20000:0x40000].ljust(STATE, b'\xff')), (0, 1))
+        self.assertEqual(after[SLOT:], before[SLOT:])
+
+    def cut_everywhere(self, state, target):
+        """The power cut in every erase and page write of a switch to TARGET."""
+        cut = 0
+        while True:
+            cut += 1
+            d = self.directory(state)
+            r = self.run_flash(d, 'select', target, 0, cut=cut)
+            if r.returncode != 99:
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return cut - 1
+            boots = spl(self.table(d))
+            with self.subTest(cut=cut):
+                self.assertIsNotNone(boots, 'no table left')
+                # What the SPL boots is what the updater then says, and it goes on.
+                self.assertEqual(self.read(d), (boots, ''))
+                self.assertEqual(self.select(d, target)[0], 0)
+                self.assertEqual(spl(self.table(d))[1], target)
+                self.boots.append(boots[1])
+
+    def test_a_power_cut_anywhere_leaves_a_table_that_boots(self):
+        for name, (state, (_, current)) in self.starts().items():
+            with self.subTest(name):
+                self.boots = []
+                cuts = self.cut_everywhere(state, 1 - current)
+                self.assertGreater(cuts, 9)
+                # The old bank first, then the new one, never back.
+                self.assertEqual(self.boots, sorted(self.boots, key=lambda bank: bank != current))
+                self.assertEqual(set(self.boots), {0, 1})
+
+    def test_a_failed_write_keeps_the_old_selection(self):
+        # 1: torn write, 3: a wrong byte read back, 5: the new record reads
+        # back with an uncorrectable ECC error. From gpt0 the first write is
+        # gpt1's, from gpt1 it is gpt0's: the booted record is not touched.
+        shipped = flash(self.record())
+        for state in (shipped, stock_update(shipped)):
+            for fault in (1, 3, 5):
+                with self.subTest(slot=spl(state)[0], fault=fault):
+                    d = self.directory(state); target = 1 - spl(state)[1]
+                    rc, writes, err = self.select(d, target, fault)
+                    self.assertNotEqual(rc, 0)
+                    self.assertNotIn('keep the unit powered', err)
+                    self.assertEqual(self.table(d), state)
+                    self.assertEqual(self.select(d, target)[0], 0)
+                    self.assertEqual(spl(self.table(d)), (0, target))
+
+    def test_gpt0_failing_leaves_the_new_selection_in_gpt1(self):
+        d = self.directory()
+        rc, _, err = self.select(d, 1, 10)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(spl(self.table(d)), (1, 1))
+        self.assertEqual(self.table(d)[:SLOT], b'\xff' * SLOT)
+        self.assertEqual(self.read(d), ((1, 1), ''))
+
+    def test_a_slot_that_cannot_be_erased_is_reported_and_the_booted_one_kept(self):
+        # 4: no erase works; 6: every read after a write fails ECC; 8: torn,
+        # and the erase after it fails.
         for fault in (4, 6, 8):
             with self.subTest(fault=fault):
-                d = self.directory(); before = (d / 'boot-state').read_bytes()
-                rc, writes, err = self.select(d, 1, fault)
+                d = self.directory(); before = self.table(d)
+                rc, _, err = self.select(d, 1, fault)
                 self.assertNotEqual(rc, 0)
                 self.assertIn('keep the unit powered', err)
-                after = (d / 'boot-state').read_bytes()
-                self.assertEqual(after[SD_GPT_BYTES:], before[SD_GPT_BYTES:])
-                if fault in (4, 6):
-                    self.assertEqual(after, before)
-
-    def test_nothing_is_written_unless_the_block_holds_only_the_record(self):
-        d = self.directory()
-        state = bytearray((d / 'boot-state').read_bytes()); state[0x10000] = 0
-        (d / 'boot-state').write_bytes(state)
-        self.assertEqual(self.select(d, 1)[:2], (1, 0))
-        self.assertEqual((d / 'boot-state').read_bytes(), state)
-        # A bad first block, or a table that is not the stock one: refused.
-        d = self.directory(); before = (d / 'boot-state').read_bytes()
-        self.assertEqual(self.select(d, 1, 2)[:2], (1, 0))
-        bad = bytearray(sd_record()); bad[ATTRIBUTE(3) + 5] |= 0x80   # both env active
-        d = self.directory(bytes(bad))
-        self.assertEqual(self.select(d, 1)[:2], (1, 0))
-        self.assertEqual((d / 'boot-state').read_bytes()[:SD_GPT_BYTES], bytes(bad))
+                self.assertEqual(self.table(d)[:SLOT], before[:SLOT])
+                self.assertEqual(spl(self.table(d)), (0, 0))
 
     def kernel_kind(self, data, bank=0, fault=0, at=0):
         d = self.directory()

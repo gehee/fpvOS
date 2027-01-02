@@ -5,18 +5,19 @@
 ################################################################################
 
 # AnalogAscention is its own project: https://github.com/abdukir/AnalogAscention
-# The source is a release asset (analogascention-VERSION.tar.gz, made by git
-# archive), checked against analogascention.hash. The prebuilt radio images the
-# release also carries are not used: analogascention-radio builds them from
-# Open8030 and the patches in this source. A new release changes the version line
-# below and the hash file, and analogascention-radio's version and hash when it
-# moves the Open8030 commit.
+# The source is a commit, taken with git: the SDIO radio image and the
+# decoder changes for the P1 ground units are not in a release yet. Checked
+# against analogascention.hash. A release's prebuilt radio images are not used:
+# analogascention-radio builds them from Open8030 and the patches in this
+# source. A new version changes the version line below and the hash file, and
+# analogascention-radio's version and hash when it moves the Open8030 commit.
 #
 # To build a local checkout instead, without any download:
 # ANALOGASCENTION_OVERRIDE_SRCDIR=/path/to/AnalogAscention (in local.mk or on the
 # make command line); its firmware/open8030-analog*.patch are the ones built.
-ANALOGASCENTION_VERSION ?= 0.1.0-beta10
-ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention/releases/download/v$(ANALOGASCENTION_VERSION)
+ANALOGASCENTION_VERSION ?= 87293dade6fd2b242063cb373de765ea2608a4c0
+ANALOGASCENTION_SITE ?= https://github.com/abdukir/AnalogAscention.git
+ANALOGASCENTION_SITE_METHOD = git
 ANALOGASCENTION_LICENSE = GPL-3.0-or-later, GPL-2.0-or-later (radio link client), OFL-1.1 (font), MIT or Public Domain (stb_truetype)
 ANALOGASCENTION_LICENSE_FILES = LICENSE ui/font/OFL-ChakraPetch.txt ui/third_party/LICENSE-stb.txt
 
@@ -32,6 +33,8 @@ ANALOGASCENTION_MAKE_OPTS += \
 	MPP_LIB=$(STAGING_DIR)/usr/lib
 endif
 
+# (Without the application: the source only, analogascention-radio builds from it.)
+ifeq ($(BR2_PACKAGE_ANALOGASCENTION_APP),y)
 define ANALOGASCENTION_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) \
 		CROSS="$(TARGET_CROSS)" \
@@ -54,5 +57,6 @@ endef
 define ANALOGASCENTION_INSTALL_INIT_SYSV
 	$(INSTALL) -D -m 0755 $(@D)/packaging/fpvos/S75analogascention $(TARGET_DIR)/etc/init.d/S75analogascention
 endef
+endif
 
 $(eval $(generic-package))

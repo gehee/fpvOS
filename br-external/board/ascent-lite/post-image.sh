@@ -66,6 +66,64 @@ n=$(grep -n '^cd /usrdata/fpv/boot_ar8030' "$run" | head -n 1 | cut -d: -f1)
 { head -n $((n - 1)) "$run"; cat "$BOARD/fpv_run-hook.sh"; tail -n +"$n" "$run"; } > "$WORK/run.new"
 cat "$WORK/run.new" > "$run"
 
+# The Ascent Nexus X5, stock board type 4722 (18.21.17's BT_CXAIO, product
+# name Ascent_Nexus_X5), as 18.21.17 has it: told apart by 1.8-2.0 V on LSADC
+# channel 1 (18.21.10 takes that for "no match" and a Lite), run by
+# fpv_run_cx482.sh (18.21.10's fallback for a type it does not know), its radio
+# the Lite+'s chip firmware with bb_config_sky_cx4722.json (made from the
+# Lite+'s config by nexus-x5-radio.py) - for the stock radio as for fpvOS's
+# (air/start.sh). Nothing is changed in a stock image that has it already.
+f=$WORK/fpv/fpv/fpv_run_by_type.sh
+if ! grep -q 'ch1_mv -ge 1800' "$f"; then
+	n=$(grep -n '^	echo "no match, use default board_type=sky_cx482"$' "$f" | head -n 1 | cut -d: -f1)
+	[ -n "$n" ] && sed -n "$((n - 1))p" "$f" | grep -qx 'else' ||
+		die "fpv_run_by_type.sh: no 'no match' branch to put the Nexus X5 before"
+	{
+		head -n $((n - 2)) "$f"
+		printf '%s\n' 'elif [ $ch1_mv -ge 1800 ] && [ $ch1_mv -lt 2000 ]; then' \
+			'	#1.8<=1.9<2.0: the Nexus X5 (fpvOS, as stock 18.21.17)' \
+			'	board_type=4722'
+		tail -n +$((n - 1)) "$f"
+	} > "$WORK/by_type.new"
+	cat "$WORK/by_type.new" > "$f"
+fi
+# Its board version, 17 with both of gpio56 and gpio57 high, else 16, as stock
+# 18.21.17's fpv_run_cx482.sh reads it (get_board_ver) in the same place: the
+# camera is wired by it (kestrel-air's camera/wiring.h, KA_BOARD_VER).
+# 18.21.10 says 16 on every board. The Lite and Lite+ keep that.
+f=$WORK/fpv/fpv/fpv_run_cx482.sh
+if ! grep -q 'get_board_ver' "$f"; then
+	n=$(grep -n '^echo in > /sys/class/gpio/gpio57/direction' "$f" | head -n 1 | cut -d: -f1)
+	[ -n "$n" ] || die "fpv_run_cx482.sh: no gpio57 set up to read the Nexus X5's board version after"
+	{
+		head -n "$n" "$f"
+		printf '%s\n' '# fpvOS: the Nexus X5 board version, as stock 18.21.17 (get_board_ver)' \
+			'if [ "$board_type" = 4722 ] && [ "$(cat /sys/class/gpio/gpio56/value)" = 1 ] &&' \
+			'   [ "$(cat /sys/class/gpio/gpio57/value)" = 1 ]; then' \
+			'	board_ver=17' \
+			'fi'
+		tail -n +$((n + 1)) "$f"
+	} > "$WORK/run-ver.new"
+	cat "$WORK/run-ver.new" > "$f"
+fi
+radio=$WORK/fpv/fpv/boot_ar8030
+[ -f "$radio/bb_config_sky_cx4722.json" ] ||
+	"$BOARD/nexus-x5-radio.py" "$radio/bb_config_sky_cx472.json" "$radio/bb_config_sky_cx4722.json"
+f=$radio/boot_ar8030.sh
+if ! grep -q 'BOARD_TYPE == 4722' "$f"; then
+	n=$(grep -n '^else$' "$f" | head -n 1 | cut -d: -f1)
+	[ -n "$n" ] && sed -n "$((n - 1))p" "$f" | grep -q 'bb_fw=bb_demo_sky_cx472.img' ||
+		die "boot_ar8030.sh: no Lite+ branch to put the Nexus X5 after"
+	{
+		head -n $((n - 1)) "$f"
+		printf '%s\n' 'elif [ $BOARD_TYPE == 4722 ];then' \
+			'    bb_cfg=bb_config_sky_cx4722.json' \
+			'    bb_fw=bb_demo_sky_cx472.img'
+		tail -n +"$n" "$f"
+	} > "$WORK/boot_ar8030.new"
+	cat "$WORK/boot_ar8030.new" > "$f"
+fi
+
 # The unit's name on USB, in place of stock's "Vendor SerialGadget" and
 # "Vendor Ethernet": "Ascent Lite+ Air Unit - fpvOS" (or Lite) by Caddx in
 # normal mode, with " [update]" in the clean system (which runs a copy from
@@ -73,7 +131,7 @@ cat "$WORK/run.new" > "$run"
 # IDs and serial number stay stock's:
 # the PC tool and the flasher go by them, never by the name. fpvOS_usb names
 # bridge mode the same way, " [bridge]" (PRODUCT in its board settings).
-name='case $1 in 472) PRODUCT="Ascent Lite+ Air Unit - fpvOS" ;; 482) PRODUCT="Ascent Lite Air Unit - fpvOS" ;; *) PRODUCT="Ascent Air Unit - fpvOS" ;; esac'
+name='case $1 in 472) PRODUCT="Ascent Lite+ Air Unit - fpvOS" ;; 482) PRODUCT="Ascent Lite Air Unit - fpvOS" ;; 4722) PRODUCT="Ascent Nexus X5 - fpvOS" ;; *) PRODUCT="Ascent Air Unit - fpvOS" ;; esac'
 rename() { # script, sed program
 	grep -q 'MANUFACTURER="Vendor"' "$1" && grep -q "$2" "$1" ||
 		{ echo "$1: no stock USB name to replace" >&2; exit 1; }

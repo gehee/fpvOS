@@ -15,12 +15,19 @@ FPVOS_UPDATE_INSTALL_IMAGES = YES
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX),y)
 FPVOS_UPDATE_BOARD = ascent-vrx
 endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401),y)
+FPVOS_UPDATE_BOARD = ascent-f401
+endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 FPVOS_UPDATE_BOARD = p1-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
 FPVOS_UPDATE_BOARD = draco-air
+FPVOS_UPDATE_DEPENDENCIES += host-dtc
+endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR),y)
+FPVOS_UPDATE_BOARD = draco-lite-air
 FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIO),y)
@@ -47,7 +54,6 @@ FPVOS_UPDATE_BOARD = ascent-gt-pro
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
 FPVOS_UPDATE_BOARD = ascent-vrx-pro
-FPVOS_UPDATE_SERIAL = y
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO),y)
@@ -56,8 +62,8 @@ FPVOS_UPDATE_DEPENDENCIES += host-dtc
 endif
 
 # A NAND board: its profile, NAND tool, image checks and an embedded bootstrap
-# for the stock runtime. The serial backend (backends/serial/backend.mk) sets
-# these for boards updated another way.
+# for the stock runtime. A board updated another way (the VRX Pro, from its SD
+# card: backends/ascent-vrx-pro/backend.mk) sets these itself.
 FPVOS_UPDATE_PROFILE = $(@D)/backends/$(FPVOS_UPDATE_BOARD)/profile.json
 FPVOS_UPDATE_BOARD_SRCS = $(@D)/src/bootstrap-common.c $(@D)/backends/$(FPVOS_UPDATE_BOARD)/bootstrap.c \
 	$(@D)/bootstrap-resources.c $(@D)/nand.o $(@D)/backends/$(FPVOS_UPDATE_BOARD)/images.c
@@ -74,7 +80,7 @@ endef
 # The boards whose launcher also takes the installer packed (it unpacks it in
 # RAM). As stock's busybox 1.25 reads it: CRC32, and a dictionary that small
 # since xz -d takes that much memory.
-ifneq ($(filter skyzone-steadydigital draco,$(FPVOS_UPDATE_BOARD)),)
+ifneq ($(filter skyzone-steadydigital draco draco-lite-air draco-air,$(FPVOS_UPDATE_BOARD)),)
 define FPVOS_UPDATE_PACK_BOOTSTRAP_CMDS
 	xz -c --check=crc32 --lzma2=preset=9e,dict=2MiB $(@D)/fpvos-update \
 		> $(BINARIES_DIR)/fpvos-update-$(FPVOS_UPDATE_BOARD).xz
@@ -121,11 +127,18 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-vrx/backend.mk
 endif
 
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_F401),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-f401/backend.mk
+endif
+
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/p1-air/backend.mk
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/draco-air/backend.mk
+endif
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR),y)
+include $(FPVOS_UPDATE_SITE)/backends/draco-lite-air/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_SKYZONE_STEADYDIGITAL),y)
@@ -140,10 +153,8 @@ ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_GT_PRO),y)
 include $(FPVOS_UPDATE_SITE)/backends/ascent-gt-pro/backend.mk
 endif
 
-ifeq ($(FPVOS_UPDATE_SERIAL),y)
-include $(FPVOS_UPDATE_SITE)/backends/serial/backend.mk
-FPVOS_UPDATE_EMBED_CMDS =
-FPVOS_UPDATE_INSTALL_BOOTSTRAP_CMDS =
+ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_ASCENT_VRX_PRO),y)
+include $(FPVOS_UPDATE_SITE)/backends/ascent-vrx-pro/backend.mk
 endif
 
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_P1_GOGGLE),y)

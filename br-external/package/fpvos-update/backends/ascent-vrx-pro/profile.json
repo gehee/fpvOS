@@ -9,17 +9,21 @@
   "location_file": "/var/lib/kestrel/location",
   "battery_clock": "helper",
   "names": [
-    "none"
+    "manifest",
+    "boot.fit",
+    "rootfs.xz"
   ],
   "limits": [
-    512
+    4096,
+    33554432,
+    201326592
   ],
   "counts": [
-    1,
+    3,
     0
   ],
   "bundle_limits": [
-    512,
+    234885632,
     512
   ],
   "restore_sources": [],

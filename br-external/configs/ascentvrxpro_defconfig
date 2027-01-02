@@ -104,6 +104,10 @@ BR2_PACKAGE_HOSTAPD=y
 # BR2_PACKAGE_HOSTAPD_ACS is not set
 # BR2_PACKAGE_HOSTAPD_VLAN is not set
 BR2_PACKAGE_IW=y
+# The other way round, the goggle in a network that is there already
+# (fpvos-wifi join): busybox's udhcpc gets the address.
+BR2_PACKAGE_WPA_SUPPLICANT=y
+# BR2_PACKAGE_WPA_SUPPLICANT_WEXT is not set
 BR2_PACKAGE_IPTABLES=y
 # The SD boot chain, made from the stock boot images (boot/mkbootchain.py).
 BR2_PACKAGE_FPVOS_BOOTCHAIN=y

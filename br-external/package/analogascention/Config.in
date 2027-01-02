@@ -27,8 +27,17 @@ config BR2_PACKAGE_ANALOGASCENTION
 
 if BR2_PACKAGE_ANALOGASCENTION
 
+config BR2_PACKAGE_ANALOGASCENTION_APP
+	bool "receiver application"
+	default y
+	help
+	  The receiver application and its control and init scripts.
+	  Without it only the radio images are built and installed, for
+	  a kestrel-gnd that has the receiver built in.
+
 config BR2_PACKAGE_ANALOGASCENTION_BOARD
 	string "board file"
+	depends on BR2_PACKAGE_ANALOGASCENTION_APP
 	default "ascent_vrx_pro"
 	help
 	  Name of the board file in app/boards/ (without .c).

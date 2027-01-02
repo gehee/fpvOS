@@ -1,11 +1,12 @@
 # User guide
 
 How to fly and use fpvOS on the Caddx Ascent VRX Pro. This guide is for release
-**2026.12.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
+**2027.1.beta1**. Something not working? [Troubleshooting](TROUBLESHOOTING.md).
 
 - [The controls](#the-controls)
 - [The live view](#the-live-view)
 - [The menu](#the-menu)
+- [AR games](AR.md)
 - [Binding an air unit](#binding-an-air-unit)
 - [Channel, power and where you fly](#channel-power-and-where-you-fly)
 - [DVR and the gallery](#dvr-and-the-gallery)
@@ -25,7 +26,7 @@ directions repeat when you hold them.
 | **OK** | open the menu | start changing a setting, then apply it | play | pause, or replay at the end | |
 | **ESC** | open the gallery | step back: value, then blade, then close | back to live | back to the strip | back to the strip |
 | **Left / Right** | | pick a blade or tab; leave a change pending | browse | seek 5 s | |
-| **Up / Down** | | pick a row; change a value | **Down** asks to delete | | change the window |
+| **Up / Down** | **Up** turns [AR](AR.md) on, and again opens its panel; **Down** turns it off | pick a row; change a value | **Down** asks to delete | | change the window |
 | **REC** | start or stop recording, from any screen | | | | |
 | **BIND** | start a bind, press again to cancel | | | | |
 
@@ -71,7 +72,7 @@ Press **OK** on the live view. The menu opens on two folded **blades**:
 5. **ESC** steps back: the value, then the blade, then the menu closes.
 
 HUD settings and most DISPLAY settings apply as you change them. VIDEO, RADIO,
-DVR Source, Background Video, Screen Mode and WiFi AP wait for OK. An action
+DVR Source, Background Video, Screen Mode and WiFi wait for OK. An action
 row (like Bind) runs when you press OK.
 
 ### GOGGLE
@@ -85,7 +86,7 @@ row (like Bind) runs when you press OK.
 | | Dynamic HUD | OFF · SMALL · MEDIUM · EXTREME: how far the HUD moves with the aircraft |
 | | Debug Info | OFF · ON: a line of radio details under the right panel, for field tests. While ON, the VRX also keeps its log on the card (`fpvOS_<date>_<time>.log` next to the recordings, newest 30). The air unit keeps no flight logs on its flash |
 | **DISPLAY** | Theme | KESTREL · EMBER · ICE · MONO · VIOLET |
-| | Background Video | ON · OFF |
+| | Background Video | ON · OFF (VRX Pro, only with a video of your own at `/etc/kestrel/background.mp4`) |
 | | Picture Size | 60% to FULL, in steps of 5 |
 | | UI Scaling | 0.5x to 2.0x, in steps of 0.1 |
 | | Brightness | 0 to 100, in steps of 5 |
@@ -97,7 +98,7 @@ row (like Bind) runs when you press OK.
 | | USB Video | ON · OFF: the screen as a USB camera on a computer (see [USB Video](USB-VIDEO.md)) |
 | **SYSTEM** | Build, Version, Decoder | read-only |
 | | Screen Mode | Auto, or a mode your screen offers (`WxH @ N Hz`) |
-| | WiFi AP | ON · OFF (see [the spectator view](#the-wifi-spectator-view)) |
+| | WiFi | OFF · ACCESS POINT · JOIN NETWORK (see [the spectator view](#the-wifi-spectator-view)) |
 | | Where you fly | Amateur Licence, Area, Country and Timezone |
 
 **Frame Mode** is how a picture reaches the screen. **SPLIT** is the lowest
@@ -262,19 +263,29 @@ included. With a stock air unit the goggle estimates the air side.
 
 ## The WiFi spectator view
 
-Switch it on from **SYSTEM › WiFi AP**. It is **off after every boot** and the
-setting is not remembered.
+Switch it on from **SYSTEM › WiFi**, or from **Configuration › Wi-Fi** in the
+fpvOS Companion. **ACCESS POINT** is the goggle's own network. **JOIN NETWORK**
+puts the goggle on one that is there already. The setting is
+remembered: left on, it is on again some seconds after a boot. A network that is
+not there then is looked for once; choose **JOIN NETWORK** again to retry.
 
 - **Plug an external antenna into the goggle's WiFi uFL connector first.** The
   menu warns you.
 - It is a **2.4 GHz** transmitter: range-test your control link with it on
   before you fly that way.
-- Connect a phone or computer to **`fpvOS-XXXX`** (the last four hex digits of
+- With **ACCESS POINT**, connect a phone or computer to **`fpvOS-XXXX`** (the last four hex digits of
   the goggle's WiFi MAC). The default password is **`12345678`**; change the name
-  and password in `/etc/fpvos/wifi-ap` on the card if other people could be in
-  range. Up to four devices can connect. The **WiFi AP** row shows two QR
-  codes: one joins the network, the other opens the page.
-- Open **<http://192.168.4.1>**. The **LIVE** tab shows what the goggle shows,
+  and password in the Companion if other people could be in range. Up to four
+  devices can connect. The **WiFi** row shows two QR codes: one joins the
+  network, the other opens the page, **<http://192.168.4.1>**.
+- With **JOIN NETWORK**, the goggle joins the network set in the Companion, a
+  phone's hotspot or a router. The row then shows the page's address and its QR
+  code, for a phone on the same network. The network must be on 2.4 GHz and use
+  WPA2 (or have no password); one that hands out 192.168.3.x addresses is
+  refused, as those are the USB link's. The goggle does not use its internet.
+  **Everyone on that network can watch, and open or delete your recordings:**
+  join only one you trust.
+-  The page's **LIVE** tab shows what the goggle shows,
   HUD included, re-encoded for the phone at up to 30 frames a second within
   5 Mbit/s. A badge in the corner reads **LIVE**, **CATCHING UP**,
   **RECONNECTING** or **PAUSED**; tap it for the numbers. There is a

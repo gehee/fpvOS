@@ -9,7 +9,7 @@
 # FPVOS_USB_OVERRIDE_SRCDIR=/path/to/fpvOS_usb builds a local checkout instead.
 FPVOS_USB_SITE ?= https://github.com/gehee/fpvOS_usb.git
 FPVOS_USB_SITE_METHOD = git
-FPVOS_USB_VERSION ?= 5db861e82f96be254935d5a8afdb59c56acf2169
+FPVOS_USB_VERSION ?= f130de6a515ab54b88e5f07e16ff77781beeba02
 FPVOS_USB_LICENSE = GPL-2.0-or-later
 FPVOS_USB_LICENSE_FILES = LICENSE
 FPVOS_USB_BOARD = $(call qstrip,$(BR2_PACKAGE_FPVOS_USB_BOARD))

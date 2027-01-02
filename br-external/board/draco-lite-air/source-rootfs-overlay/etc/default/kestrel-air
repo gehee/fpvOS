@@ -1,0 +1,4 @@
+# Settings live on the UBIFS volume S45settings mounts here. Without it,
+# Kestrel still starts, on defaults in RAM, and logs a warning.
+STATE_DIR=/var/lib/kestrel-air
+PERSISTENT_STATE=1

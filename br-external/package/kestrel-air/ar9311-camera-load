@@ -53,9 +53,10 @@ else
     load_sensor "$SENSOR_MODULE" "$SENSOR_ARGS"
 fi
 # The ISP and CVISP load the board's tuning name (device tree): this sensor's.
-# Both boards' names, so this one script serves the P1 and the Draco air.
+# Every board's name, so this one script serves the P1 and both Draco air units.
 ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/p1-air-camera-tuning.bin
 ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/draco-air-camera-tuning.bin
+ln -sfn "$(basename "$TUNING")" /lib/firmware/artosyn/draco-lite-air-camera-tuning.bin
 modprobe ar-csi2 $CSI_ARGS
 modprobe ar-vif ${VIF_ARGS:-}
 modprobe ar-isp gates=1 seed=0 ${ISP_ARGS:-}

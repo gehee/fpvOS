@@ -136,9 +136,10 @@
 		line-name = "sd-panel-power";
 	};
 };
+/* Radio phase 12, as the P1 HD VRX (betafpv-p1-nano-vrx.dts), for 100 MHz. */
 &mmc_clocks {
 	status = "okay";
-	artosyn,clock-config = <0x87 2>, <0x80 0>;
+	artosyn,clock-config = <0x87 12>, <0x80 0>;
 };
 &mmc1 {
 	status = "okay";
@@ -269,6 +270,10 @@
 	status = "okay";
 	clock-frequency = <100000000>;
 	max-frequency = <50000000>;
+	/* 100 MHz with dw_mci-artosyn's sdio_overclock (the analog receiver). */
+	artosyn,sdio-overclock-hz = <100000000>;
+	/* The radio's interrupts on a thread of their own, above the analog decoder's. */
+	artosyn,sdio-irq-thread;
 	bus-width = <4>;
 	cap-sd-highspeed;
 	cap-sdio-irq;
