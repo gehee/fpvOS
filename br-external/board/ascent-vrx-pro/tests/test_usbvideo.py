@@ -16,7 +16,7 @@ import unittest
 
 BOARD = Path(__file__).resolve().parents[1]
 ROOT = BOARD.parents[2]
-SCRIPT = BOARD / 'rootfs-overlay/usr/sbin/fpvos-usb-video'
+SCRIPT = ROOT / 'br-external/package/fpvos-uvc/src/fpvos-usb-video'
 DAEMON = ROOT / 'br-external/package/fpvos-uvc/src/fpvos-uvc.c'
 PATCHES = ROOT / 'br-external/package/kestrel'
 

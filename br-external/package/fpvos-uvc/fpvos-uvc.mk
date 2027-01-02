@@ -18,6 +18,7 @@ endef
 
 define FPVOS_UVC_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/fpvos-uvc $(TARGET_DIR)/usr/sbin/fpvos-uvc
+	$(INSTALL) -D -m 0755 $(@D)/fpvos-usb-video $(TARGET_DIR)/usr/sbin/fpvos-usb-video
 endef
 
 $(eval $(generic-package))

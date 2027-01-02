@@ -1,6 +1,6 @@
-From 38b9f836218a63ccd11b9d2aacb67b6effe172bf Mon Sep 17 00:00:00 2001
+From 8deef3eb0a897eaf60779a8e687734c0e6a9c165 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Wed, 30 Dec 2026 22:21:11 +0000
+Date: Sat, 2 Jan 2027 16:26:04 +0000
 Subject: [PATCH] DVR > USB Video: the screen as a USB camera (VRX Pro)
 
 The screen, video and HUD, for fpvOS's USB camera (fpvos-uvc), beside the
@@ -22,6 +22,7 @@ adds the camera to the USB gadget. The row is there only where that is.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Tt97jiPC8AAHMfryFjp5BB
+Co-authored-by: tusc <9438017+tusc@users.noreply.github.com>
 ---
  CMakeLists.txt                |   6 +-
  app/main.cpp                  |  17 +++
@@ -52,11 +53,11 @@ Claude-Session: https://claude.ai/code/session_01Tt97jiPC8AAHMfryFjp5BB
  create mode 100644 tools/test/usb_video_test.cpp
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b703d2c..65c8a99 100644
+index e635d56..37290ea 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -147,7 +147,7 @@ kestrel_module(base FOLDERS base DEPS utils
- set(_hal_srcs hal/ffmpeg/vdec_ffmpeg.cpp hal/frame_length.cpp hal/plane_rules.cpp hal/wifi_ap.cpp
+ set(_hal_srcs hal/ffmpeg/vdec_ffmpeg.cpp hal/frame_length.cpp hal/plane_rules.cpp hal/wifi_ap.cpp hal/grey_scaler.cpp
                hal/rockchip/vop2_frame_length.cpp)
  if(USE_RKMPP)
 -    list(APPEND _hal_srcs hal/rockchip/vdec_rk.cpp hal/rockchip/mpp_encoder.cpp
@@ -64,16 +65,16 @@ index b703d2c..65c8a99 100644
                            hal/rockchip/rga_compositor.cpp hal/rockchip/rga_strips.cpp)
  endif()
  kestrel_module(hal FOLDERS hal DEPS base
-@@ -213,7 +213,7 @@ kestrel_module(platform FOLDERS platform DEPS hal bsp render display system
+@@ -257,7 +257,7 @@ kestrel_module(platform FOLDERS platform DEPS hal bsp render display system
      LIBS ${GFX_LIBRARIES} ${DRM_LIBRARIES} ${CAIRO_LIBRARIES})
  kestrel_module(dvr FOLDERS dvr DEPS platform system
      SOURCES dvr/camera_track.cpp dvr/rec_tracks.cpp dvr/h264_cfr.cpp dvr/hevc_repair.cpp dvr/dvr.cpp dvr/dvr_sink.cpp dvr/writer.cpp dvr/mp4.cpp
--            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp)
-+            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp dvr/usb_video.cpp)
- # The UI's model (ui/): the menu, the HUD's data and what it looks like,
- # engine-independent - no GPU, no toolkit. Two engines draw it, each on its
- # own GPU path and neither built on the other: the VRX Pro's (hud/, through
-@@ -365,6 +365,8 @@ if(KESTREL_TESTS)
+-            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp dvr/audio_encoder.cpp dvr/picture_sound.cpp)
++            dvr/dvr_library.cpp dvr/dvr_recover.cpp dvr/screenshot.cpp dvr/audio_encoder.cpp dvr/picture_sound.cpp dvr/usb_video.cpp)
+ # The recordings' audio track (DVR > Audio Record): its encoder is Opus,
+ # libopus (Buildroot's package opus), as on the AR9311 receivers
+ # (cmake/ascent.cmake). Without it the row is not offered and recordings have
+@@ -439,6 +439,8 @@ if(KESTREL_TESTS)
      kestrel_test(web_dvr_test httpd)
      # A picture of the screen for the Companion: the pixels, the one picture's states.
      kestrel_test(screenshot_test dvr)
@@ -83,7 +84,7 @@ index b703d2c..65c8a99 100644
      # box (a stand-in system: no radio, /sys or /proc) and the kept mode.
      kestrel_test(analog_rows_test hud)
 diff --git a/app/main.cpp b/app/main.cpp
-index ece8c21..a3f28c6 100644
+index 5c8eaf6..b2f01de 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
 @@ -3,6 +3,7 @@
@@ -92,11 +93,11 @@ index ece8c21..a3f28c6 100644
  
 +#include <algorithm>
  #include <cstdio>
+ #include <cstring>
  #include <memory>
- #include <string>
-@@ -241,6 +242,21 @@ int main(int argc, char **argv)
+@@ -249,6 +250,21 @@ int main(int argc, char **argv)
+         g_settings, codec, dvr_framerate > 0 ? dvr_framerate : 60, dvr_format, &signal_stop,
          g_settings.get(dvr::setting::dvr_dir));
-     dvr_lib::set_dir(g_settings.get(dvr::setting::dvr_dir));
  
 +    // DVR > USB Video: the screen as a USB camera, while the computer has it
 +    // open. The socket is there whatever the setting: fpvos-uvc may outlive a
@@ -115,8 +116,8 @@ index ece8c21..a3f28c6 100644
 +
      // Live video in a browser: http://<goggle>/ on the USB link or WiFi.
      WebStream::instance().set_radio(&radio_model.radio());
-     wifi_ap_set_page_port(g_settings.get(httpd::setting::web_port));
-@@ -297,6 +313,7 @@ int main(int argc, char **argv)
+     wifi_set_page_port(g_settings.get(httpd::setting::web_port));
+@@ -306,6 +322,7 @@ int main(int argc, char **argv)
  	bb_watchdog_stop();   // a deliberate exit is not a wedge
  	printf("Shutting down threads...\n");
  	DvrRecorder::instance().shutdown();
@@ -125,10 +126,10 @@ index ece8c21..a3f28c6 100644
  	if (renderer) {
  		ret = pthread_join(tid_rend, NULL);
 diff --git a/dvr/dvr.cpp b/dvr/dvr.cpp
-index a959723..fb397ee 100644
+index 49aa617..634c2bd 100644
 --- a/dvr/dvr.cpp
 +++ b/dvr/dvr.cpp
-@@ -180,7 +180,7 @@ int DVR::init(int frm_width, int frm_height) {
+@@ -206,7 +206,7 @@ int DVR::init(int frm_width, int frm_height) {
  		// A file: 60 fps at most (YouTube plays no faster, and drops or
  		// repeats frames of anything over), within 1% (a 120.19 Hz screen
  		// records every 2nd refresh, not every 3rd).
@@ -137,7 +138,7 @@ index a959723..fb397ee 100644
  		rga_div = (int)std::ceil(hzd / want - 1e-6);
  		if (rga_div < 1) rga_div = 1;
  		const double fps_d = hzd > 0 ? hzd / rga_div : 60;
-@@ -247,7 +247,9 @@ int DVR::init(int frm_width, int frm_height) {
+@@ -274,7 +274,9 @@ int DVR::init(int frm_width, int frm_height) {
  	// SPS/PPS first, exactly as the FPV path primes its parameter sets.
  	if (cam_open() && !screen_enc->header().empty())
  		cam_->write_header(screen_enc->header().data(), screen_enc->header().size());
@@ -148,7 +149,7 @@ index a959723..fb397ee 100644
  		printf("DVR: screen encoder for the web view, %dx%d at %d fps, %d kbit/s\n",
  		       frm_width, frm_height, screen_fps, bitrate / 1000);
  	else if (leader)
-@@ -328,6 +330,7 @@ void DVR::run_screen_rga() {
+@@ -355,6 +357,7 @@ void DVR::run_screen_rga() {
  		uint32_t last_epoch = 0;
  		int lvx = 0, lvy = 0, lvw = 0, lvh = 0;
  		int lsx = 0, lsy = 0, lsw = 0, lsh = 0;   // and the part of the picture in it
@@ -156,7 +157,7 @@ index a959723..fb397ee 100644
  		// Paused (DvrRecorder::paused): the slots while it lasts are left out
  		// of the count, so the file goes on from where it stopped.
  		int64_t pause_off = 0, last_raw = -1;
-@@ -343,7 +346,10 @@ void DVR::run_screen_rga() {
+@@ -370,7 +373,10 @@ void DVR::run_screen_rga() {
  				// each on the second refresh it is shown.
  				if ((n++ % 32) == 0) {
  					int dom = tap.dominant_parity(div);
@@ -168,7 +169,7 @@ index a959723..fb397ee 100644
  				}
  				if ((int)(seq % div) != parity) continue;
  			}
-@@ -378,6 +384,8 @@ void DVR::run_screen_rga() {
+@@ -405,6 +411,8 @@ void DVR::run_screen_rga() {
  			if (same && fresh_wanted()) same = false;
  			// So does a screenshot: it needs a composite of its own.
  			if (same && shot::box().wanted()) same = false;
@@ -177,7 +178,7 @@ index a959723..fb397ee 100644
  			if (same) {
  				p.video.reset();
  				tap.sample_done();
-@@ -406,6 +414,16 @@ void DVR::run_screen_rga() {
+@@ -433,6 +441,16 @@ void DVR::run_screen_rga() {
  				n_fail++;
  				continue;
  			}
@@ -194,7 +195,7 @@ index a959723..fb397ee 100644
  			if (shot::box().wanted()) give_shot(idx);
  			blend_hist[us / 250 < 63 ? us / 250 : 63]++;
  			if (us > blend_max) blend_max = us;
-@@ -504,6 +522,12 @@ void DVR::run_screen_rga() {
+@@ -532,6 +550,12 @@ void DVR::run_screen_rga() {
  	};
  	auto handle = [&](const Shot& s) {
  		if (s.idx < 0 && last_written < 0) { if (!leader) hand_on(s.slot); return; }   // nothing to repeat yet
@@ -207,7 +208,7 @@ index a959723..fb397ee 100644
  		// Slots nobody filled (the sampler late, the encoder behind) and
  		// unchanged ones are skip frames: the file stays on the slot grid.
  		if (last_written >= 0) {
-@@ -565,6 +589,7 @@ void DVR::run_screen_rga() {
+@@ -593,6 +617,7 @@ void DVR::run_screen_rga() {
  	}
  	sampling = false;
  	if (sampler.joinable()) sampler.join();
@@ -215,7 +216,7 @@ index a959723..fb397ee 100644
  	if (leader) {
  		std::lock_guard<std::mutex> lk(leader->follow_m);
  		leader->follower = nullptr;
-@@ -598,11 +623,11 @@ void DVR::run_screen_rga() {
+@@ -626,11 +651,11 @@ void DVR::run_screen_rga() {
  		fflush(stdout);
  		return;
  	}
@@ -229,7 +230,7 @@ index a959723..fb397ee 100644
  	       (unsigned long long)n_slots, (unsigned long long)n_same, (unsigned long long)n_late,
  	       (unsigned long long)n_busy, (unsigned long long)n_fail, (unsigned long long)n_nothing,
  	       med_i * 0.25, p99_i * 0.25, blend_max / 1000.0);
-@@ -1043,7 +1068,8 @@ bool DvrRecorder::start_recording() {
+@@ -1073,7 +1098,8 @@ bool DvrRecorder::start_recording() {
  
      // One screen sampler at a time: the web view's encoder makes way for a
      // screen recording, and then follows its sampler (web_reconcile).
@@ -239,7 +240,7 @@ index a959723..fb397ee 100644
  
      // Everything made from here on - the DVR's thread, the writer's, the
      // encoder's - is scheduled as an ordinary thread (OrdinaryScheduling).
-@@ -1062,6 +1088,7 @@ bool DvrRecorder::start_recording() {
+@@ -1092,6 +1118,7 @@ bool DvrRecorder::start_recording() {
      // Measured on the VRX with H.265 at 100: no picture missed, none with the
      // encoder behind, RGA ~5.3 ms a frame, the live picture ~0.5 ms later.
      if (screen) dvr->set_fps_cap(settings_->get(dvr::setting::dvr_screen_fps));
@@ -247,7 +248,7 @@ index a959723..fb397ee 100644
      // Room kept on the card while it records, and the recording ended when
      // the card stops taking it (numbered: a later one is not ended for it).
      const uint64_t seq = ++seq_next_;
-@@ -1201,7 +1228,7 @@ void DvrRecorder::finish_recording(std::shared_ptr<DVR> dvr, pthread_t tid, cons
+@@ -1237,7 +1264,7 @@ void DvrRecorder::finish_recording(std::shared_ptr<DVR> dvr, pthread_t tid, cons
      // A phone still watching gets its own screen encoder back.
      {
          std::lock_guard<std::mutex> lk(m_);
@@ -256,7 +257,7 @@ index a959723..fb397ee 100644
      }
      std::lock_guard<std::mutex> ctl(ctl_);
      web_reconcile();
-@@ -1287,7 +1314,7 @@ void DvrRecorder::start_web(const std::shared_ptr<DVR>& leader) {
+@@ -1323,7 +1350,7 @@ void DvrRecorder::start_web(const std::shared_ptr<DVR>& leader) {
      web_dvr_ = dvr;
      web_tid_ = tid;
      web_leader_ = leader;
@@ -265,7 +266,7 @@ index a959723..fb397ee 100644
  }
  
  void DvrRecorder::stop_web() {
-@@ -1302,15 +1329,27 @@ void DvrRecorder::stop_web() {
+@@ -1338,15 +1365,27 @@ void DvrRecorder::stop_web() {
  }
  
  void DvrRecorder::web_reconcile() {
@@ -294,7 +295,7 @@ index a959723..fb397ee 100644
      if (!want) {
          stop_web();
          return;
-@@ -1321,7 +1360,7 @@ void DvrRecorder::web_reconcile() {
+@@ -1357,7 +1396,7 @@ void DvrRecorder::web_reconcile() {
      if (screen_finishing) return;
      // A screen recording owns the screen's one sampler: the web view's
      // encoder follows it.
@@ -303,7 +304,7 @@ index a959723..fb397ee 100644
      if (web_dvr_ && web_leader_ != lead) stop_web();
      start_web(lead);
  }
-@@ -1356,6 +1395,56 @@ void DvrRecorder::set_shot_watching(bool on) {
+@@ -1392,6 +1431,56 @@ void DvrRecorder::set_shot_watching(bool on) {
      }).detach();
  }
  
@@ -360,7 +361,7 @@ index a959723..fb397ee 100644
  void DvrRecorder::web_retry() {
      {
          std::lock_guard<std::mutex> lk(m_);
-@@ -1439,6 +1528,7 @@ void DvrRecorder::shutdown() {
+@@ -1475,6 +1564,7 @@ void DvrRecorder::shutdown() {
          std::lock_guard<std::mutex> lk(m_);
          web_want_ = false;
          shot_want_ = false;
@@ -368,17 +369,17 @@ index a959723..fb397ee 100644
          shut_ = true;     // a viewer arriving now starts nothing (the web view stops after us)
      }
      stop_recording();
-@@ -1448,4 +1538,5 @@ void DvrRecorder::shutdown() {
+@@ -1484,4 +1574,5 @@ void DvrRecorder::shutdown() {
          finished_cv_.wait(lk, [this] { return !finishing_; });
      }
      stop_web();
 +    stop_usb();
  }
 diff --git a/dvr/dvr.hpp b/dvr/dvr.hpp
-index afa4023..1e87d21 100644
+index 401afac..bc72436 100644
 --- a/dvr/dvr.hpp
 +++ b/dvr/dvr.hpp
-@@ -45,6 +45,7 @@ enum DvrFormat {
+@@ -46,6 +46,7 @@ enum DvrFormat {
  
  #include "dvr/writer.hpp"
  #include "dvr/recording_target.hpp"
@@ -386,7 +387,7 @@ index afa4023..1e87d21 100644
  
  class DVR {
      private:
-@@ -134,6 +135,11 @@ class DVR {
+@@ -145,6 +146,11 @@ class DVR {
          void run_screen_rga();
          // A screen encoder that writes no file: the web view's (to_file false).
          bool to_file = true;
@@ -398,7 +399,7 @@ index afa4023..1e87d21 100644
          int  enc_bitrate = 0;    // bps, 0: the recording's 16 Mbit/s
          std::string comment_;    // set_comment()'s
          std::shared_ptr<dvr::RecInbox> inbox_;   // set_inbox()'s
-@@ -276,6 +282,11 @@ class DVR {
+@@ -287,6 +293,11 @@ class DVR {
          // Before init(): take the screen from l's sampler (an RGA recorder
          // already running) instead of sampling it.
          void set_leader(DVR* l) { leader = l; }
@@ -410,7 +411,7 @@ index afa4023..1e87d21 100644
          // Every encoded picture of a screen encoder also to fn (nullptr: none).
          void set_sink(std::function<bool(const uint8_t*, size_t, int)> fn) {
              std::lock_guard<std::mutex> lk(sink_m);
-@@ -400,6 +411,15 @@ class DvrRecorder : public RecordingTarget {
+@@ -420,6 +431,15 @@ class DvrRecorder : public RecordingTarget {
          // screen encoder runs until it has one - its sampler hands the
          // composite it made to shot::box(). Any thread.
          void set_shot_watching(bool on);
@@ -426,7 +427,7 @@ index afa4023..1e87d21 100644
          // Set up the web view's encoder again if it is wanted but missing
          // (it could not start: the screen not known yet, no encoder).
          void web_retry();
-@@ -429,6 +449,8 @@ class DvrRecorder : public RecordingTarget {
+@@ -449,6 +469,8 @@ class DvrRecorder : public RecordingTarget {
          void web_reconcile();
          void start_web(const std::shared_ptr<DVR>& leader);
          void stop_web();
@@ -435,7 +436,7 @@ index afa4023..1e87d21 100644
          void attach_web(DVR* d);
          WebHooks             web_hooks_;
          bool                 web_want_ = false;
-@@ -438,6 +460,10 @@ class DvrRecorder : public RecordingTarget {
+@@ -458,6 +480,10 @@ class DvrRecorder : public RecordingTarget {
          std::shared_ptr<DVR> web_dvr_;
          std::shared_ptr<DVR> web_leader_;           // the recording web_dvr_ follows, if any
          pthread_t            web_tid_ = 0;
@@ -447,10 +448,10 @@ index afa4023..1e87d21 100644
          std::mutex           ctl_;    // one start or stop at a time (see start_recording)
          mutable std::mutex   m_;      // the fields below, briefly
 diff --git a/dvr/settings.hpp b/dvr/settings.hpp
-index e332c41..d37597c 100644
+index 99f9cd4..608f078 100644
 --- a/dvr/settings.hpp
 +++ b/dvr/settings.hpp
-@@ -31,5 +31,10 @@ inline constexpr Setting<int> dvr_on_loss{"dvr_on_loss", 0};
+@@ -39,5 +39,10 @@ inline constexpr Setting<int> dvr_on_loss{"dvr_on_loss", 0};
  // The web view's screen encoder: frames a second, and its ceiling, kbps.
  inline constexpr Setting<int> web_fps{"web_fps", 30};
  inline constexpr Setting<int> web_kbps{"web_kbps", 5000};
@@ -1039,10 +1040,10 @@ index 0000000..f421b8e
 +
 +#endif
 diff --git a/hud/osd.hpp b/hud/osd.hpp
-index 6a3f017..50f00f4 100644
+index c29e2aa..b5cfc49 100644
 --- a/hud/osd.hpp
 +++ b/hud/osd.hpp
-@@ -707,6 +707,7 @@ class OSD : public display::VideoListener {
+@@ -862,6 +862,7 @@ class OSD : public display::VideoListener {
          void prefs_take(const kestrel_ui::UiPreferences& p);
          kestrel_ui::DisplayCaps disp_caps() const;
          kestrel_ui::DvrCaps dvr_caps() const;
@@ -1051,10 +1052,10 @@ index 6a3f017..50f00f4 100644
          // What the menu asked of the link's parts, shown until each has
          // carried it out (hud/link_view.hpp).
 diff --git a/hud/osd_menu_rows.cpp b/hud/osd_menu_rows.cpp
-index 6fa5f93..793e05c 100644
+index d3ba919..380acfb 100644
 --- a/hud/osd_menu_rows.cpp
 +++ b/hud/osd_menu_rows.cpp
-@@ -262,6 +262,15 @@ kestrel_ui::DisplayCaps OSD::disp_caps() const {
+@@ -271,6 +271,15 @@ kestrel_ui::DisplayCaps OSD::disp_caps() const {
      return caps;
  }
  
@@ -1070,15 +1071,15 @@ index 6fa5f93..793e05c 100644
  kestrel_ui::DvrCaps OSD::dvr_caps() const {
      kestrel_ui::DvrCaps caps;
      // A reading where the screen cannot be recorded: FPV is all there is.
-@@ -269,6 +278,7 @@ kestrel_ui::DvrCaps OSD::dvr_caps() const {
-     // REC starts and stops; the gallery has its own side of the menu.
-     // When Signal Lost: where the analog receiver is (its screen recordings).
-     caps.on_loss = analog_offered();
+@@ -283,6 +292,7 @@ kestrel_ui::DvrCaps OSD::dvr_caps() const {
+     caps.audio_record = dvr::AudioEncoder::available() && !analog_on();
+     // Wind Filter: where that sound is recorded or played.
+     caps.wind_filter = (dvr::AudioEncoder::available() || sound::LiveSound::available()) && !analog_on();
 +    caps.usb_video = platform::caps().screen_enc && dvr::usb_video::available();
      return caps;
  }
  
-@@ -571,6 +581,11 @@ void OSD::ui_own_controls(kestrel_ui::BackendState& b) {
+@@ -562,6 +572,11 @@ void OSD::ui_own_controls(kestrel_ui::BackendState& b) {
          format_card_.update(dvr_tab, dvr_tab && ui_selected_id() == "format_card", kestrel_ui::monotonic_us());
          format_card_.control(b, kestrel_ui::monotonic_us());
          usb_storage_.control(b);
@@ -1089,8 +1090,8 @@ index 6fa5f93..793e05c 100644
 +        }
      }
  
-     // SYSTEM: the build, and the WiFi AP (its name, password and channel the help).
-@@ -767,6 +782,13 @@ bool OSD::ui_own_apply(const std::string& id, int value) {
+     // SYSTEM: the build, and the WiFi (its name, password and channel, or the network joined, the help).
+@@ -768,6 +783,13 @@ bool OSD::ui_own_apply(const std::string& id, int value) {
          printf("menu: DVR > USB Storage: %s\n", said.c_str());
          return true;
      }
@@ -1334,22 +1335,22 @@ index 0000000..6c6ae7f
 +    return 0;
 +}
 diff --git a/ui/menu_caps.hpp b/ui/menu_caps.hpp
-index b80dad8..ae8c457 100644
+index 717c15b..d8112bf 100644
 --- a/ui/menu_caps.hpp
 +++ b/ui/menu_caps.hpp
-@@ -73,6 +73,7 @@ struct DvrCaps {
-     bool gallery = false;        // a Gallery row, where the gallery is opened from the menu
-     bool whole_card = false;     // Format erases the whole SD card, not the recordings partition
+@@ -75,6 +75,7 @@ struct DvrCaps {
      bool on_loss = false;        // When Signal Lost: a screen recording paused while no picture comes
+     bool audio_record = false;   // an Audio Record row: this receiver records the air unit's microphone
+     bool wind_filter = false;    // a Wind Filter row: this receiver records or plays that sound
 +    bool usb_video = false;      // USB Video: the screen as a USB camera
  };
  // The analog receiver (the VRX Pro's AnalogAscention), where it is installed.
  // While it is on, the air unit's blade holds its tabs: VIDEO its picture,
 diff --git a/ui/menu_rows.cpp b/ui/menu_rows.cpp
-index 002fc76..cb83b76 100644
+index 6444c33..b076846 100644
 --- a/ui/menu_rows.cpp
 +++ b/ui/menu_rows.cpp
-@@ -500,6 +500,11 @@ std::vector<MenuRow> dvr_rows(const DvrCaps& caps, const UiPreferences& p) {
+@@ -495,6 +495,11 @@ std::vector<MenuRow> dvr_rows(const DvrCaps& caps, const UiPreferences& p) {
            "while it is on. Eject it on the computer, then turn it off. Off again after a restart."
          : "The recordings partition as a USB drive on your computer: copy or delete recordings there. Nothing "
            "records while it is on. Eject it on the computer, then turn it off. Off again after a restart."));
@@ -1362,15 +1363,15 @@ index 002fc76..cb83b76 100644
          ? external("format_card", "Format SD Card", "Erases the whole SD card and makes it one exFAT partition for recordings. Settings and pairing "
                                                          "are kept. Enter, then Enter again within 5 s.")
 diff --git a/ui/menu_rows_tests.cpp b/ui/menu_rows_tests.cpp
-index 42b42e3..a40bc5b 100644
+index 4352bb9..77ad3e7 100644
 --- a/ui/menu_rows_tests.cpp
 +++ b/ui/menu_rows_tests.cpp
-@@ -280,6 +280,8 @@ int main() {
+@@ -295,6 +295,8 @@ int main() {
          check(!find(dvr_rows(dvr), "dvr_source")->editable, "Source a reading without the screen");
          dvr.screen_source = true;
          check(find(dvr_rows(dvr), "dvr_source")->editable, "Source a choice with the screen");
 +        dvr.usb_video = true;
 +        check(names(dvr_rows(dvr)) == "Source, Record on Arm, Folder, Space Left, USB Storage, USB Video, Format DVR", "USB Video under USB Storage, where the receiver has it");
          DvrCaps ascent{false, true, true, true};
-         check(names(dvr_rows(ascent)) == "Source, Recording, Record on Arm, Gallery, Folder, Space Left, USB Storage, Format SD Card", "DVR on the AR9311s");
-         {
+         ascent.audio_record = true;
+         check(names(dvr_rows(ascent)) == "Source, Recording, Record on Arm, Audio Record, Gallery, Folder, Space Left, USB Storage, Format SD Card", "DVR on the AR9311s");

@@ -40,9 +40,13 @@ composited or encoded.
 | Step | Estimate |
 |---|---|
 | Video and HUD put together (RGA) | ~5 ms |
-| JPEG (the RK3568's encoder) | ~10 ms |
+| JPEG (the RK3568's encoder), 1080p | 23 ms or more |
 | USB 2, 250 KB a picture, with what the kernel queues ahead | ~10-14 ms |
-| **Before the computer's app** | **~25-30 ms** |
+| **Before the computer's app** | **~40 ms or more** |
+
+**At 1080p expect about 30 pictures a second**, with 60 asked for too: that is
+what a PC got in a test. The JPEG encoder is the likely limit. Rockchip's
+datasheet gives it 90 million pixels a second, 43 pictures of 1080p at most.
 
 What keeps it there:
 
@@ -84,7 +88,7 @@ the two. Each is 4.2 ms.
 
 | Part | Where | Does |
 |---|---|---|
-| `fpvos-usb-video` | the VRX Pro's overlay, `/usr/sbin/` | adds the UVC function to the USB gadget, runs `fpvos-uvc`, takes both out again |
+| `fpvos-usb-video` | the same package, `/usr/sbin/` | adds the UVC function to the USB gadget, runs `fpvos-uvc`, takes both out again |
 | `fpvos-uvc` | `br-external/package/fpvos-uvc` | answers the computer for the camera, passes on the pictures |
 | `dvr/usb_video.*`, `hal/rockchip/mpp_jpeg.*` | kestrel-gnd (`package/kestrel/0010-dvr-usb-video.patch`) | the screen's composites, as JPEGs, to `/run/kestrel-usb-video.sock` |
 
