@@ -19,6 +19,10 @@
 # reason Buildroot treats versions as immutable. The same goes for a moved
 # tag - never move a release tag.
 #
+# 00*.patch beside this file is applied on top of the pin: work not in
+# kestrel-gnd yet. One that is merged there goes from here when the pin moves.
+# KESTREL_OVERRIDE_SRCDIR builds a checkout as it is, without them.
+#
 # Overrides, all from the environment:
 #   KESTREL_VERSION=<tag|sha>  build one exact revision, ignoring the pin
 #   KESTREL_BRANCH=<name>      build a branch's CURRENT head without a local

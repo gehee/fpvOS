@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 21:18:02 +0000
+Subject: [PATCH] SYSTEM > Fan: the usual speed, or by the temperature (VRX
+ Pro)
+
+The VRX Pro's fan runs at a fixed 80 % whatever the temperature. fpvOS's
+fpvos-fan can make it follow the processor's temperature instead; this is the
+menu's choice of the two, FIXED 80% (the default) or SMART.
+
+The choice (fan_smart) is given to fpvos-fan in /run/fpvos-fan.mode, at start
+and when it changes: it takes effect within a couple of seconds, with no
+restart. The row is there only where the firmware has fpvos-fan.
+
+On SMART the row shows the speed the fan is at, read back from its PWM once a
+second while the menu is open: SMART 40%.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Tt97jejDHHXcXgqDFEGpiy
+---
+ CMakeLists.txt               |  1 +
+ app/main.cpp                 |  4 ++++
+ hud/osd.hpp                  |  2 ++
+ hud/osd_menu_rows.cpp        | 19 ++++++++++++++++-
+ hud/osd_ui.cpp               |  2 ++
+ hud/settings.hpp             |  2 ++
+ platform/fan_mode.hpp        | 51 ++++++++++++++++++++++++++++++++++++++++++++
+ tools/test/fan_mode_test.cpp | 48 +++++++++++++++++++++++++++++++++++++++++
+ ui/menu_caps.hpp             |  1 +
+ ui/menu_rows.cpp             |  4 ++++
+ ui/menu_rows.hpp             |  3 ++-
+ ui/menu_rows_tests.cpp       |  3 +++
+ 12 files changed, 138 insertions(+), 2 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e635d56..b20d327 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -424,4 +424,5 @@ if(KESTREL_TESTS)
+     kestrel_test(std_modes_test)      # display/kms/std_modes.h: header only
+     kestrel_test(edid_caps_test)      # display/kms/edid_caps.h: header only
++    kestrel_test(fan_mode_test)       # platform/fan_mode.hpp: header only
+     kestrel_test(sync_verified_test)  # display/sync_verified.hpp: header only
+     kestrel_test(rows_race_test)      # display/rows_race.hpp: header only
+diff --git a/app/main.cpp b/app/main.cpp
+index 5c8eaf6..9c96bd6 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -31,4 +31,5 @@
+ #include "kestrel_gnd_config.h"
+ #include "kestrel_gnd_features.h"
++#include "platform/fan_mode.hpp"
+ #include "platform/platform.hpp"
+ #include "radio/ar8030_sky.hpp"
+@@ -257,4 +258,7 @@ int main(int argc, char **argv)
+         WebStream::instance().start(g_settings.get(httpd::setting::web_port));
+ 
++    // SYSTEM > Fan: fpvos-fan keeps the usual speed until it is told.
++    if (platform::fan::available() && !platform::fan::apply(g_settings.get(hud::setting::fan_smart)))
++        printf("fan: its mode could not be set\n");
+ 
+     if (osd) {
+diff --git a/hud/osd.hpp b/hud/osd.hpp
+index c29e2aa..ca2a12b 100644
+--- a/hud/osd.hpp
++++ b/hud/osd.hpp
+@@ -573,4 +573,6 @@ class OSD : public display::VideoListener {
+         int cal_sync_was_ = 0;                 // Refresh Sync before it (stopped: back to it)
+         std::string cal_summary_;              // what it found, on its row
++        uint64_t fan_read_us_ = 0;             // SYSTEM > Fan on SMART: its speed, and when it was read
++        int fan_percent_ = -1;
+         std::atomic<int> cal_tone_{-1};        // a beep for the front panel's thread (take_cal_tone)
+         static constexpr int kCalToneCue = 0, kCalToneStop = 1, kCalToneNo = 2, kCalToneDone = 4;   // PanelTone's
+diff --git a/hud/osd_menu_rows.cpp b/hud/osd_menu_rows.cpp
+index d3ba919..dbc1837 100644
+--- a/hud/osd_menu_rows.cpp
++++ b/hud/osd_menu_rows.cpp
+@@ -20,4 +20,5 @@
+ #include "display/screen_rescue.hpp"
+ #include "base/camera_lead.hpp"
++#include "platform/fan_mode.hpp"
+ 
+ #include <algorithm>
+@@ -565,5 +566,15 @@ void OSD::ui_own_controls(kestrel_ui::BackendState& b) {
+     }
+ 
+-    // SYSTEM: the build, and the WiFi (its name, password and channel, or the network joined, the help).
++    // SYSTEM: the fan, the build, and the WiFi (its name, password and channel, or the network joined, the help).
++    if (platform::fan::available()) {
++        // SMART with the speed it has the fan at, read once a second.
++        const bool smart = settings_.get(hud::setting::fan_smart);
++        const uint64_t t = kestrel_ui::monotonic_us();
++        if (!smart || !ui_.menu_open) fan_read_us_ = 0;
++        else if (!fan_read_us_ || t - fan_read_us_ >= 1000000) { fan_read_us_ = t; fan_percent_ = platform::fan::percent(); }
++        const bool known = fan_read_us_ && fan_percent_ >= 0;
++        setting("fan", smart ? 1 : 0,
++                {{0, "FIXED 80%"}, {1, known ? "SMART " + std::to_string(fan_percent_) + "%" : "SMART"}}, false);
++    }
+     reading("build", KESTREL_GND_BUILD_TIME);
+     // The version and the source it was built from, as on the AR9311s.
+@@ -779,4 +790,10 @@ bool OSD::ui_own_apply(const std::string& id, int value) {
+         return true;
+     }
++    if (id == "fan") {
++        if (!platform::fan::apply(value != 0)) throw std::runtime_error("The fan's mode could not be set.");
++        settings_.set(hud::setting::fan_smart, value != 0);
++        printf("menu: SYSTEM > Fan: %s\n", value ? "SMART" : "FIXED 80%");
++        return true;
++    }
+     if (id == "wifi") { wifi_set(WifiMode(value)); return true; }   // kept: so again after a boot
+     if (id == "calibrate_screen") { open_cal_intro("", 0); return true; }
+diff --git a/hud/osd_ui.cpp b/hud/osd_ui.cpp
+index 8f7aa3f..4964bf5 100644
+--- a/hud/osd_ui.cpp
++++ b/hud/osd_ui.cpp
+@@ -11,4 +11,5 @@
+ #include "ui/receiver_controls.hpp"
+ #include "ui/channel_controls.hpp"
++#include "platform/fan_mode.hpp"
+ #include "platform/supply.hpp"
+ 
+@@ -61,4 +62,5 @@ void OSD::ui_update(uint64_t now) {
+     m.menu.analog = analog_caps();
+     m.menu.system.analog_diag = analog_on();   // SYSTEM > ANALOG RECEIVER > Diagnostic Capture
++    m.menu.system.fan = platform::fan::available();
+     // HUD > Trick Library: the tricks, for its keys (the page draws them from motion/).
+     if (!b.trick_library || b.trick_library->size() != motion::trick_moves().size()) {
+diff --git a/hud/settings.hpp b/hud/settings.hpp
+index 6014e06..9110209 100644
+--- a/hud/settings.hpp
++++ b/hud/settings.hpp
+@@ -157,4 +157,6 @@ inline constexpr Setting<int> osd_zpos{"osd_zpos", 2};
+ inline constexpr Setting<int> osd_refresh{"osd_refresh", 1000};
+ inline constexpr Setting<bool> stats{"stats", false};
++// SYSTEM > Fan (platform/fan_mode.hpp): by the temperature, or the usual speed.
++inline constexpr Setting<bool> fan_smart{"fan_smart", false};
+ 
+ }  // namespace hud::setting
+diff --git a/platform/fan_mode.hpp b/platform/fan_mode.hpp
+new file mode 100644
+index 0000000..1b1ab19
+--- /dev/null
++++ b/platform/fan_mode.hpp
+@@ -0,0 +1,51 @@
++#pragma once
++// SYSTEM > Fan (VRX Pro): the usual fixed speed, or one that follows the
++// temperature. fpvOS's fpvos-fan sets the fan and reads the mode from kMode
++// every couple of seconds; with no mode there it keeps the usual speed.
++#include <cstdio>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <unistd.h>
++
++namespace platform::fan {
++
++inline constexpr const char* kHelper = "/usr/sbin/fpvos-fan";
++inline constexpr const char* kMode = "/run/fpvos-fan.mode";
++
++// This firmware has it.
++inline bool available(const char* helper = kHelper) { return access(helper, X_OK) == 0; }
++
++// Written whole (a rename), so that it is never read half done.
++inline bool apply(bool smart, const std::string& path = kMode) {
++    const std::string tmp = path + ".tmp";
++    FILE* f = fopen(tmp.c_str(), "we");
++    if (!f) return false;
++    const bool wrote = fputs(smart ? "smart\n" : "fixed\n", f) >= 0;
++    if (fclose(f) != 0 || !wrote || rename(tmp.c_str(), path.c_str()) != 0) {
++        unlink(tmp.c_str());
++        return false;
++    }
++    return true;
++}
++
++// The speed the fan is set to now, percent: what the kernel says of its PWM
++// (fpvos-fan's, by its device's name as there). -1: not known, or off.
++inline int percent(const std::string& sysfs = "/sys") {
++    std::error_code ec;
++    for (const auto& entry : std::filesystem::directory_iterator(sysfs + "/class/pwm", ec)) {
++        const auto device = std::filesystem::canonical(entry.path() / "device", ec);
++        if (ec || device.filename() != "fe6e0000.pwm") continue;
++        auto read = [&](const char* name) {
++            long long v = -1;
++            std::ifstream f(entry.path() / "pwm0" / name);
++            return f >> v ? v : -1;
++        };
++        const long long period = read("period"), duty = read("duty_cycle");
++        if (read("enable") != 1 || period <= 0 || duty < 0 || duty > period) return -1;
++        return (int)((duty * 100 + period / 2) / period);
++    }
++    return -1;
++}
++
++}  // namespace platform::fan
+diff --git a/tools/test/fan_mode_test.cpp b/tools/test/fan_mode_test.cpp
+new file mode 100644
+index 0000000..18391e4
+--- /dev/null
++++ b/tools/test/fan_mode_test.cpp
+@@ -0,0 +1,48 @@
++// platform/fan_mode.hpp: what fpvos-fan is told, and that it is told whole.
++#include "platform/fan_mode.hpp"
++#include <cstdlib>
++#include <fstream>
++#include <iterator>
++
++static int failed = 0;
++#define CHECK(c) do { if (!(c)) { printf("FAIL %d: %s\n", __LINE__, #c); failed++; } } while (0)
++
++static std::string text(const std::string& path) {
++    std::ifstream f(path);
++    return {std::istreambuf_iterator<char>(f), {}};
++}
++
++int main() {
++    using namespace platform;
++    char dir[] = "/tmp/fan_mode_XXXXXX";
++    if (!mkdtemp(dir)) return 1;
++    const std::string mode = std::string(dir) + "/mode";
++    CHECK(fan::apply(true, mode) && text(mode) == "smart\n");
++    CHECK(fan::apply(false, mode) && text(mode) == "fixed\n");
++    CHECK(access((mode + ".tmp").c_str(), F_OK) != 0);
++    CHECK(!fan::apply(true, std::string(dir) + "/none/mode"));
++    CHECK(!fan::available((std::string(dir) + "/none").c_str()) && !fan::available(mode.c_str()));
++    // The speed: the fan's PWM among the others, by its device.
++    namespace fs = std::filesystem;
++    const fs::path sys = fs::path(dir) / "sys", chips = sys / "class/pwm";
++    auto put = [](const fs::path& p, const char* v) { std::ofstream(p) << v << "\n"; };
++    CHECK(fan::percent(sys) == -1);
++    for (const char* name : {"fdd70000.pwm", "fe6e0000.pwm"}) {
++        const fs::path chip = chips / (name[1] == 'd' ? "pwmchip0" : "pwmchip1");
++        fs::create_directories(sys / "devices" / name);
++        fs::create_directories(chip / "pwm0");
++        fs::create_directory_symlink(sys / "devices" / name, chip / "device");
++        put(chip / "pwm0/enable", "1"); put(chip / "pwm0/period", "40000"); put(chip / "pwm0/duty_cycle", "4000");
++    }
++    const fs::path pwm = chips / "pwmchip1/pwm0";
++    put(pwm / "duty_cycle", "16000"); CHECK(fan::percent(sys) == 40);
++    put(pwm / "duty_cycle", "22932"); CHECK(fan::percent(sys) == 57);
++    put(pwm / "duty_cycle", "40000"); CHECK(fan::percent(sys) == 100);
++    put(pwm / "enable", "0");         CHECK(fan::percent(sys) == -1);
++    fs::remove_all(pwm);              CHECK(fan::percent(sys) == -1);
++    fs::remove_all(sys);
++    unlink(mode.c_str());
++    rmdir(dir);
++    if (!failed) puts("PASS: the fan's mode");
++    return failed != 0;
++}
+diff --git a/ui/menu_caps.hpp b/ui/menu_caps.hpp
+index 717c15b..c771881 100644
+--- a/ui/menu_caps.hpp
++++ b/ui/menu_caps.hpp
+@@ -47,4 +47,5 @@ struct SystemCaps {
+     bool web_region = false;   // the region can also be set from a phone, on the VRX's web page
+     bool analog_diag = false;  // ANALOG RECEIVER > Diagnostic Capture (while the analog receiver is on)
++    bool fan = false;          // Fan: the usual speed, or by the temperature
+ };
+ 
+diff --git a/ui/menu_rows.cpp b/ui/menu_rows.cpp
+index 6444c33..96f349a 100644
+--- a/ui/menu_rows.cpp
++++ b/ui/menu_rows.cpp
+@@ -361,4 +361,8 @@ std::vector<MenuRow> system_rows(int zone, const SystemCaps& caps, const UiPrefe
+         rows.push_back(choice("debug", "Debug", at("debug"), off_on(), help));
+     }
++    if (caps.fan)
++        rows.push_back(external("fan", "Fan",
++            "FIXED 80%: the usual speed, whatever the temperature. SMART: quieter while the receiver is cool, faster "
++            "as its processor warms: 40% up to 50 C, 80% at 65 C, 100% from 75 C. The figure beside it is the speed now."));
+     heading("WHERE YOU FLY");
+     rows.push_back(external("licence", "Amateur Licence",
+diff --git a/ui/menu_rows.hpp b/ui/menu_rows.hpp
+index 5f7c650..f6b6f88 100644
+--- a/ui/menu_rows.hpp
++++ b/ui/menu_rows.hpp
+@@ -61,5 +61,6 @@ bool set_display_choice(UiPreferences& p, const std::string& id, int choice);
+ // what can only be read: Build, Version, Decoder. Debug is
+ // ours (hud_choice); the rest external: the receiver gives the values, the
+-// region's from region_choices (ui/region_controls.hpp).
++// region's from region_choices (ui/region_controls.hpp). Fan comes after Debug,
++// where the firmware can set it (SystemCaps::fan).
+ std::vector<MenuRow> system_rows(int zone, const SystemCaps& caps, const UiPreferences& p = {}, const HudCaps& hud = {});
+ 
+diff --git a/ui/menu_rows_tests.cpp b/ui/menu_rows_tests.cpp
+index 4352bb9..88fbfa0 100644
+--- a/ui/menu_rows_tests.cpp
++++ b/ui/menu_rows_tests.cpp
+@@ -253,4 +253,7 @@ int main() {
+         check(names(display_rows(p, cal)).find("ADVANCED, Calibrate Screen, Frame Mode") != std::string::npos,
+               "The VRX Pro: Calibrate Screen first under ADVANCED");
++        SystemCaps fan; fan.fan = true;
++        check(names(system_rows(-1, fan)).find("Fan, WHERE YOU FLY") != std::string::npos &&
++                  !find(system_rows(-1, SystemCaps{}), "fan"), "SYSTEM: Fan only where the firmware can set it");
+         // The region's steps, as the VRX Pro's menu took them.
+         const auto at = region_choices(-1, false);
+-- 

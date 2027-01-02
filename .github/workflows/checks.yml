@@ -153,6 +153,7 @@ jobs:
           python3 br-external/board/ascent-vrx-pro/tests/test_udhcpd.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_bb_only.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_busybox.py -v
+          python3 br-external/board/ascent-vrx-pro/tests/test_fan.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_factory.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_usbgadget.py -v
           python3 br-external/board/ascent-vrx-pro/tests/test_post_build.py -v

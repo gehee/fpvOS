@@ -84,6 +84,13 @@ class RadioStack(unittest.TestCase):
         self.assertIn('no arlink.ko', r.stderr)
         self.assertEqual(self.shipped('usr/lib/libar8030_client.so'), "ar-libre's library")
 
+    def test_init_keeps_the_fan_script_running(self):
+        tab = self.target / 'etc/inittab'
+        tab.write_text('::sysinit:/bin/true\n# Stuff to do for the 3-finger salute\n')
+        for _ in range(2):     # a second build does not add a second line
+            self.run_hook(False)
+            self.assertEqual(tab.read_text().count('::respawn:/usr/sbin/fpvos-fan\n'), 1)
+
     def test_without_ar_libre_the_stock_stack_is_merged(self):
         r = self.run_hook(False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

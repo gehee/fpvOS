@@ -1,0 +1,117 @@
+#!/bin/sh
+# The VRX Pro's fan speed: stock's, or from the SoC's temperature. init keeps
+# it running.
+#
+# Which one is kestrel-gnd's to say (SYSTEM > Fan), in /run/fpvos-fan.mode:
+# "smart" follows the temperature; anything else, or no file, is stock's.
+#
+# The fan is on PWM fe6e0000.pwm, channel 0, 25 kHz. Stock's pwm_ctl.sh sets it
+# to 80 % and leaves it there; bb_only.sh runs that again at every radio
+# bring-up, so the speed is checked, and put back, every pass. (The GPIO the
+# device tree calls the fan, GPIO3_B6, does not switch it.)
+#
+# Whenever the temperature cannot be read, and when this stops, the fan goes
+# back to stock's 80 %.
+sysfs=${FPVOS_FAN_SYSFS:-/sys}
+every=${FPVOS_FAN_EVERY:-2}
+mode=${FPVOS_FAN_MODE:-/run/fpvos-fan.mode}
+controller=fe6e0000.pwm
+period=40000        # ns
+stock=80            # %
+
+FAN_MIN=40 FAN_COOL=50 FAN_WARM=65 FAN_HOT=75
+conf=${FPVOS_FAN_CONF:-/etc/default/fpvos-fan}
+[ -r "$conf" ] && . "$conf"
+
+num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+if ! { num "$FAN_MIN" && num "$FAN_COOL" && num "$FAN_WARM" && num "$FAN_HOT" &&
+       [ "$FAN_MIN" -ge 20 ] && [ "$FAN_MIN" -le $stock ] &&
+       [ "$FAN_COOL" -lt "$FAN_WARM" ] && [ "$FAN_WARM" -lt "$FAN_HOT" ] &&
+       [ "$FAN_HOT" -le 85 ]; }; then
+    echo "fpvos-fan: $conf does not make sense, using the defaults" >&2
+    FAN_MIN=40 FAN_COOL=50 FAN_WARM=65 FAN_HOT=75
+fi
+
+# By the device's name: pwmchip numbers follow probe order.
+find_pwm() {
+    for c in "$sysfs"/class/pwm/pwmchip*; do
+        case $(readlink -f "$c/device") in
+            */"$controller")
+                [ -d "$c/pwm0" ] || echo 0 > "$c/export" 2>/dev/null
+                pwm=$c/pwm0
+                [ -d "$pwm" ] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+find_zone() {
+    for z in "$sysfs"/class/thermal/thermal_zone*; do
+        [ "$(cat "$z/type" 2>/dev/null)" = soc-thermal ] && { zone=$z; return 0; }
+    done
+    return 1
+}
+
+put() { echo "$2" > "$pwm/$1"; }
+get() { cat "$pwm/$1" 2>/dev/null; }
+
+set_fan() {     # set_fan <percent>
+    want=$((period * $1 / 100))
+    if [ "$(get period)" != $period ]; then
+        put duty_cycle 0; put period $period
+    fi
+    [ "$(get duty_cycle)" = $want ] || put duty_cycle $want
+    if [ "$(get enable)" != 1 ]; then
+        put polarity normal; put enable 1
+    fi
+} 2>/dev/null
+
+smart() { [ "$(cat "$mode" 2>/dev/null)" = smart ]; }
+
+temp() {        # whole degrees, or nothing if it cannot be read
+    [ -n "$zone" ] || find_zone || return 1
+    t=$(cat "$zone/temp" 2>/dev/null)
+    num "$t" || return 1
+    t=$((t / 1000))
+    [ $t -gt 0 ] && [ $t -lt 150 ]
+}
+
+speed() {       # speed <degrees>: sets s, the percent
+    if   [ $1 -le $FAN_COOL ]; then s=$FAN_MIN
+    elif [ $1 -lt $FAN_WARM ]; then
+        s=$((FAN_MIN + (stock - FAN_MIN) * ($1 - FAN_COOL) / (FAN_WARM - FAN_COOL)))
+    elif [ $1 -lt $FAN_HOT ]; then
+        s=$((stock + (100 - stock) * ($1 - FAN_WARM) / (FAN_HOT - FAN_WARM)))
+    else s=100
+    fi
+}
+
+pause() { sleep "$every" & wait $!; }
+
+pwm= zone=
+until find_pwm; do
+    [ -n "$told" ] || echo "fpvos-fan: no $controller, waiting for it" >&2
+    told=1; pause
+done
+
+trap 'exit 0' INT TERM HUP
+trap 'set_fan $stock' EXIT
+
+# At stock's speed first, so that the fan is turning before it is slowed.
+set_fan $stock
+pause
+at=
+while :; do
+    if ! smart; then
+        s=$stock at=
+    elif temp; then
+        # Faster at once; slower only once it is 3 degrees cooler, so that a
+        # temperature on the edge does not keep changing the pitch.
+        if [ -z "$at" ] || [ $t -gt $at ] || [ $t -le $((at - 3)) ]; then at=$t; fi
+        speed $at
+    else
+        s=$stock at= zone=
+    fi
+    set_fan $s
+    pause
+done

@@ -1,0 +1,11 @@
+# The VRX Pro's fan while SYSTEM > Fan is SMART (usr/sbin/fpvos-fan). Speeds in percent, temperatures in
+# whole degrees C of the SoC. To apply a change: killall fpvos-fan
+#
+# The slowest the fan runs. It also moves air over the radio, whose own
+# temperature is not read here, so the fan never stops: 20 at least.
+FAN_MIN=40
+# At FAN_MIN up to here, rising to stock's 80 % at FAN_WARM, then to 100 % at
+# FAN_HOT.
+FAN_COOL=50
+FAN_WARM=65
+FAN_HOT=75
