@@ -137,7 +137,6 @@ include $(FPVOS_UPDATE_SITE)/backends/p1-air/backend.mk
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/draco-air/backend.mk
-include $(FPVOS_UPDATE_SITE)/backends/draco-lite-air/backend.mk
 endif
 ifeq ($(BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR),y)
 include $(FPVOS_UPDATE_SITE)/backends/draco-lite-air/backend.mk

@@ -70,7 +70,7 @@ config BR2_PACKAGE_FPVOS_UPDATE_DRACO_AIR
 	  calibration and user settings. Stock clean mode is only an installer.
 
 config BR2_PACKAGE_FPVOS_UPDATE_DRACO_LITE_AIR
-	bool "HGLRC Draco A2 Pro Air NAND"
+	bool "HGLRC Draco Lite Air NAND"
 	depends on BR2_FPVOS_BOARD_DRACO_LITE_AIR
 	help
 	  Direct boot with an embedded fpvOS recovery system. Write and
