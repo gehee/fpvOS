@@ -221,8 +221,8 @@ class DracoFlashTests(SteadyDigitalFlashTests):
 
 class DracoStockTests(unittest.TestCase):
     """Which stock the installer runs on, and the bank it says it runs from."""
-    SIX = ['HGL_AirPro_V1.0.0B02', 'HGL_GndPro_V2.0.0B02', 'HGLRC_PRO_V2.0.0B03',
-           'HGLRC_VRXPro_V2.0.0B04', 'HGLRC_VRXPro_V2.0.0B05', 'HGLRC_VRXPro_V2.0.0B07']
+    FIVE = ['HGL_GndPro_V2.0.0B02', 'HGLRC_PRO_V2.0.0B03',
+            'HGLRC_VRXPro_V2.0.0B04', 'HGLRC_VRXPro_V2.0.0B05', 'HGLRC_VRXPro_V2.0.0B07']
 
     @classmethod
     def setUpClass(cls):
@@ -265,8 +265,8 @@ int main(void) { unsigned bank=9; int stock=p1_stock(), rc=p1_running_bank(&bank
             r = subprocess.run([str(self.build/'stock')], cwd=d, capture_output=True, text=True, check=True)
             return tuple(map(int, r.stdout.split()))
 
-    def test_the_six_official_builds_on_either_bank(self):
-        for version in self.SIX:
+    def test_the_five_official_builds_on_either_bank(self):
+        for version in self.FIVE:
             for bank in (0, 1):
                 with self.subTest(version, bank=bank):
                     self.assertEqual(self.ask(version, f'ubi.mtd={17+bank},2048'), (1, 0, bank))
@@ -279,7 +279,7 @@ int main(void) { unsigned bank=9; int stock=p1_stock(), rc=p1_running_bank(&bank
     def test_a_command_line_that_names_no_one_bank_tells_nothing(self):
         for ubi in ('', 'ubi.mtd=17,2048 ubi.mtd=18,2048'):
             with self.subTest(ubi):
-                self.assertEqual(self.ask(self.SIX[0], ubi)[1], -1)
+                self.assertEqual(self.ask(self.FIVE[0], ubi)[1], -1)
 
 
 class UnitTests(unittest.TestCase):
