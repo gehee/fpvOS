@@ -52,6 +52,7 @@ picture has too many artifacts to fly.
 | DISPLAY › Screen Mode | ✅ | ✅ six HDMI modes | ✅ | — fixed panel | — fixed panel | ✅ |
 | Refresh Sync: the screen follows the camera | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WiFi spectator view for phones | ✅ | — | — | — | — | — |
+| [USB Video](USB-VIDEO.md): the screen as a USB camera | not yet tried on a goggle | — | — | — | — | — |
 | Settings and pairing kept across reboots and updates | ✅ on the card | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash | ✅ internal flash |
 | Time and time zone from the Companion | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Battery clock: the time kept through power-off | ✅ | ✅ | ✅ | ✅ | ✅ | — |

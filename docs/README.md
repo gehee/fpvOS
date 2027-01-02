@@ -11,6 +11,7 @@
 | [Hardware](HARDWARE.md) | What fpvOS does on each device, and each device's specs: SoC, RAM, decoder, decode time, sensor, video modes. |
 | [FAQ](FAQ.md) | Will it brick it, do I need the air image, does it work with my gear, is it legal. |
 | [Latency](LATENCY.md) | What each display setting costs in latency and smoothness, measured glass to glass, and which to pick. |
+| [USB Video](USB-VIDEO.md) | The VRX Pro's screen as a USB camera: using it, its delay, how it works. |
 | [Troubleshooting](TROUBLESHOOTING.md) | Something doesn't look right. Symptom, cause, fix, and the known issues. |
 
 Still stuck? [SUPPORT.md](../SUPPORT.md) says where to ask and what to include.

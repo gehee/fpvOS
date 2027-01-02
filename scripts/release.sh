@@ -225,6 +225,11 @@ for p in "$ROOT"/br-external/package/rockchip-mpp/*.patch; do
     grep -q "$(basename "$p")" "$BO"/build/rockchip-mpp-*/.applied_patches_list 2>/dev/null ||
         fail "MPP patch $(basename "$p") not applied in the build"
 done
+for p in "$ROOT"/br-external/package/kestrel/*.patch; do
+    [ -e "$p" ] || continue
+    grep -q "$(basename "$p")" "$BO"/build/kestrel-*/.applied_patches_list 2>/dev/null ||
+        fail "kestrel patch $(basename "$p") not applied in the build"
+done
 DTC="$BO/host/bin/dtc"; [ -x "$DTC" ] || DTC=$(command -v dtc || true)
 [ -n "$DTC" ] || fail "no dtc to check the device tree"
 "$DTC" -q -I dtb -O dts "$BO/images/rk3568-pro-patched.dtb" | grep -q "rockchip,plane-mask = <0x1d>" ||

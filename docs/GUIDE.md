@@ -95,6 +95,7 @@ row (like Bind) runs when you press OK.
 | | ADVANCED › Sync Margin | 0 to 4 ms, only while Refresh Sync is on |
 | **DVR** | Source | FPV · SCREEN |
 | | Folder, Space Left | read-only |
+| | USB Video | ON · OFF: the screen as a USB camera on a computer (see [USB Video](USB-VIDEO.md)) |
 | **SYSTEM** | Build, Version, Decoder | read-only |
 | | Screen Mode | Auto, or a mode your screen offers (`WxH @ N Hz`) |
 | | WiFi | OFF · ACCESS POINT · JOIN NETWORK (see [the spectator view](#the-wifi-spectator-view)) |
